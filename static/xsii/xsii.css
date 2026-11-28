@@ -593,3 +593,17 @@ label.btn:focus-within{outline:2px solid var(--acento);outline-offset:2px}
 
 .hch.arm{border-color:var(--bloq)}.hch.arm .hch-x{background:var(--bloq-s);color:var(--bloq);font-size:12.5px;font-weight:600}
 .hsug-t{align-self:flex-start}
+
+/* Textos claros (2026-11-28) */
+.pil.por-conf{background:var(--esp-s);color:var(--esp);white-space:normal;text-align:left}
+.aviso.aclara{background:var(--acento-s)}
+.aviso.aclara .ico{background:var(--acento)}
+.aclara-t{margin-top:2px}
+.ayuda-ins{margin-top:2px;line-height:1.55}
+.hit-ayuda{max-width:70ch}
+.hm .btn.hm-ok{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:700}
+.hm .btn.hm-ok::before{content:"\2713";margin-right:8px}
+.hm .btn.hm-ok.conf{background:var(--miel);border-color:var(--miel-h);color:var(--tinta)}
+.map-ayuda{margin-bottom:8px;max-width:80ch}
+.ley-m{align-items:center;gap:6px 16px;font-size:12.5px;color:var(--gris)}
+.ley-m>span{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}

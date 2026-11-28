@@ -208,7 +208,7 @@ def test_la_forma_del_tablero_es_la_del_contrato():
     assert t["recomendada"]["por_que"] and t["recomendada"]["como"]
     assert t["movimientos"] == [] and t["demorados"] == []
     claves = {"codigo", "nombre", "grupo", "modo", "descripcion", "para_que", "pasos", "aplica_si", "estado", "con_observaciones",
-              "a_mano", "pospuesta", "no_aplica_por", "falta_confirmar", "confirmacion", "detalle", "necesita",
+              "a_mano", "pospuesta", "no_aplica_por", "falta_confirmar", "confirmacion", "detalle", "aclaracion", "necesita",
               "mejora_con", "frenada_por", "avisos", "camino", "necesitada_por", "destraba", "nivel", "donde",
               "control", "decisiones", "insumos", "acciones", "asistida", "hitos"}
     for x in t["tareas"]:

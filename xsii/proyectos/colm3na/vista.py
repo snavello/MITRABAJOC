@@ -40,11 +40,11 @@ ROTULOS = {
 
 # Lo que dice `como` según el modo: en el bloque 1 todavía no hay asistente.
 COMO = {
-    "asistida": "Se hace en la pantalla de siempre; acá controlo el resultado.",
-    "herramienta": "Se hace con la herramienta indicada; acá controlo el resultado.",
-    "aplicacion": "Se hace en la pantalla de siempre; acá controlo el resultado.",
+    "asistida": "Se hace en la pantalla de siempre; acá reviso el resultado.",
+    "herramienta": "Se hace con la herramienta indicada; acá reviso el resultado.",
+    "aplicacion": "Se hace en la pantalla de siempre; acá reviso el resultado.",
     "manual": "La hace una persona fuera del sistema; acá queda registrada.",
-    "automatica": "La hace el sistema sola; acá se controla el resultado.",
+    "automatica": "La hace el sistema sola; acá se revisa el resultado.",
 }
 
 _SECCIONES_ADMIN = {
@@ -220,7 +220,7 @@ def regla_de_decision(ctx: Contexto, codigo: str, tipo: str) -> tuple[bool, str]
         if not (e.control and e.control.pasa):
             return False, "Todavía no se puede confirmar: el control de la tarea no pasa."
         if e.insumos_faltantes:
-            return False, "Primero registrá que llegó el insumo."
+            return False, "Primero marcá que llegó el dato o archivo del sindicato."
     elif tipo == "completada_a_mano":
         if e.estado == "no_aplica":
             return False, "Esta tarea no aplica: no hace falta completarla."
@@ -280,8 +280,65 @@ def insumo_json(ctx: Contexto, clave: str, sin_registrar: bool = False) -> dict:
 _TILDES_CIFRA = {"revision": "revisión", "ubicacion": "ubicación", "padron": "padrón", "tramite": "trámite",
                  "tramites": "trámites", "areas": "áreas", "sesion": "sesión", "codigo": "código"}
 
+# Lo que lee la persona en cada cifra de un control. Cada clave de `controles.py`
+# tiene su frase: una que no está acá cae al nombre armado a partir de la clave
+# (test_xsii_textos_claros.py avisa si aparece una sin frase).
+ETIQUETAS_CIFRA = {
+    "super_admins_activos": "Administradores principales activos",
+    "con_clave_propia": "Con clave propia",
+    "pendientes_de_clave": "Sin elegir su clave todavía",
+    "canal_de_mail": "Canal de mail (1 = prendido, 0 = apagado)",
+    "contrato": "Contrato cargado (1 = sí, 0 = no)",
+    "clausula": "Cláusula marcada (1 = sí, 0 = no)",
+    "seccionales": "Seccionales",
+    "con_alcance_total": "Sedes centrales (ven todo el sindicato)",
+    "sin_ubicar": "Sin ubicar en el mapa",
+    "aproximadas": "Con ubicación aproximada",
+    "ubicadas": "Ubicadas en el mapa",
+    "areas_activas": "Áreas activas",
+    "sin_permisos": "Áreas sin permisos",
+    "areas_exigidas": "Áreas que reciben trámites",
+    "areas_sin_usuario": "Áreas sin ningún usuario",
+    "usuarios_con_clave_transitoria": "Usuarios que todavía tienen la clave inicial",
+    "conceptos_de_ley": "Conceptos de aportes de ley cargados",
+    "reglas_de_ley": "Reglas de aportes de ley cargadas",
+    "esperados": "Aportes de ley que tienen que estar",
+    "conceptos_de_afiliacion": "Conceptos de cuota sindical",
+    "con_regla": "Conceptos de cuota con su regla",
+    "conceptos_solidarios": "Conceptos de aporte solidario",
+    "conceptos": "Conceptos propios del sindicato",
+    "pendientes_de_revision": "Conceptos pendientes de revisar",
+    "reglas": "Reglas en total",
+    "reglas_propias": "Reglas propias del sindicato",
+    "con_error": "Reglas que no se pueden evaluar",
+    "tolerancia_alta": "Reglas con tolerancia alta",
+    "con_vigencias_superpuestas": "Reglas con fechas de vigencia superpuestas",
+    "descuentos_sin_regla": "Descuentos sin regla de control",
+    "topes_cargados": "Topes de base imponible cargados",
+    "convenio_asignado": "Convenio asignado (1 = sí, 0 = no)",
+    "grillas_publicadas": "Grillas salariales publicadas",
+    "afiliados_activos": "Afiliados activos",
+    "sin_seccional": "Afiliados sin seccional",
+    "pendientes_de_ubicar": "Domicilios pendientes de ubicar",
+    "empleadores": "Empleadores cargados",
+    "cuit_de_conceptos_sin_importar": "CUIT de los recibos que no están dados de alta como empleador",
+    "cuit_de_conceptos_invalidos": "CUIT de los recibos con número inválido",
+    "listas_cargadas": "Listas cargadas",
+    "plantillas_pedidas": "Listas que piden los formularios",
+    "plantillas_sin_cargar": "Listas pedidas que faltan cargar",
+    "publicados": "Formularios publicados",
+    "validos": "Formularios publicados y completos",
+    "borradores": "Formularios en borrador",
+    "tramites": "Trámites iniciados",
+    "terminados": "Trámites terminados",
+    "documentos_vigentes": "Documentos del convenio vigentes",
+    "indexados": "Documentos listos para consultar",
+}
+
 
 def _nombre_de_cifra(clave: str) -> str:
+    if clave in ETIQUETAS_CIFRA:
+        return ETIQUETAS_CIFRA[clave]
     return " ".join(_TILDES_CIFRA.get(p, p) for p in clave.split("_")).capitalize()
 
 
@@ -317,6 +374,27 @@ def _detalle(ctx: Contexto, t, e) -> str:
     return e.control.resumen if e.control else ""
 
 
+_ESTADO_CORTO = {"lista": "sin empezar", "en_curso": "en curso", "esperando": "esperando un dato",
+                 "bloqueada": "bloqueada"}
+
+
+def _aclaracion_previas(ctx: Contexto, t, e) -> str:
+    """Si la tarea está hecha pero alguna tarea de la que depende todavía no, lo
+    dice: el estado «hecha» sale de lo que el control ve HOY, y puede volver a
+    quedar pendiente. Vacío si no hay nada que aclarar."""
+    if e.estado != "hecha":
+        return ""
+    sin = [(POR_CODIGO[d].nombre, ctx.tb[d].estado) for d in t.necesita if not ctx.tb[d].resuelta]
+    if not sin:
+        return ""
+    if len(sin) == 1:
+        nombre, est = sin[0]
+        resto = f"«{nombre}» sigue {_ESTADO_CORTO.get(est, est)}"
+    else:
+        resto = _lista_y([f"«{n}» ({_ESTADO_CORTO.get(est, est)})" for n, est in sin]) + " todavía no están resueltas"
+    return f"Vale para lo cargado hasta ahora: {resto}, así que puede volver a quedar pendiente."
+
+
 def tarea_json(ctx: Contexto, codigo: str) -> dict:
     t, e = POR_CODIGO[codigo], ctx.tb[codigo]
     c = e.control
@@ -329,6 +407,7 @@ def tarea_json(ctx: Contexto, codigo: str) -> dict:
         "pospuesta": e.pospuesta, "no_aplica_por": e.no_aplica_por,
         "falta_confirmar": e.falta_confirmar, "confirmacion": t.confirmacion,
         "detalle": _detalle(ctx, t, e),
+        "aclaracion": _aclaracion_previas(ctx, t, e),
         "asistida": codigo in ASISTIDAS,
         "necesita": list(t.necesita), "mejora_con": list(t.mejora_con),
         "frenada_por": [] if e.resuelta else list(e.frenada_por), "avisos": list(e.avisos),
@@ -604,7 +683,7 @@ def leer_archivo_de_mesa(s, ctx: Contexto, actor, codigo: str, archivo_id: int) 
         raise db.XsiiError(404, "Esta tarea no lee planillas.")
     reg = ctx.insumos.get(modulo.describir().get("insumo"))
     if reg is None or not reg.archivo_id or reg.archivo_id != archivo_id:
-        raise db.XsiiError(404, "Ese archivo no es el que está fijado a este insumo.")
+        raise db.XsiiError(404, "Ese archivo no es el que está fijado a este pedido.")
     meta = db.impl_archivo(s, ctx.pid, archivo_id)
     if meta is not None and not meta.borrado_en and (
             meta.nombre.lower().rsplit(".", 1)[-1] in EXTENSIONES_NO_PLANILLA if "." in meta.nombre else False):
@@ -614,7 +693,7 @@ def leer_archivo_de_mesa(s, ctx: Contexto, actor, codigo: str, archivo_id: int) 
     except implementacion.ErrorImpl as e:
         raise db.XsiiError(409 if e.codigo == "borrado" else 403, e.mensaje)
     if baja is None:
-        raise db.XsiiError(404, "Ese archivo no es el que está fijado a este insumo.")
+        raise db.XsiiError(404, "Ese archivo no es el que está fijado a este pedido.")
     return baja[1]
 
 

@@ -1327,14 +1327,23 @@ def buscar_similar(nombre: str, conceptos: list, excluir_codigo=None) -> dict | 
 
     Solo mira conceptos con código real: uno provisorio no sirve de referencia.
     """
+    # `nombre` se normaliza UNA vez, y un candidato que por largo o por letras no puede
+    # llegar al umbral ni superar al mejor se descarta sin la comparación cara (las dos
+    # cotas de difflib nunca dan menos que ratio()): el resultado es el mismo que comparar todo.
     mejor, mejor_ratio = None, 0.0
+    sm = difflib.SequenceMatcher(None)
+    sm.set_seq1(_clave_similitud(nombre))
     for c in conceptos:
         if es_codigo_provisorio(c.get("codigo")):
             continue
         if excluir_codigo is not None and c.get("codigo") == excluir_codigo:
             continue
         for candidato in [c.get("nombre") or ""] + _alias_de(c):
-            r = similitud(nombre, candidato)
+            sm.set_seq2(_clave_similitud(candidato))
+            piso = max(mejor_ratio, UMBRAL_SIMILITUD)
+            if sm.real_quick_ratio() < piso or sm.quick_ratio() < piso:
+                continue
+            r = sm.ratio()
             if r > mejor_ratio:
                 mejor, mejor_ratio = c, r
     if mejor is not None and mejor_ratio >= UMBRAL_SIMILITUD:

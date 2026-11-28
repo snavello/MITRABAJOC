@@ -21,7 +21,7 @@ def test_cuarta_vista_hitos_con_insignia():
     assert 'data-v="hitos"' in PLANTILLA and 'id="x-bd-hitos"' in PLANTILLA
     assert "const VISTAS = ['guia', 'tablero', 'mapa', 'hitos']" in JS
     assert "S.vista === 'hitos'" in JS and "function vistaHitos(" in JS and "function bandaHitos(" in JS
-    assert "bandaHitos()" in JS and "hito de la Mesa para marcar" in _hitos()
+    assert "bandaHitos()" in JS and "hito de la Mesa listo para marcar como hecho" in _hitos()
 
 
 def test_rutas_del_contrato():
@@ -81,7 +81,7 @@ def test_quitar_un_enlace_pide_segundo_toque_y_el_vocabulario_es_llano():
     assert "H.quitar !== k" in b and "'Sacar'" in b
     for jerga in ("Enlazar una tarea", "Aceptar todas las sugerencias", "Sin enlazar"):
         assert jerga not in JS, jerga
-    assert "Asociar una tarea" in b and "Asociar todas las tareas sugeridas" in b and "Asociar las ' + x.sugeridas.length" in b
+    assert "Asociar tareas" in b and "Asociar todas las tareas sugeridas" in b and "Asociar las ' + x.sugeridas.length" in b
     assert "Volver a /entornos" not in PLANTILLA
 
 

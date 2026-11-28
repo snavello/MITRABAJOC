@@ -2077,6 +2077,15 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     lecciones del QA y qué falta para llevarlo a un repositorio propio (hoy
     están listos el motor y el asistente; el registro, las rutas, las reglas
     de decisión y la pantalla siguen mezclados con la app).
+    **Textos claros** (2026-11-28, Plataforma 0.85.02, pedido de SDN al
+    armar el tutorial de La Bancaria): la pantalla no dice «insumo» (es «el
+    dato o archivo del sindicato»; lo vigila `test_xsii_textos_claros.py`),
+    una tarea cuyo control pasa y espera confirmación muestra una sola chapa
+    («Lista: falta que alguien la confirme»), cada cifra de un control tiene
+    su frase en `vista.ETIQUETAS_CIFRA` (un control nuevo tiene que sumar las
+    suyas), `tarea.aclaracion` avisa cuando una tarea hecha tiene una previa
+    sin resolver, y confirmar una tarea con observaciones pide un segundo
+    toque (la regla de confirmar no cambió).
     **Sigue**: el bloque 7, cerrar el tutorial con el recorrido completo, y
     un tutorial aparte para La Bancaria pensado para un funcional
     (`docs/xsii/tutorial-bancaria/`, en revisión con SDN). Queda reclamar

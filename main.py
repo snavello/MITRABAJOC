@@ -13574,7 +13574,7 @@ def _xsii_tarea(codigo: str) -> str:
 
 def _xsii_insumo(clave: str) -> str:
     if clave not in xsii_vista.INSUMOS:
-        raise HTTPException(404, "No existe el insumo.")
+        raise HTTPException(404, "No existe ese dato o archivo del sindicato.")
     return clave
 
 
@@ -14058,7 +14058,7 @@ def api_xsii_reclamo_borrador(pid: IdImpl, clave: str, actor=Depends(_xsii_equip
         clave = _xsii_insumo(clave)
         reg = ctx.insumos.get(clave)
         if reg is not None and reg.estado == "recibido":
-            raise HTTPException(409, "Este insumo ya figura como recibido: no hay nada que reclamar.")
+            raise HTTPException(409, "Este dato o archivo del sindicato ya figura como recibido: no hay nada que pedir.")
         return xsii_herr.borrador_reclamo(ctx, clave)
 
 

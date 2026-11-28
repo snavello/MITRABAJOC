@@ -151,12 +151,18 @@
   function abrirFicha(codigo) {
     if (S.as && S.as.codigo !== codigo && !puedeSalirRb(function () { abrirFicha(codigo); })) return;
     S.hi.fallo = ''; S.hi.aviso = '';
-    S.abierta = codigo; S.paso = codigo; S.vista = 'guia'; S.form = null; S.insForm = null; S.rc = null; S.anim = true; S.errorAccion = '';
+    desarmarConfirmar(); S.abierta = codigo; S.paso = codigo; S.vista = 'guia'; S.form = null; S.insForm = null; S.rc = null; S.anim = true; S.errorAccion = '';
     sincronizarUrl(); dibujar(); window.scrollTo({ top: 0 });
     cargarHistorial(codigo);
   }
   // Recorrido: la lista de tareas en el orden del catalogo. S.paso es el paso que se mira.
   function indicePaso(c) { return S.D.tareas.findIndex(function (t) { return t.codigo === c; }); }
+  // El recorrido pasa por TODAS las tareas del catálogo, también por las que no aplican a este
+  // sindicato; la barra de arriba cuenta solo las que aplican. Se dice para que no parezca un error.
+  function textoPaso(i, n) {
+    const r = S.D && S.D.resumen, k = r ? (r.total || r.aplican) - r.aplican : 0;
+    return 'Paso ' + (i + 1) + ' de ' + n + (k > 0 ? ' (con ' + (k === 1 ? 'la que no aplica' : 'las ' + k + ' que no aplican') + ')' : '');
+  }
   function pasoActual() {
     const D = S.D;
     if (S.paso && tarea(S.paso)) return tarea(S.paso);
@@ -172,7 +178,7 @@
     if (S.abierta && !puedeSalirRb(function () { moverPaso(delta); })) return;
     S.paso = c;
     if (S.abierta) {
-      S.abierta = c; S.form = null; S.insForm = null; S.rc = null; S.errorAccion = '';
+      desarmarConfirmar(); S.abierta = c; S.form = null; S.insForm = null; S.rc = null; S.errorAccion = '';
       sincronizarUrl(); dibujar(); cargarHistorial(c);
     } else { sincronizarUrl(); dibujar(); }
   }
@@ -243,7 +249,7 @@
   const icoInsumo = function (i, c) { return i && i.tipo === 'archivo' ? ICO_DOC(c) : ICO_DATO(c); };
   const FLECHA = function (dir) { return icono('ico-f', [sv('path', { d: dir < 0 ? 'M14.5 5.5L8 12l6.5 6.5' : 'M9.5 5.5L16 12l-6.5 6.5' })]); };
   const faltantes = function (t) { return ((t && t.insumos) || []).filter(function (i) { return i.estado !== 'recibido'; }); };
-  const tipoInsumo = function (i) { return i.tipo === 'archivo' ? 'Archivo' : i.tipo === 'dato' ? 'Dato' : 'Insumo'; };
+  const tipoInsumo = function (i) { return i.tipo === 'archivo' ? 'Archivo' : i.tipo === 'dato' ? 'Dato' : 'Dato o archivo'; };
   function marcaEspera(t) {
     const f = faltantes(t);
     if (!f.length) return null;
@@ -252,11 +258,19 @@
     return h('span', { class: 'espera-m', title: txt }, arch ? ICO_DOC('ico-m') : ICO_DATO('ico-m'), h('span', { class: 'sr' }, txt));
   }
   function pildora(estado) { return h('span', { class: 'pil ' + estado }, nomEstado(estado)); }
+  // «Se puede hacer» y «Falta confirmar» a la vez se leían como dos cosas que se contradicen:
+  // cuando el control ya pasa y solo falta que alguien confirme, es UNA sola frase.
+  const listaPorConfirmar = function (t) { return !!t && t.estado === 'lista' && !!t.falta_confirmar; };
+  const TXT_LISTA_CONF = 'Lista: falta que alguien la confirme';
+  function pildoraT(t) {
+    return listaPorConfirmar(t) ? h('span', { class: 'pil lista por-conf' }, TXT_LISTA_CONF) : pildora(t.estado);
+  }
+  const estadoTxt = function (t) { return listaPorConfirmar(t) ? 'Falta confirmar' : nomEstado(t.estado) + (t.a_mano ? ' a mano' : ''); };
   function marcas(t) {
     const m = [];
     if (t.a_mano) m.push(h('span', { class: 'marca-t mano' }, 'A mano'));
     if (t.pospuesta) m.push(h('span', { class: 'marca-t' }, 'Pospuesta'));
-    if (t.falta_confirmar) m.push(h('span', { class: 'marca-t conf' }, 'Falta confirmar'));
+    if (t.falta_confirmar && !listaPorConfirmar(t)) m.push(h('span', { class: 'marca-t conf' }, 'Falta confirmar'));
     if (t.con_observaciones) m.push(h('span', { class: 'marca-t conf' }, 'Con observaciones'));
     return m.length ? h('span', { class: 'marcas' }, m) : null;
   }
@@ -356,7 +370,7 @@
       h('p', { class: 'pm-texto' }, textoConCodigos(String(r.texto || ''), r.codigos)),
       r.simulado ? h('p', { class: 'nota' }, 'Respuesta simulada: en este entorno no se llama a la IA.') : null,
       st.prop ? propuestaPm(st, clave) : null,
-      st.creada ? h('p', { class: 'nota' }, 'Listo: el reclamo se creó en la Mesa.') : null);
+      st.creada ? h('p', { class: 'nota' }, 'Listo: el pedido se creó en la Mesa.') : null);
   }
   function propuestaPm(st, clave) {
     const f = st.prop;
@@ -418,8 +432,8 @@
     const nueva = f.modo !== 'respuesta';
     const tar = f.tarjeta;
     return h('form', { class: 'form rc', onsubmit: function (ev) { ev.preventDefault(); o.confirmar(); } },
-      h('p', { class: 'rot rc-tit', id: f.id + '-h', tabindex: '-1' }, o.cab || 'Reclamar en la Mesa'),
-      h('p', { class: 'nota' }, 'Dato: ', h('b', null, f.nombre || f.clave)),
+      h('p', { class: 'rot rc-tit', id: f.id + '-h', tabindex: '-1' }, o.cab || 'Pedirlo en la Mesa'),
+      h('p', { class: 'nota' }, 'Dato o archivo: ', h('b', null, f.nombre || f.clave)),
       nueva ? [h('label', { for: f.id + '-t' }, 'Título'),
         h('input', { id: f.id + '-t', type: 'text', maxlength: '120', value: f.titulo || '', oninput: function (e) { f.titulo = e.target.value; } })]
         : h('p', { class: 'nota' }, 'Va como respuesta en la tarjeta ',
@@ -449,7 +463,7 @@
   function bloqueReclamo(clave, origen) {
     const f = S.rc;
     if (!f || f.clave !== clave || f.origen !== origen) return null;
-    if (f.cargando) return h('div', { class: 'esq', 'aria-busy': 'true', 'aria-label': 'Preparando el reclamo' }, h('i', { class: 'm' }), h('i'));
+    if (f.cargando) return h('div', { class: 'esq', 'aria-busy': 'true', 'aria-label': 'Preparando el pedido' }, h('i', { class: 'm' }), h('i'));
     if (f.errorCarga) return h('div', { class: 'form rc' }, h('p', { class: 'err', role: 'alert' }, f.errorCarga),
       h('div', { class: 'acc' }, h('button', { class: 'btn ch', type: 'button', onclick: function () { S.rc = null; dibujar(); } }, 'Cerrar')));
     return formReclamo(f, {
@@ -463,8 +477,8 @@
     const x = S.exito;
     if (!x) return null;
     return h('div', { class: 'aviso exito', role: 'status' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '✓'),
-      h('div', null, h('b', null, x.respuesta ? 'Se agregó tu reclamo a la tarjeta' : 'Se creó el reclamo en la Mesa'),
-        x.nombre ? 'Dato: ' + x.nombre + '. ' : '', x.codigo ? 'Tarjeta ' : '',
+      h('div', null, h('b', null, x.respuesta ? 'Se agregó tu mensaje a la tarjeta' : 'Se creó el pedido en la Mesa'),
+        x.nombre ? 'Dato o archivo: ' + x.nombre + '. ' : '', x.codigo ? 'Tarjeta ' : '',
         x.codigo ? h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.codigo) : h('a', { href: x.url, target: '_blank', rel: 'noopener' }, 'Abrir la Mesa'),
         x.titulo ? ': ' + x.titulo : '',
         h('div', { class: 'acc', style: 'margin-top:8px' }, h('button', { class: 'btn ch', type: 'button', onclick: function () { S.exito = null; dibujar(); } }, 'Cerrar'))));
@@ -485,7 +499,7 @@
     if (D && D.disponible && D.resumen) {
       const r = D.resumen;
       const k = (r.total || r.aplican) - r.aplican;
-      txt.replaceChildren(r.resueltas + ' de ' + r.aplican + ' tareas resueltas', k > 0 ? h('small', { class: 'no-ap' }, ' (' + k + ' no aplican)') : null);
+      txt.replaceChildren(r.resueltas + ' de ' + r.aplican + ' tareas resueltas', k > 0 ? h('small', { class: 'no-ap' }, ' (' + (k === 1 ? 'otra no aplica' : 'otras ' + k + ' no aplican') + ' a este sindicato)') : null);
       pct.textContent = r.porcentaje + '%';
       bar.style.width = r.porcentaje + '%';
       riel.setAttribute('aria-valuenow', String(r.porcentaje));
@@ -501,7 +515,7 @@
   // ------------------------------------------------------------ Hitos de la Mesa (bloque 5)
   // XSII propone y una persona del equipo acepta: nunca se tilda un hito solo. Los textos de
   // los hitos y de las tareas vienen del servidor y se dibujan siempre como texto.
-  const ESTADO_HITO = { hecho: 'Hecho', propuesto: 'Para marcar', pendiente: 'Pendiente', sin: 'Sin tareas' };
+  const ESTADO_HITO = { hecho: 'Hecho', propuesto: 'Listo para marcar', pendiente: 'Pendiente', sin: 'Sin tareas' };
   function estadoHito(x) { return x.hecho ? 'hecho' : x.propuesto ? 'propuesto' : (x.tareas || []).length ? 'pendiente' : 'sin'; }
   function codigoHito(hid) {
     let c = '';
@@ -577,15 +591,15 @@
   function botonMarcar(x) {
     const H = S.hi, arm = H.armado === x.id;
     return h('div', { class: 'acc hm' },
-      h('button', { type: 'button', id: 'x-h-m-' + x.id, class: 'btn p' + (arm ? ' conf' : ''), 'aria-disabled': H.enviando ? 'true' : null,
-        onclick: function () { if (!H.enviando) marcarHito(x); } }, H.enviando && arm ? 'Marcando…' : arm ? 'Tocá otra vez: queda hecho en la Mesa' : 'Marcar hecho en la Mesa'),
+      h('button', { type: 'button', id: 'x-h-m-' + x.id, class: 'btn p hm-ok' + (arm ? ' conf' : ''), 'aria-disabled': H.enviando ? 'true' : null,
+        onclick: function () { if (!H.enviando) marcarHito(x); } }, H.enviando && arm ? 'Marcando…' : arm ? 'Tocá otra vez: queda hecho en la Mesa' : 'Marcar como hecho en la Mesa'),
       arm && !H.enviando ? h('button', { type: 'button', class: 'btn', onclick: function () { clearTimeout(H.timer); H.armado = null; S.enfocar = '#x-h-m-' + x.id; redibujarHitos(); } }, 'No marcar') : null);
   }
   function formEnlazar(x) {
     const H = S.hi, ya = {};
     (x.tareas || []).forEach(function (tr) { ya[tr.codigo] = true; });
     const f = H.enl && H.enl.hid === x.id ? H.enl : null;
-    if (!f) return h('button', { type: 'button', class: 'enlace', id: 'x-h-e-' + x.id, onclick: function () { H.enl = { hid: x.id, valor: '' }; S.enfocar = '#x-h-s-' + x.id; redibujarHitos(); } }, 'Asociar una tarea');
+    if (!f) return h('button', { type: 'button', class: 'enlace', id: 'x-h-e-' + x.id, onclick: function () { H.enl = { hid: x.id, valor: '' }; S.enfocar = '#x-h-s-' + x.id; redibujarHitos(); } }, 'Asociar tareas');
     return h('form', { class: 'hen', onsubmit: function (ev) { ev.preventDefault(); enlazarHito(x, f.valor); } },
       h('label', { class: 'sr', for: 'x-h-s-' + x.id }, 'Tarea a asociar'),
       h('select', { id: 'x-h-s-' + x.id, onchange: function (e) { f.valor = e.target.value; const b = $('x-h-ok-' + x.id); if (b) b.disabled = !f.valor; } },
@@ -629,15 +643,16 @@
       H.error ? h('p', { class: 'err', role: 'alert' }, H.error) : null,
       avisoFallo(),
       H.aviso ? h('div', { class: 'aviso exito', role: 'status' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '✓'), h('div', null, H.aviso)) : null,
+      h('p', { class: 'nota hit-ayuda' }, 'Los hitos son los del plan de la Mesa. Cuando todas las tareas asociadas a un hito están resueltas, XSII propone marcarlo como hecho; la decisión la toma una persona del equipo.'),
       h('div', { class: 'hit-cab' },
         h('div', { class: 'hit-k' },
-          h('span', null, h('b', { class: 'num' }, num(r.propuestos || 0)), ' para marcar'),
-          h('span', null, h('b', { class: 'num' }, num(r.hechos || 0)), ' de ', num(r.total || 0), ' hechos'),
-          h('span', null, h('b', { class: 'num' }, num(r.enlazados || 0)), ' con tareas')),
+          h('span', null, h('b', { class: 'num' }, num(r.propuestos || 0)), (r.propuestos || 0) === 1 ? ' listo para marcar como hecho' : ' listos para marcar como hechos'),
+          h('span', null, h('b', { class: 'num' }, num(r.hechos || 0)), ' de ', num(r.total || 0), ' hitos hechos'),
+          h('span', null, h('b', { class: 'num' }, num(r.enlazados || 0)), (r.enlazados || 0) === 1 ? ' tiene tareas asociadas' : ' tienen tareas asociadas')),
         (r.sugerencias || 0) > 0 ? h('button', { type: 'button', class: 'btn' + (prop.length ? '' : ' p'), id: 'x-h-todas', 'aria-disabled': H.enviando ? 'true' : null,
           onclick: function () { if (!H.enviando) aceptarSugerencias(null); } }, 'Asociar todas las tareas sugeridas (' + num(r.sugerencias) + ')') : null),
-      prop.length ? h('section', { class: 'hit-prop', 'aria-label': 'Hitos para marcar' },
-        h('h3', null, prop.length === 1 ? '1 hito para marcar en la Mesa' : prop.length + ' hitos para marcar en la Mesa'),
+      prop.length ? h('section', { class: 'hit-prop', 'aria-label': 'Hitos listos para marcar' },
+        h('h3', null, prop.length === 1 ? '1 hito listo para marcar como hecho en la Mesa' : prop.length + ' hitos listos para marcar como hechos en la Mesa'),
         h('ul', { class: 'hit-l' }, prop.map(function (x) { return nodoHito(x, true); }))) : null,
       fases.map(function (f, i) {
         const hs = (f.hitos || []).filter(function (x) { return !(x.propuesto); }), tot = (f.hitos || []).length;
@@ -657,7 +672,7 @@
   function bandaHitos() {
     const n = S.D && S.D.hitos ? (S.D.hitos.propuestos || 0) : 0;
     if (n < 1) return null;
-    return h('div', { class: 'banda-h', role: 'status' }, h('span', null, h('b', { class: 'num' }, num(n)), n === 1 ? ' hito de la Mesa para marcar' : ' hitos de la Mesa para marcar'),
+    return h('div', { class: 'banda-h', role: 'status' }, h('span', null, h('b', { class: 'num' }, num(n)), n === 1 ? ' hito de la Mesa listo para marcar como hecho' : ' hitos de la Mesa listos para marcar como hechos'),
       h('button', { type: 'button', class: 'btn p ch', id: 'x-banda-hitos', onclick: function () { irVista('hitos'); } }, 'Ver los hitos'));
   }
   // En la ficha de una tarea: los hitos enlazados; los propuestos, a la vista y con su botón.
@@ -667,7 +682,7 @@
     if (!l.length) return null;
     const props = l.filter(function (x) { return x.propuesto; });
     const pend = l.filter(function (x) { return !x.propuesto; });
-    const res = props.length ? props.length + ' para marcar · ' + l.length + ' en total' : l.length === 1 ? '1 hito' : l.length + ' hitos';
+    const res = props.length ? props.length + (props.length === 1 ? ' listo para marcar · ' : ' listos para marcar · ') + l.length + ' en total' : l.length === 1 ? '1 hito' : l.length + ' hitos';
     if (props.length || S.hi.fallo) return h('div', { class: 'bloque hitos-f' }, h('h3', null, 'Hitos de la Mesa'), avisoFallo(), pend.length ? h('p', { class: 'nota' }, res) : null,
       h('ul', { class: 'hit-l' }, props.map(function (x) { return nodoHito(x, false); })),
       pend.length ? h('ul', { class: 'hit-l' }, pend.map(function (x) { return nodoHito(x, false); })) : null);
@@ -755,7 +770,7 @@
     const esRec = !!rec && rec.codigo === t.codigo;
     const i = indicePaso(t.codigo), n = D.tareas.length;
     const otras = (D.alternativas || []).map(tarea).filter(Boolean).slice(0, 3);
-    const nPaso = 'Paso ' + (i + 1) + ' de ' + n;
+    const nPaso = textoPaso(i, n);
     return [
       h('div', { class: 'heroe' + (S.anim ? ' entra' : '') },
         h('div', { class: 'ctl' },
@@ -767,12 +782,13 @@
         h('div', { class: 'cuerpo' },
           h('div', { class: 'rot-f' },
             h('p', { class: 'rot' }, esRec ? 'Siguiente paso recomendado' : nPaso),
-            esRec ? h('span', { class: 'nota num' }, nPaso) : pildora(t.estado),
+            esRec ? h('span', { class: 'nota num' }, nPaso) : pildoraT(t),
             !esRec && rec ? h('button', { class: 'enlace', type: 'button', onclick: function () { S.paso = rec.codigo; dibujar(); } }, 'Volver al recomendado') : null),
           h('h2', { class: 'disp' }, t.nombre),
           esRec ? pm('recomendada', null) : pm('tarea', t.codigo),
           t.para_que ? h('p', { class: 'bajada' }, t.para_que) : null,
           esRec && rec.por_que ? h('p', { class: 'muted por-que' }, rec.por_que) : (!esRec && t.detalle ? h('p', { class: 'muted por-que' }, t.detalle) : null),
+          !esRec && t.aclaracion ? h('p', { class: 'nota aclara-t' }, t.aclaracion) : null,
           t.asistida ? h('p', { class: 'as-linea' }, ICO_DOC('ico-i'), 'Se carga desde una planilla, con ensayo previo.') : null,
           bloqueHacer(t),
           esperaResumen(t))),
@@ -1027,7 +1043,7 @@
   function mesaAs(A, am) {
     if (!am) return null;
     if (A.mesa) return h('div', { class: 'as-mesa' }, ICO_DOC('ico-i'),
-      h('div', null, h('p', { class: 'as-mesa-t' }, 'Se usa la planilla de la Mesa: ', h('span', { class: 'num' }, am.codigo + ' · ' + am.nombre)), h('p', { class: 'nota' }, 'Primero se hace un ensayo: no se guarda nada.')),
+      h('div', null, h('p', { class: 'as-mesa-t' }, 'Se usa la planilla de la Mesa: ', h('span', { class: 'num' }, am.codigo + ' · ' + am.nombre)), h('p', { class: 'nota' }, 'Primero se hace un ensayo. El ensayo no guarda nada.')),
       h('button', { type: 'button', class: 'enlace', id: 'x-as-otro', onclick: function () { A.mesa = false; resetMapa(A); S.enfocar = '#x-as-archivo'; dibujarFicha(); } }, 'Subir otro archivo'));
     return h('p', { class: 'nota' }, h('button', { type: 'button', class: 'enlace', id: 'x-as-usar-mesa', onclick: function () { A.mesa = true; A.archivo = null; A.texto = ''; resetMapa(A); S.enfocar = '#x-as-ensayar'; dibujarFicha(); } }, 'Usar el archivo de la Mesa (' + am.codigo + ' · ' + am.nombre + ')'));
   }
@@ -1077,8 +1093,9 @@
         })) : null,
       errorAs(A, botonReintentar(A)),
       h('div', { class: 'acc as-bot' },
-        h('button', { class: 'btn p', id: 'x-as-ensayar', type: 'button', 'aria-disabled': A.trabajando ? 'true' : null, onclick: function () { ensayarAs(null); } }, A.trabajando ? 'Ensayando…' : A.mesa && am ? 'Usar el archivo de la Mesa (' + am.codigo + ' · ' + am.nombre + ')' : 'Ensayar (no guarda nada)'),
+        h('button', { class: 'btn p', id: 'x-as-ensayar', type: 'button', 'aria-disabled': A.trabajando ? 'true' : null, onclick: function () { ensayarAs(null); } }, A.trabajando ? 'Ensayando…' : A.mesa && am ? 'Ensayar con el archivo de la Mesa (' + am.codigo + ' · ' + am.nombre + ')' : 'Ensayar (no guarda nada)'),
         h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', disabled: A.trabajando, onclick: function () { cerrarAsistida(null); } }, 'Cerrar')),
+      h('p', { class: 'nota', id: 'x-as-ensayo-nada' }, 'El ensayo no guarda nada.'),
       A.trabajando ? esperaAs(A, 'Leyendo la planilla y armando el ensayo…') : null);
   }
   // El servidor manda el resumen de cada fila solo con textos (nombre, direccion, sede_central, ubicacion, accion).
@@ -1557,7 +1574,8 @@
       h('div', { class: 'acc as-bot' },
         h('button', { class: 'btn p rb-gr', id: 'x-rb-leer', type: 'button', disabled: !listos || ia.disponible === false, onclick: function () { empezarRb(A); } },
           listos ? 'Leer ' + pluralRb(listos, 'recibo', 'recibos') : 'Leer los recibos'),
-        h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', onclick: function () { cerrarAsistida(null); } }, 'Cerrar')));
+        h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', onclick: function () { cerrarAsistida(null); } }, 'Cerrar')),
+      h('p', { class: 'nota', id: 'x-as-ensayo-nada' }, 'La lectura es un ensayo: no guarda nada.'));
   }
 
   // --- pantalla: momento 2
@@ -1774,14 +1792,14 @@
     return h('ul', { class: 'lis' }, codigos.map(function (c) {
       const t = tarea(c);
       return h('li', null, h('button', { type: 'button', onclick: function () { abrirFicha(c); } },
-        h('span', null, t ? t.nombre : c), t ? pildora(t.estado) : null));
+        h('span', null, t ? t.nombre : c), t ? pildoraT(t) : null));
     }));
   }
   function seccionInsumos(t) {
     const todos = t.insumos || [];
     if (!todos.length) return null;
     const falta = faltantes(t).length > 0;
-    return h('div', { class: 'espera' + (falta ? '' : ' ok') }, h('h3', null, falta ? 'Se espera del sindicato' : 'Insumos'),
+    return h('div', { class: 'espera' + (falta ? '' : ' ok') }, h('h3', null, falta ? 'Se espera del sindicato' : 'Lo que llegó del sindicato'),
       todos.map(function (i) {
         const reg = i.estado !== 'falta';
         const f = S.insForm && S.insForm.clave === i.clave ? S.insForm : null;
@@ -1790,19 +1808,27 @@
           h('div', { class: 't' }, h('span', { class: 'ins-n' }, icoInsumo(i, 'ico-i'), h('b', null, tipoInsumo(i) + ': ' + i.nombre)), h('span', { class: 'est' }, estadoTxt)),
           i.formato ? h('p', { class: 'ins-f' }, 'Se espera: ', i.formato) : null,
           i.descripcion ? h('p', { class: 'nota' }, i.descripcion) : null,
-          i.sin_registrar ? h('p', { class: 'sr-aviso' }, 'Hay datos cargados, pero el insumo no está registrado.') : null,
+          i.sin_registrar ? h('p', { class: 'sr-aviso' }, 'Hay datos cargados, pero nadie marcó que el dato o archivo llegó.') : null,
           i.tarjeta ? h('p', { class: 'nota' }, 'Tarjeta de la Mesa: ',
             h('a', { href: i.tarjeta.url, target: '_blank', rel: 'noopener' }, i.tarjeta.codigo), ' ', i.tarjeta.titulo || '') : null,
           i.nota ? h('p', { class: 'nota' }, 'Nota: ' + i.nota) : null,
           reg && i.quien ? h('p', { class: 'nota' }, 'Registró ' + i.quien + ' el ' + cuando(i.cuando) + '.') : null,
           bloqueArchivos(i),
           f ? formInsumo(t, i, f) : h('div', { class: 'acc' },
-            i.estado !== 'recibido' ? h('button', { class: 'btn ch', type: 'button', disabled: S.enviando, onclick: function () { marcarInsumo(t.codigo, i.clave, 'recibido'); } }, 'Marcar recibido') : null,
-            i.estado !== 'pedido' ? h('button', { class: 'btn ch', type: 'button', disabled: S.enviando, onclick: function () { S.insForm = { clave: i.clave, tarjeta: '', nota: '', error: '' }; S.enfocar = '#x-ins-tarjeta'; dibujarFicha(); } }, 'Marcar pedido') : null,
-            reg && !i.sin_registrar ? h('button', { class: 'btn ch', type: 'button', disabled: S.enviando, onclick: function () { retirarInsumo(t.codigo, i.clave); } }, 'Quitar registro') : null,
-            i.estado !== 'recibido' ? h('button', { class: 'btn ch rec', type: 'button', 'aria-expanded': String(!!(S.rc && S.rc.clave === i.clave && S.rc.origen === 'ficha')), id: 'x-rcb-ficha-' + idSeguro(i.clave), onclick: function () { abrirReclamo(i.clave, 'ficha'); } }, 'Reclamar en la Mesa') : null),
+            i.estado !== 'recibido' ? h('button', { class: 'btn ch' + (i.estado === 'pedido' ? ' p' : ''), type: 'button', title: 'Marcalo cuando el sindicato ya entregó el dato o archivo.', disabled: S.enviando, onclick: function () { marcarInsumo(t.codigo, i.clave, 'recibido'); } }, 'Ya llegó') : null,
+            i.estado !== 'pedido' ? h('button', { class: 'btn ch', type: 'button', title: 'Marcalo cuando ya se lo pediste al sindicato por tu cuenta.', disabled: S.enviando, onclick: function () { S.insForm = { clave: i.clave, tarjeta: '', nota: '', error: '' }; S.enfocar = '#x-ins-tarjeta'; dibujarFicha(); } }, 'Ya lo pedí') : null,
+            reg && !i.sin_registrar ? h('button', { class: 'btn ch', type: 'button', title: 'Vuelve a «Todavía no se pidió». Lo que pasó queda en el historial.', disabled: S.enviando, onclick: function () { retirarInsumo(t.codigo, i.clave); } }, 'Borrar la marca') : null,
+            i.estado !== 'recibido' ? h('button', { class: 'btn ch rec' + (i.estado === 'falta' ? ' p' : ''), type: 'button', title: 'Crea el pedido por vos en la Mesa, con un borrador que podés corregir.', 'aria-expanded': String(!!(S.rc && S.rc.clave === i.clave && S.rc.origen === 'ficha')), id: 'x-rcb-ficha-' + idSeguro(i.clave), onclick: function () { abrirReclamo(i.clave, 'ficha'); } }, i.estado === 'pedido' ? 'Reclamar en la Mesa' : 'Pedirlo en la Mesa') : null),
           bloqueReclamo(i.clave, 'ficha'));
-      }));
+      }),
+      ayudaInsumos(todos));
+  }
+  // Qué hace cada botón: solo las frases de los botones que de verdad aparecen.
+  function ayudaInsumos(todos) {
+    const partes = [];
+    if (todos.some(function (i) { return i.estado !== 'recibido'; })) partes.push('«Ya lo pedí»: ya se lo pediste al sindicato. «Ya llegó»: el dato o archivo ya está. «Pedirlo en la Mesa»: crea el pedido por vos.');
+    if (todos.some(function (i) { return i.estado !== 'falta' && !i.sin_registrar; })) partes.push('«Borrar la marca»: vuelve a «Todavía no se pidió».');
+    return partes.length ? h('p', { class: 'nota ayuda-ins' }, partes.join(' ')) : null;
   }
   // Un bloque plegado: el estado abierto/cerrado se recuerda entre redibujados (S.abiertos).
   function plegable(clave, titulo, resumen, hijos, porDefecto, extra) {
@@ -1832,7 +1858,8 @@
     const rotulo = na ? 'Lo que diría el control (no cuenta: la tarea no aplica)' : t.a_mano ? 'Lo que calcula el control' : 'Lo que dice el control';
     const faltan = c.faltan || [];
     return plegable(t.codigo + ':control', rotulo, h('span', null, h('b', { class: r[1] }, r[0]), c.resumen ? ' · ' + c.resumen : ''),
-      [(c.cifras || []).length ? h('div', { class: 'kpis' }, c.cifras.map(function (k) { return h('div', { class: 'kpi' }, h('b', null, num(k.valor)), h('span', null, k.nombre)); })) : null,
+      [h('p', { class: 'nota' }, 'El control es una revisión automática: mira lo que ya está cargado en el sistema y dice si la tarea se cumple.'),
+        (c.cifras || []).length ? h('div', { class: 'kpis' }, c.cifras.map(function (k) { return h('div', { class: 'kpi' }, h('b', null, num(k.valor)), h('span', null, k.nombre)); })) : null,
         c.resumen ? h('p', null, c.resumen) : null,
         faltan.length ? h('div', null, h('p', { class: 'rot' }, 'Falta'), h('ul', { class: 'faltan' }, faltan.map(function (x) { return h('li', null, x); }))) : null],
       faltan.length > 0 && !na, na ? 'atenuado' : '');
@@ -1854,15 +1881,33 @@
         h('button', { class: 'btn p ch', type: 'submit', disabled: S.enviando }, S.enviando ? 'Guardando…' : 'Guardar'),
         h('button', { class: 'btn ch', type: 'button', onclick: function () { S.form = null; dibujarFicha(); } }, 'Cancelar')));
   }
+  // Confirmar una tarea cuyo control pasó CON OBSERVACIONES pide un segundo toque: la regla no
+  // cambia (se puede confirmar), pero no se confirma sin haber visto qué observa.
+  function armarConfirmar(t) {
+    if (S.confArm === t.codigo) return;
+    S.confArm = t.codigo; clearTimeout(S.confTimer);
+    S.confTimer = setTimeout(function () { if (S.confArm === t.codigo) { S.confArm = null; dibujarFicha(); } }, 15000);
+    S.enfocar = '#x-confirmar'; dibujarFicha();
+  }
+  function desarmarConfirmar() { clearTimeout(S.confTimer); S.confArm = null; }
+  function avisoObservaciones(t) {
+    const c = t.control || {}, l = (c.faltan || []).filter(Boolean);
+    return h('p', { class: 'nota nec', id: 'x-conf-obs', role: 'status' }, 'Esta tarea tiene observaciones: ' + (l.length ? l.join('; ') : (c.resumen || 'revisá el control')) + '. ¿Confirmás igual?');
+  }
   function seccionAcciones(t) {
     const a = t.acciones || {};
+    const conObs = !!(t.control && t.control.estado === 'observaciones');
+    const armada = conObs && S.confArm === t.codigo;
     const abrir = function (tipo) { return function () { S.form = { tipo: tipo, motivo: '', error: '' }; S.enfocar = '#x-motivo'; dibujarFicha(); }; };
     const hay = a.confirmar || a.completar_a_mano || a.no_aplica || a.posponer || (a.deshacer || []).length;
     if (!hay) return null;
     return h('div', { class: 'bloque' }, h('h3', null, 'Qué se puede hacer'),
       S.errorAccion ? h('p', { class: 'err', role: 'alert', style: 'color:var(--bloq);font-weight:600' }, S.errorAccion) : null,
+      armada && !S.form ? avisoObservaciones(t) : null,
       S.form ? formDecision(t, S.form) : h('div', { class: 'acc' },
-        a.confirmar ? h('button', { class: 'btn p', type: 'button', disabled: S.enviando, onclick: function () { decidir(t.codigo, 'confirmada', ''); } }, 'Confirmar') : null,
+        a.confirmar ? h('button', { class: 'btn p' + (armada ? ' conf' : ''), id: 'x-confirmar', type: 'button', disabled: S.enviando,
+          onclick: function () { if (conObs && !armada) { armarConfirmar(t); return; } desarmarConfirmar(); decidir(t.codigo, 'confirmada', ''); } }, armada ? 'Sí, confirmar igual' : 'Confirmar') : null,
+        armada ? h('button', { class: 'btn', id: 'x-conf-no', type: 'button', onclick: function () { desarmarConfirmar(); S.enfocar = '#x-confirmar'; dibujarFicha(); } }, 'Revisar antes') : null,
         a.completar_a_mano ? h('button', { class: 'btn', type: 'button', disabled: S.enviando, onclick: abrir('completada_a_mano') }, 'Completar a mano') : null,
         a.no_aplica ? h('button', { class: 'btn', type: 'button', disabled: S.enviando, onclick: abrir('no_aplica') }, 'No aplica') : null,
         a.posponer ? h('button', { class: 'btn', type: 'button', disabled: S.enviando, onclick: abrir('pospuesta') }, 'Posponer') : null,
@@ -1893,7 +1938,8 @@
   function seccionRelaciones(t) {
     const nec = t.necesita || [], des = (t.destraba && t.destraba.directo) || [];
     return plegable(t.codigo + ':relaciones', 'Necesita y destraba', 'Necesita ' + nec.length + ' · Destraba ' + des.length,
-      [h('div', { class: 'dos' },
+      [h('p', { class: 'nota' }, 'Necesita: tareas que tienen que estar resueltas antes. Destraba: tareas que esperan a esta.'),
+        h('div', { class: 'dos' },
         h('div', null, h('p', { class: 'rot' }, 'Necesita'), listaTareas(nec, 'No necesita nada antes.')),
         h('div', null, h('p', { class: 'rot' }, 'Destraba'), listaTareas(des, 'No hay otra tarea esperándola.')))], false);
   }
@@ -1903,7 +1949,7 @@
       h('button', { class: 'btn ch', type: 'button', onclick: volverGuia }, 'Volver a la guía'),
       h('div', { class: 'fnav-p', role: 'group', 'aria-label': 'Recorrido de tareas' },
         h('button', { class: 'btn ch fnav-b', id: 'x-f-atras', type: 'button', disabled: i <= 0, onclick: function () { moverPaso(-1); } }, '‹ Atrás'),
-        h('span', { class: 'nota num' }, 'Paso ' + (i + 1) + ' de ' + n),
+        h('span', { class: 'nota num' }, textoPaso(i, n)),
         h('button', { class: 'btn ch fnav-b', id: 'x-f-adelante', type: 'button', disabled: i >= n - 1, onclick: function () { moverPaso(1); } }, 'Adelante ›')));
   }
   function ficha(t) {
@@ -1912,6 +1958,7 @@
     const as = asistidaDe(t);
     const resto = [
       t.para_que ? h('p', { class: 'bajada' }, t.para_que) : null,
+      t.aclaracion ? h('div', { class: 'aviso aclara', role: 'note' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, 'i'), h('div', null, t.aclaracion)) : null,
       (t.avisos || []).map(function (a) { return h('div', { class: 'aviso' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, 'i'), h('div', null, a)); }),
       frenos.length && !resuelta(t) ? h('p', { class: 'nota' }, 'Para llegar acá antes hay que resolver, en este orden: ' + frenos.join(', ') + '.') : null,
       hacer || t.donde || as.boton || as.nota ? h('div', { class: 'hacer-c' }, hacer,
@@ -1924,7 +1971,7 @@
       t.confirmacion ? h('div', { class: 'bloque' }, h('h3', null, 'Lo que hay que confirmar'),
         h('p', null, t.confirmacion), t.falta_confirmar ? h('p', { class: 'nota' }, 'Todavía nadie lo confirmó.') : null,
         !(t.acciones && t.acciones.confirmar) && (t.insumos || []).some(function (i) { return i.estado === 'falta' || i.estado === 'pedido'; })
-          ? h('p', { class: 'nota nec' }, 'Primero registrá que llegó el insumo.') : null) : null,
+          ? h('p', { class: 'nota nec' }, 'Primero marcá que llegó el dato o archivo del sindicato.') : null) : null,
       seccionAcciones(t),
       seccionHitos(t),
       seccionControl(t),
@@ -1936,7 +1983,7 @@
       h('div', { class: 'cab' },
         h('p', { class: 'rot' }, t.codigo + ' · ' + t.grupo + ' · ' + nomModo(t.modo)),
         h('h2', { class: 'disp' }, t.nombre),
-        h('div', { class: 'fila' }, pildora(t.estado), marcas(t)),
+        h('div', { class: 'fila' }, pildoraT(t), marcas(t)),
         pm('tarea', t.codigo)),
       avisoSalirRb(),
       as.panel,
@@ -2002,7 +2049,7 @@
         filas.push(h('tr', { class: 'fila' },
           h('td', { class: 'c-cod' }, h('span', { class: 'cod' }, t.codigo)),
           h('td', { class: 'c-nom' }, h('button', { class: 'tn', type: 'button', onclick: function () { abrirFicha(t.codigo); } }, t.nombre), marcaEspera(t)),
-          h('td', { class: 'c-est' }, pildora(t.estado), marcas(t)),
+          h('td', { class: 'c-est' }, pildoraT(t), marcas(t)),
           h('td', { class: 'col-modo' }, nomModo(t.modo)),
           h('td', { class: 'c-det ' + (t.estado === 'bloqueada' ? 'fr' : t.estado === 'esperando' ? 'es' : '') }, t.detalle)));
       });
@@ -2052,13 +2099,13 @@
     const A = asc(sel), De = desc(sel);
     const enCamino = function (c) { return c === sel || A.has(c) || De.has(c); };
 
-    const svg = sv('svg', { width: ancho, height: alto, viewBox: '0 0 ' + ancho + ' ' + alto, role: 'group', 'aria-label': 'Mapa de dependencias entre tareas' });
+    const svg = sv('svg', { width: ancho, height: alto, viewBox: '0 0 ' + ancho + ' ' + alto, role: 'group', 'aria-label': 'Mapa de qué tarea necesita a cuál' });
     const defs = sv('defs');
     [['fn', 'var(--na)'], ['fa', 'var(--acento)'], ['fr', 'var(--bloq)']].forEach(function (m) {
       defs.appendChild(sv('marker', { id: m[0], viewBox: '0 0 8 8', refX: '1', refY: '4', markerWidth: '7', markerHeight: '7', orient: 'auto' }, sv('path', { d: 'M0 0 L8 4 L0 8 Z', fill: m[1] })));
     });
     svg.appendChild(defs);
-    cols.forEach(function (c, i) { if (c) svg.appendChild(sv('text', { class: 'capa', x: 16 + i * (W + GX), y: 22 }, i ? 'Después · ' + i : 'Sin requisitos')); });
+    cols.forEach(function (c, i) { if (c) svg.appendChild(sv('text', { class: 'capa', x: 16 + i * (W + GX), y: 22 }, i ? 'Después de ' + i + (i === 1 ? ' tarea previa' : ' tareas previas') : 'Sin tareas previas')); });
     // Ruteo ortogonal SOLO por pasillos: el vertical entre columnas (GX) y el horizontal
     // entre filas (GY). Nada pasa por dentro de la caja de otra tarea.
     const nfilas = Math.max.apply(null, cols.map(function (c) { return c ? c.length : 0; }));
@@ -2119,13 +2166,13 @@
     trazos.filter(function (x) { return !x.enc; }).concat(trazos.filter(function (x) { return x.enc; })).forEach(function (x) { svg.appendChild(x.nodo); });
     ts.forEach(function (t) {
       const p = pos[t.codigo], nom = t.nombre.length > 23 ? t.nombre.slice(0, 22) + '…' : t.nombre;
-      const g = sv('g', { class: 'n ' + t.estado + (t.codigo === sel ? ' sel' : '') + (enCamino(t.codigo) ? '' : ' tenue'), tabindex: '0', role: 'button', 'aria-pressed': String(t.codigo === sel), 'aria-label': t.nombre + ': ' + nomEstado(t.estado) });
+      const g = sv('g', { class: 'n ' + t.estado + (t.codigo === sel ? ' sel' : '') + (enCamino(t.codigo) ? '' : ' tenue'), tabindex: '0', role: 'button', 'aria-pressed': String(t.codigo === sel), 'aria-label': t.nombre + ': ' + estadoTxt(t) });
       g.appendChild(sv('title', null, t.nombre));
       g.appendChild(sv('rect', { class: 'caja', x: p.x, y: p.y, width: W, height: H, rx: 10 }));
       g.appendChild(sv('circle', { class: 'g', cx: p.x + 24, cy: p.y + H / 2, r: 12 }));
       g.appendChild(sv('path', { class: 'gi', transform: 'translate(' + (p.x + 24) + ',' + (p.y + H / 2) + ')', d: GLIFO[t.estado] || GLIFO.no_aplica }));
       g.appendChild(sv('text', { class: 'tit', x: p.x + 46, y: p.y + 23 }, nom));
-      g.appendChild(sv('text', { class: 'sub', x: p.x + 46, y: p.y + 39 }, nomEstado(t.estado) + ' · ' + nomModo(t.modo)));
+      g.appendChild(sv('text', { class: 'sub', x: p.x + 46, y: p.y + 39 }, estadoTxt(t) + ' · ' + nomModo(t.modo)));
       const elegir = function () { S.sel = t.codigo; S.enfocar = '[data-n="' + t.codigo + '"]'; sincronizarUrl(); dibujar(); };
       g.setAttribute('data-n', t.codigo);
       g.addEventListener('click', elegir);
@@ -2138,7 +2185,7 @@
     const f = (selResuelta ? [] : (s.camino || [])).map(function (c) { return por[c] ? por[c].nombre : c; });
     const lateral = h('aside', { class: 'mficha' + (S.anim ? ' entra' : '') },
       h('div', null, h('p', { class: 'rot' }, s.codigo + ' · ' + s.grupo + ' · ' + nomModo(s.modo)), h('h2', { class: 'disp' }, s.nombre)),
-      h('div', { class: 'fila' }, pildora(s.estado), ' ', marcas(s)),
+      h('div', { class: 'fila' }, pildoraT(s), ' ', marcas(s)),
       h('p', null, f.length ? 'Está frenada por ' + f.join(' y ') + '.' : (s.detalle || 'Sin datos todavía.')),
       h('div', null, h('h3', null, 'Necesita'), s.necesita.length ? h('ul', null, s.necesita.map(function (c) { const x = por[c]; return h('li', null, (x ? x.nombre : c) + ' ', h('span', { class: 'muted' }, '· ' + (x ? nomEstado(x.estado).toLowerCase() : ''))); })) : h('p', { class: 'muted' }, 'Nada.')),
       h('div', null, h('h3', null, 'Destraba'), (s.necesitada_por || []).length ? h('ul', null, s.necesitada_por.map(function (c) { return h('li', null, por[c] ? por[c].nombre : c); })) : h('p', { class: 'muted' }, 'Ninguna otra depende de esta.')),
@@ -2146,10 +2193,17 @@
       pm('mapa', s.codigo));
     const orden = ['hecha', 'lista', 'en_curso', 'esperando', 'bloqueada', 'no_aplica'];
     return h('div', null,
+      h('p', { class: 'nota map-ayuda' }, 'Cada columna es una etapa: la primera reúne las tareas que no necesitan otra antes; las siguientes necesitan al menos una tarea de la columna anterior.'),
       h('div', { class: 'ley' }, orden.map(function (e) { return pildora(e); })),
+      h('div', { class: 'ley ley-m' },
+        h('span', null, h('span', { class: 'marca-t conf' }, 'Falta confirmar'), ' pasó el control y falta que alguien confirme'),
+        h('span', null, h('span', { class: 'marca-t mano' }, 'A mano'), ' una persona la dio por hecha'),
+        h('span', null, h('span', { class: 'marca-t conf' }, 'Con observaciones'), ' el control pasa, pero con avisos'),
+        h('span', null, h('span', { class: 'marca-t' }, 'Pospuesta'), ' se dejó para después'),
+        h('span', { class: 'nota' }, 'Las marcas se ven en el panel de la tarea que tocás; en la caja figuran «Falta confirmar» y «Hecha a mano».')),
       h('div', { class: 'mapag' },
         h('div', null, h('div', { class: 'lienzo', tabindex: '-1' }, svg),
-          h('p', { class: 'nota', style: 'margin-top:8px' }, 'La flecha va de lo que se necesita a lo que lo necesita. Al tocar una tarea se ilumina su camino: de qué depende y qué destraba. Línea roja cortada: todavía frena.')),
+          h('p', { class: 'nota', style: 'margin-top:8px' }, 'Cada flecha va de una tarea a la que la necesita. Al tocar una tarea se ilumina su camino: qué necesita antes y qué destraba. Línea roja cortada: la tarea previa todavía no está resuelta y frena a la siguiente.')),
         lateral));
   }
 
