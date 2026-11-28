@@ -29,9 +29,9 @@ La corrida imprime `AVISOS: []` si todas las marcas se encontraron. Todo es sint
 ## Cosas a saber
 
 - Las capturas muestran la lectura de recibos simulada (`MOCK_EXTRACTOR=1`) y «Preguntame» con respuesta simulada: lo dicen en pantalla.
-- Las cifras de los pies (30 filas del padrón, 27 en el sistema, -3 de diferencia, 17 conceptos, 9 seccionales) dependen de
+- Las cifras de los pies (30 filas del padrón, 27 en el sistema, -3 de diferencia, 17 conceptos, 9 seccionales, y los conteos de la Guía: 3 hechas, 7 se pueden hacer, 4 esperan un dato, 16 bloqueadas, 4 no aplican) dependen de
   `datos/` y de `servidor_recibos.py`; si cambian, hay que ajustar `paginas.json`.
-- `paginas.json` se generó a mano; cualquier cambio de texto de pantalla (botones) hay que verificarlo contra la pantalla real.
+- `paginas.json` se generó a mano; los textos de pantalla que cita (botones, avisos, etiquetas) se verificaron contra las capturas del 2026-11-28, ya con los textos sin jerga de la pantalla («Ya llegó», «Ya lo pedí», «Pedirlo en la Mesa», «Lista: falta que alguien la confirme»); si la pantalla cambia, hay que volver a verificarlos y actualizar los selectores de `capturar.js`.
 
 ## Armar la página
 

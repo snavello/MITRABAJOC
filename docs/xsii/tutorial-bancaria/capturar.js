@@ -111,7 +111,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
   await foto(page, 'p05-ficha', { sel: '.ficha', maxAlto: 1010, marcas: [{ h3: 'Qué tenés que hacer', n: 1 }, { css: '.btn.donde', n: 2 }, { h3: 'Se espera del sindicato', n: 3 }] });
 
   // ---- Pedirle la lista de seccionales al sindicato (reclamo en la Mesa)
-  await page.click('button:has-text("Reclamar en la Mesa")'); await sleep(1200);
+  await page.click('button.rec:has-text("Pedirlo en la Mesa")'); await sleep(1200);
   await foto(page, 'p06-reclamo', { sel: '.ficha form.rc', pad: 24, marcas: [{ css: 'form.rc textarea', n: 1 }, { css: 'form.rc button[type=submit]', n: 2 }] });
   await page.click('form.rc button[type=submit]'); await sleep(1800);
   const tarjeta = sqlq("SELECT codigo FROM impltarjeta WHERE proyecto_id=" + PID + " ORDER BY id DESC LIMIT 1");
@@ -151,7 +151,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
 
   // ---- Padrón: llegó la planilla (PAD-01) y se carga (PAD-02)
   await ir('?tarea=PAD-01');
-  await page.click('button:has-text("Marcar recibido")'); await sleep(1100);
+  await page.click('button:has-text("Ya llegó")'); await sleep(1100);
   await confirmar();
   await ir('?tarea=PAD-02');
   await page.waitForSelector('#x-as-abrir:not([aria-disabled])');
@@ -168,7 +168,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
 
   // ---- Conceptos desde los recibos de muestra (REC-01 -> REC-04)
   await ir('?tarea=REC-01');
-  await page.click('button:has-text("Marcar recibido")'); await sleep(1100);
+  await page.click('button:has-text("Ya llegó")'); await sleep(1100);
   await confirmar();
   await ir('?tarea=REC-04');
   await page.waitForSelector('#x-as-abrir:not([aria-disabled])');
