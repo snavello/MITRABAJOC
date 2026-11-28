@@ -161,8 +161,8 @@ def test_textos_del_pedido_deshacer_y_ficha_resuelta():
     assert "frenos.length && !resuelta(t)" in JS
     assert "Lo que diría el control (no cuenta: la tarea no aplica)" in JS
     assert "Lo que calcula el control" in JS
-    assert "Primero registrá que llegó el insumo." in JS
-    assert "no aplican)" in JS
+    assert "Primero marcá que llegó el dato o archivo del sindicato." in JS
+    assert "no aplican" in JS
 
 
 def test_preguntame_amarillo_grande_y_arriba_en_la_ficha():
@@ -182,8 +182,8 @@ def test_botonera_atras_adelante_y_teclado():
 
 def test_bloque_de_pasos_y_banda_de_espera():
     for pieza in ("Qué tenés que hacer", "t.pasos", "t.para_que", "Se espera del sindicato",
-                  "i.formato", "Todavía no se pidió", "Reclamar en la Mesa", "Marcar recibido",
-                  "Quitar registro", "marcaEspera(t)"):
+                  "i.formato", "Todavía no se pidió", "Reclamar en la Mesa", "Ya llegó",
+                  "Borrar la marca", "marcaEspera(t)"):
         assert pieza in JS, pieza
     assert ".pasos li::before" in CSS and ".espera{" in CSS
 

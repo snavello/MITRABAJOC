@@ -12593,7 +12593,7 @@ def xsii_registrar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombr
     `commit=False` queda en la transacción de quien llama (una carga asistida
     es todo o nada)."""
     if estado not in XSII_ESTADOS_INSUMO:
-        raise XsiiError(400, "El estado del insumo no es válido (pedido o recibido).")
+        raise XsiiError(400, "El estado no es válido: tiene que ser pedido o recibido.")
     nota = implementacion.limpiar_texto(nota)
     if len(nota) > XSII_NOTA_MAX:
         raise XsiiError(400, f"La nota admite hasta {XSII_NOTA_MAX} caracteres.")
@@ -12616,9 +12616,9 @@ def xsii_registrar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombr
     nuevo = XsiiInsumo(proyecto_id=proyecto_id, clave=clave, estado=estado, tarjeta_id=tarjeta_id,
                        archivo_id=archivo_id, nota=nota, quien_id=a.id, quien_nombre=a.nombre)
     s.add(nuevo)
-    verbo = "Pidió" if estado == "pedido" else "Registró como recibido"
+    verbo = "Marcó como pedido" if estado == "pedido" else "Marcó que llegó"
     tipo_mov, texto_mov = movimiento or ("insumo_" + estado,
-                                         f"{verbo} el insumo {nombre_insumo}" + (f": {nota}" if nota else ""))
+                                         f"{verbo} «{nombre_insumo}»" + (f": {nota}" if nota else ""))
     _xsii_movimiento(s, proyecto_id, a, tipo_mov, texto_mov, clave_insumo=clave)
     try:
         if commit:
@@ -12627,7 +12627,7 @@ def xsii_registrar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombr
             s.flush()
     except IntegrityError:
         s.rollback()
-        raise XsiiError(409, "Otra persona registró este insumo al mismo tiempo. Volvé a intentar.")
+        raise XsiiError(409, "Otra persona marcó este dato o archivo al mismo tiempo. Volvé a intentar.")
     if commit:
         s.refresh(nuevo)
     return nuevo
@@ -12671,12 +12671,12 @@ def xsii_retirar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombre_
         XsiiInsumo.proyecto_id == proyecto_id, XsiiInsumo.clave == clave,
         XsiiInsumo.activa == True).with_for_update()).first()                 # noqa: E712
     if previo is None:
-        raise XsiiError(409, "Este insumo no tiene un registro para retirar.")
+        raise XsiiError(409, "Este dato o archivo del sindicato no tiene ninguna marca para borrar.")
     previo.activa = False
     previo.retirado_por_id, previo.retirado_por_nombre = a.id, a.nombre
     previo.retirado_cuando = fechas.ahora_con_segundos()
     s.add(previo)
-    _xsii_movimiento(s, proyecto_id, a, "insumo_retirado", f"Retiró el registro del insumo {nombre_insumo}",
+    _xsii_movimiento(s, proyecto_id, a, "insumo_retirado", f"Borró la marca de «{nombre_insumo}»",
                      clave_insumo=clave)
     s.commit()
     s.refresh(previo)
@@ -12711,7 +12711,7 @@ def xsii_reclamar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombre
         XsiiInsumo.proyecto_id == proyecto_id, XsiiInsumo.clave == clave,
         XsiiInsumo.activa == True).with_for_update()).first()                 # noqa: E712
     if previo is not None and previo.estado == "recibido":
-        raise XsiiError(409, "Este insumo ya figura como recibido: no hay nada que reclamar.")
+        raise XsiiError(409, "Este dato o archivo del sindicato ya figura como recibido: no hay nada que pedir.")
     ultimo = s.exec(select(XsiiMovimiento.cuando).where(
         XsiiMovimiento.proyecto_id == proyecto_id, XsiiMovimiento.clave_insumo == clave,
         XsiiMovimiento.tipo == "insumo_reclamado").order_by(XsiiMovimiento.id.desc())).first()
@@ -12721,7 +12721,7 @@ def xsii_reclamar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombre
         except ValueError:
             hace = XSII_RECLAMO_ESPERA_S
         if hace < XSII_RECLAMO_ESPERA_S:
-            raise XsiiError(409, "Este insumo se reclamó hace un momento. Esperá un minuto antes de reclamarlo de nuevo.")
+            raise XsiiError(409, "Ya se pidió hace un momento. Esperá un minuto antes de pedirlo de nuevo.")
     enlazada = _impl_tarjeta(s, proyecto_id, previo.tarjeta_id) if previo and previo.tarjeta_id else None
     modo = ("respuesta" if enlazada is not None and enlazada.estado in implementacion.ESTADOS_ABIERTOS
             and enlazada.tipo != implementacion.AVISO
@@ -12755,13 +12755,13 @@ def xsii_reclamar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombre
     s.add(nuevo)
     verbo = "Reclamó" if modo == "nueva" else "Volvió a reclamar"
     _xsii_movimiento(s, proyecto_id, a, "insumo_reclamado",
-                     f"{verbo} el insumo {nombre_insumo} en la Mesa ({tarjeta.codigo})",
+                     f"{verbo} «{nombre_insumo}» en la Mesa ({tarjeta.codigo})",
                      clave_insumo=clave)
     try:
         s.commit()
     except IntegrityError:
         s.rollback()
-        raise XsiiError(409, "Otra persona registró este insumo al mismo tiempo. Volvé a intentar.")
+        raise XsiiError(409, "Otra persona marcó este dato o archivo al mismo tiempo. Volvé a intentar.")
     s.refresh(nuevo)
     s.refresh(tarjeta)
     return tarjeta, modo, nuevo
@@ -12923,13 +12923,13 @@ def xsii_fijar_archivo(s: Session, proyecto_id: int, actor, clave: str, nombre_i
         XsiiInsumo.proyecto_id == proyecto_id, XsiiInsumo.clave == clave,
         XsiiInsumo.activa == True)).first()                                    # noqa: E712
     if not activo:
-        raise XsiiError(404, "Este insumo no tiene una tarjeta de la Mesa asociada.")
+        raise XsiiError(404, "Este dato o archivo del sindicato no tiene una tarjeta de la Mesa asociada.")
     arch = impl_archivo(s, proyecto_id, archivo_id)
     if arch is None or arch.tarjeta_id != activo or arch.borrado_en:
-        raise XsiiError(404, "No encontré ese archivo en la tarjeta de este insumo.")
+        raise XsiiError(404, "No encontré ese archivo en la tarjeta de este pedido.")
     return xsii_registrar_insumo(
         s, proyecto_id, actor, clave, nombre_insumo, "recibido", archivo_id=arch.id,
-        movimiento=("insumo_archivo", f"Fijó el archivo {arch.codigo} de la Mesa como el del insumo {nombre_insumo}"))
+        movimiento=("insumo_archivo", f"Fijó el archivo {arch.codigo} de la Mesa como el de «{nombre_insumo}»"))
 
 
 def xsii_movimientos(s: Session, proyecto_id: int, codigo: str = "", claves_insumo=(),

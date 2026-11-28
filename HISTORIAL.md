@@ -11717,3 +11717,37 @@ sale de las correcciones de cada QA en `docs/xsii/API.md`: son los defectos
 que se repitieron bloque tras bloque (carreras entre dos pedidos, la salida de
 la IA tomada como confiable, entradas hostiles, datos sin escape, el dato de
 otro proyecto, textos con jerga), cada uno con la regla que lo evita.
+
+## XSII: textos claros en la pantalla (2026-11-28, Plataforma 0.85.02)
+
+Al escribir el tutorial de XSII para La Bancaria, pensado para una persona
+funcional, aparecieron diez textos o comportamientos que había que explicar
+en el tutorial porque la pantalla no los explicaba. SDN pidió corregirlos en
+la pantalla misma. Solo cambió lo que lee una persona: ninguna clave de la
+API, estado ni tabla se renombró.
+
+- **«Insumo» ya no se lee en ningún lado**: es «el dato o archivo del
+  sindicato». Los botones pasaron a «Ya lo pedí», «Ya llegó», «Pedirlo en la
+  Mesa» y «Borrar la marca», con una línea debajo que dice cuándo va cada
+  uno. Los movimientos ya guardados quedan con el texto de antes.
+- **Una sola chapa** cuando el control pasa y falta confirmar: «Lista: falta
+  que alguien la confirme».
+- **Aclaración** (`tarea.aclaracion`, calculada en `vista.py` sin consultas
+  nuevas) cuando una tarea está hecha y una previa suya todavía no.
+- **Los contadores coinciden**: «4 de 30 tareas resueltas (otras 4 no
+  aplican a este sindicato)» y «Paso 7 de 34 (el recorrido incluye las 4 que
+  no aplican)».
+- **Cada cifra de un control con su frase** (`vista.ETIQUETAS_CIFRA`): «Con
+  alcance total» era «Sedes centrales (ven todo el sindicato)».
+- **Mapa** con columnas rotuladas («Sin tareas previas», «Después de N
+  tareas previas»), línea de ayuda y leyenda completa.
+- **Hitos** con contadores que se leen solos, ayuda arriba y el botón
+  principal («Marcar como hecho en la Mesa») distinto del secundario.
+- **El ensayo dice que es un ensayo**: «Ensayar con el archivo de la Mesa
+  (…)» y «El ensayo no guarda nada.» en todas las asistidas.
+- **Confirmar con observaciones pide un segundo toque**, con las
+  observaciones a la vista. La regla no cambió: se puede confirmar igual.
+
+Test nuevo `test_xsii_textos_claros.py`. Pendiente menor: el test de las
+5.000 líneas de `test_xsii_bloque4b_qa.py` mide contra un tope de 30 s que
+en una máquina cargada queda justo.
