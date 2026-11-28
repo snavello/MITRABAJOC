@@ -1170,3 +1170,17 @@ clonado y del borrado.
   verifica la recepción), «Operadores capacitados…» (CIE-03 no verifica la capacitación) y «Primeros dos
   o tres trámites…» (TRA-01 pide uno). La persona que acepta el marcado es quien las cubre.
 - El sindicato ve «bajó X desde XSII» en el hilo de sus propios archivos: nombra una herramienta interna.
+
+## Textos claros (2026-11-28)
+
+Solo cambian textos y un campo; rutas, claves y estados siguen igual.
+
+- `tarea.aclaracion` (texto, vacío si no hay nada que aclarar): para una tarea `hecha` con alguna tarea previa
+  (`necesita`) todavía sin resolver, dice «Vale para lo cargado hasta ahora: «X» sigue en curso, así que puede
+  volver a quedar pendiente.». La pantalla lo dibuja como nota. No cambia ninguna regla del motor.
+- `control.cifras[].nombre` sale de `vista.ETIQUETAS_CIFRA` (una frase por clave de cifra), por ejemplo
+  `con_alcance_total` → «Sedes centrales (ven todo el sindicato)».
+- En todo texto que lee una persona, «insumo» pasó a «dato o archivo del sindicato» (mensajes `detail`, movimientos
+  nuevos del registro y la pantalla). La clave `insumo` de las rutas y del JSON no cambia.
+- Una tarea con control «con observaciones» pide un segundo toque en «Confirmar» (pantalla; el servidor sigue
+  permitiéndolo).

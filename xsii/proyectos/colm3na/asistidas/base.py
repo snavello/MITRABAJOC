@@ -133,19 +133,19 @@ def normalizar_mapeo(mapeo, claves) -> dict:
     if mapeo is None:
         return {}
     if not isinstance(mapeo, dict):
-        raise ErrorAsistida(400, "El mapeo de columnas tiene que ser un objeto.")
+        raise ErrorAsistida(400, "La elección de columnas tiene que ser un objeto.")
     salida = {}
     for k, v in mapeo.items():
         try:
             idx = int(str(k).strip())
         except ValueError:
-            raise ErrorAsistida(400, "El mapeo de columnas no es válido: la columna no es un número.")
+            raise ErrorAsistida(400, "La elección de columnas no es válido: la columna no es un número.")
         if idx < 0 or idx > 999 or isinstance(k, bool):
-            raise ErrorAsistida(400, "El mapeo de columnas no es válido: la columna no existe.")
+            raise ErrorAsistida(400, "La elección de columnas no es válido: la columna no existe.")
         if v is None:
             v = ""
         if not isinstance(v, str) or (v and v not in claves):
-            raise ErrorAsistida(400, "El mapeo de columnas no es válido: ese campo no existe.")
+            raise ErrorAsistida(400, "La elección de columnas no es válido: ese campo no existe.")
         salida[str(idx)] = v
     return dict(sorted(salida.items(), key=lambda kv: int(kv[0])))
 
