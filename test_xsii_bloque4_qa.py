@@ -1119,7 +1119,7 @@ def test_el_ensayo_y_la_carga_coinciden_y_dejar_afuera_solo_vale_para_dudosas():
     ya = _cu()
     with db.get_session() as s:
         s.add(db.Trabajador(sindicato_id=sid, cuil=ya)); db.guardar_datos_personales(s, ya, nombre="Ya"); s.commit()
-    planilla = _csv(_fila(sec="Seccional Rosario"), _fila(), _fila(sec="Nada"), _fila(cuil="20123"), _fila(cuil=ya, mail="m@x.org"))
+    planilla = _csv(_fila(sec="Seccional Rosario", mail="a@b.org"), _fila(mail="a@b.org"), _fila(sec="Nada", mail="a@b.org"), _fila(cuil="20123"), _fila(cuil=ya, mail="m@x.org"))
     e = _ens(eq, pid, planilla)
     por = _por_linea_b4(e)
     dudosas = [l for l, f in por.items() if f["estado"] == "dudosa"]

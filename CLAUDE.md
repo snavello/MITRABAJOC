@@ -2109,6 +2109,22 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     Qué tareas tienen detalle es una lista cerrada, `controles.CON_DETALLE`:
     un control nuevo con detalle se suma ahí a conciencia
     (`test_xsii_detalle.py` falla si no).
+    **Una sola navegación y padrón flexible** (2026-11-29, Plataforma
+    0.88.01, decisiones de SDN de a una): (1) **la barra del pie es la única
+    navegación**: se sacaron «Volver a la guía», «Atrás / Adelante» de la
+    ficha y de la Guía, y «Volver / Seguir / Cerrar / Listo» de las
+    asistidas; el contador «Paso N de 34» queda como texto; una pantalla
+    nueva no agrega botones de navegar propios. (2) «Para continuar: …» es
+    una **banda ámbar** (`#x-nav-nota`, `role="status"`). (3) **X25
+    revisada: XSII carga el padrón con solo CUIL válido y nombre**; sin
+    provincia o localidad la persona entra SIN domicilio (bloque entero, no
+    se guarda la calle suelta) marcada «Falta domicilio», y sin mail,
+    «Falta mail». `padron_carga.procesar(..., domicilio_obligatorio=False)`
+    solo desde la asistida: **«Alta masiva» del panel sigue exigiendo
+    provincia y localidad**. El control de PAD-02 suma «Sin domicilio» y
+    «Sin mail» y pasa con observaciones. **X26 y X27 confirmadas por SDN**
+    como estaban. (4) El detalle de «Cuota sindical» (código y nombre del
+    concepto) se queda.
     **Sigue**: el bloque 7, cerrar el tutorial con el recorrido completo, y
     publicar en Recursos el tutorial de La Bancaria
     (`docs/xsii/tutorial-bancaria/`, 15 páginas, aprobado por SDN el

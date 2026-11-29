@@ -48,8 +48,11 @@ def _csv(*filas, cab=CAB):
     return (cab + "\n".join(filas) + "\n").encode("utf-8")
 
 
-def _fila(cuil=None, nombre="Pérez, Juan", sec="", loc="Rosario", prov="Santa Fe", mail="", fecha=""):
+def _fila_base(cuil=None, nombre="Pérez, Juan", sec="", loc="Rosario", prov="Santa Fe", mail="", fecha=""):
     return f"{_cu() if cuil is None else cuil};{nombre};{sec};{loc};{prov};{mail};{fecha}"
+
+
+_fila = _fila_base
 
 
 # =================================================================== leer / mapeo (puro)
@@ -216,6 +219,7 @@ def test_get_asistida_de_pad02_y_modelo():
 def test_ensayo_cuenta_motivos_y_no_escribe_nada():
     pid, sid, eq = _mundo_listo()
     rep = _cu()
+    _fila = lambda **k: _fila_base(mail="a@b.org", **k)      # noqa: E731  con mail: lo que se prueba es otra cosa
     filas = [
         _fila(sec="Seccional Rosario"),                        # 2 válida
         _fila(sec="seccional   ROSARIO"),                       # 3 válida (sin mirar mayúsculas)
@@ -225,27 +229,28 @@ def test_ensayo_cuenta_motivos_y_no_escribe_nada():
         _fila(cuil="20-33445566-1"),                            # 7 rechazada: verificador
         _fila(cuil=""),                                         # 8 rechazada: sin identificación
         _fila(nombre=""),                                       # 9 rechazada: sin nombre
-        _fila(loc=""),                                          # 10 rechazada: sin localidad
-        _fila(prov=""),                                         # 11 rechazada: sin provincia
+        _fila(loc=""),                                          # 10 dudosa: sin localidad, entra sin domicilio
+        _fila(prov=""),                                         # 11 dudosa: sin provincia, entra sin domicilio
         _fila(fecha="31/02/2020"),                              # 12 rechazada: fecha ilegible
         _fila(cuil=rep, sec="Seccional Rosario"),               # 13 válida
         _fila(cuil=rep, sec="Seccional Rosario"),               # 14 rechazada: repetida
     ]
     e = _ens(eq, pid, _csv(*filas))
-    assert (e["total"], e["validas"], e["dudosas"], e["rechazadas"], e["ya_existen"]) == (13, 3, 2, 8, 0)
-    assert e["a_escribir"] == 5 and e["huella"] and e["mapeo"]["faltan"] == [] and e["padron_actual"] == 0
+    assert (e["total"], e["validas"], e["dudosas"], e["rechazadas"], e["ya_existen"]) == (13, 3, 4, 6, 0)
+    assert e["a_escribir"] == 7 and e["huella"] and e["mapeo"]["faltan"] == [] and e["padron_actual"] == 0
     f = _por_linea(e)
     assert f[4]["estado"] == "dudosa" and "Bariloche" in f[4]["motivos"][0]
     assert f[5]["estado"] == "dudosa" and "Sin seccional" in f[5]["motivos"][0]
     assert "no tiene 11 números" in f[6]["motivos"][0] and "verificador" in f[7]["motivos"][0]
     assert "Falta la identificación" in f[8]["motivos"][0] and "Falta el nombre" in f[9]["motivos"][0]
-    assert "localidad o la provincia" in f[10]["motivos"][0] and "localidad o la provincia" in f[11]["motivos"][0]
+    assert f[10]["estado"] == "dudosa" and any("Falta domicilio" in m for m in f[10]["motivos"])
+    assert f[11]["estado"] == "dudosa" and any("Falta domicilio" in m for m in f[11]["motivos"])
     assert "fechas" in f[12]["motivos"][0] and "Repetida" in f[14]["motivos"][0]
     assert 2 not in f and len(e["muestra"]) == 3 and e["filas_truncadas"] is False
     assert f[4]["resumen"]["seccional"] == "Seccional Bariloche" and f[6]["resumen"]["identificacion"] == "20123456"
     por_motivo = {(m["estado"], m["motivo"]): m for m in e["motivos"]}
     assert por_motivo[("rechazada", "Falta el nombre.")]["lineas"] == [9]
-    assert sum(m["cantidad"] for m in e["motivos"] if m["estado"] == "rechazada") == 8
+    assert sum(m["cantidad"] for m in e["motivos"] if m["estado"] == "rechazada") == 6
     assert _trabajadores(sid) == {} and _movs(pid, "asistida_carga") == [] and _estado_insumo(pid, "planilla_padron") is None
 
 
@@ -298,7 +303,8 @@ def test_cuenta_previa_por_otro_sindicato_entra_el_empadronamiento_y_no_se_tocan
 
 def test_opcion_sin_seccional_desconocida_total_declarado_y_comparacion():
     pid, sid, eq = _mundo_listo()
-    csv = _csv(_fila(sec="Seccional Rosario"), _fila(sec="Seccional Rosario"), _fila(sec="Seccional Jujuy"))
+    csv = _csv(_fila(sec="Seccional Rosario", mail="a@b.org"), _fila(sec="Seccional Rosario", mail="a@b.org"),
+               _fila(sec="Seccional Jujuy", mail="a@b.org"))
     e = _ens(eq, pid, csv, opciones={"sin_seccional_desconocida": True, "total_declarado": 5})
     assert (e["validas"], e["dudosas"], e["rechazadas"]) == (2, 0, 1)
     assert "Jujuy" in e["filas"][0]["motivos"][0] and any("quedaría en 2" in a and "declaró 5" in a for a in e["avisos"])
@@ -420,7 +426,7 @@ def test_aislamiento_entre_sindicatos():
 def test_el_control_de_pad02_despues_de_la_carga():
     pid, sid, eq = _mundo_listo()
     assert _tarea(eq, pid, P)["control"]["estado"] == "incompleta"
-    _car(eq, pid, _csv(_fila(sec="Seccional Rosario"), _fila()))
+    _car(eq, pid, _csv(_fila(sec="Seccional Rosario", mail="a@b.org"), _fila(mail="a@b.org")))
     ctrl = _tarea(eq, pid, P)["control"]
     assert ctrl["estado"] == "observaciones"                   # una persona quedó sin seccional
     assert {c["valor"] for c in ctrl["cifras"]} >= {2, 1}
@@ -433,7 +439,7 @@ def test_el_ejemplo_del_repo():
     e = _ens(eq, pid, EJEMPLO.read_bytes())
     assert e["total"] == 30 and e["mapeo"]["faltan"] == []
     assert e["mapeo"]["sin_usar"] == ["DNI"]
-    assert (e["validas"], e["dudosas"], e["rechazadas"], e["ya_existen"]) == (25, 2, 3, 0)
+    assert (e["validas"], e["dudosas"], e["rechazadas"], e["ya_existen"]) == (25, 3, 2, 0)
     estados = {m["motivo"].split(":")[0] for m in e["motivos"]}
     assert any("Bariloche" in m["motivo"] for m in e["motivos"]) and any("Jujuy" in m["motivo"] for m in e["motivos"])
     assert "Repetida en la planilla" in " ".join(m["motivo"] for m in e["motivos"]) and estados
@@ -454,7 +460,6 @@ def test_la_misma_lista_por_la_masiva_y_por_la_asistida_deja_lo_mismo():
                "seccional córdoba", "2018-03-01", "1985-07-12"),
               (_cu("27"), "Ruiz Luis", "", "", "", "Rosario", "Santa Fe", "", "", "", "Seccional Rosario", "01/06/2020", ""),
               (_cu(), "Sin Seccional", "", "", "", "Salta", "Salta", "", "", "", "", "", ""),
-              (_cu(), "Sin Localidad", "", "", "", "", "Salta", "", "", "", "", "", ""),
               ("20-33445566-1", "Mala", "", "", "", "Salta", "Salta", "", "", "", "", "", "")]
     # por la asistida: cabecera «como viene» con las trece columnas
     cab = "Nro CUIL;Apellido y Nombre;Calle;Altura;Piso;Localidad;Provincia;Tel;Email;CP;Delegación;Ingreso;Nacimiento\n"
@@ -479,3 +484,140 @@ def test_la_misma_lista_por_la_masiva_y_por_la_asistida_deja_lo_mismo():
             return salida
     # los CUIL se reparten distinto entre sindicatos: los de la asistida se comparan contra los de la masiva por CUIL
     assert foto(sid) == foto(sid_m) and len(foto(sid)) == 3
+
+
+# ------------------------------------------------------------------ X25 revisada (2026-11-29): padrón flexible
+
+CAB_C = "Nro CUIL;Apellido y Nombre;Calle;Localidad;Provincia;Email;Delegación\n"
+
+
+def _fc(cuil=None, nombre="Pérez, Juan", calle="Córdoba", loc="Rosario", prov="Santa Fe", mail="a@b.org", sec="Seccional Rosario"):
+    return f"{_cu() if cuil is None else cuil};{nombre};{calle};{loc};{prov};{mail};{sec}"
+
+
+def test_sin_provincia_o_localidad_o_mail_entra_marcada_y_se_cuenta_aparte():
+    import padron_carga
+    pid, sid, eq = _mundo_listo()
+    a, b, c, d, ok = _cu(), _cu(), _cu(), _cu(), _cu()
+    csv = _csv(_fc(cuil=ok), _fc(cuil=a, loc=""), _fc(cuil=b, prov=""), _fc(cuil=c, mail=""),
+               _fc(cuil=d, loc="", mail=""), cab=CAB_C)
+    e = _ens(eq, pid, csv)
+    assert (e["total"], e["validas"], e["dudosas"], e["rechazadas"]) == (5, 1, 4, 0)
+    assert (e["sin_domicilio"], e["sin_mail"]) == (3, 2)
+    f = _por_linea(e)
+    assert f[3]["estado"] == "dudosa" and any("Falta domicilio" in m for m in f[3]["motivos"])
+    assert any("Falta mail" in m for m in f[5]["motivos"]) and not any("domicilio" in m for m in f[5]["motivos"])
+    assert any("Falta mail" in m for m in f[6]["motivos"]) and any("Falta domicilio" in m for m in f[6]["motivos"])
+    por_motivo = {m["motivo"]: m["cantidad"] for m in e["motivos"]}
+    assert por_motivo[padron_carga.MOTIVO_FALTA_DOMICILIO] == 3 and por_motivo[padron_carga.MOTIVO_FALTA_MAIL] == 2
+    assert _trabajadores(sid) == {}                                   # el ensayo no escribe
+    r = _car(eq, pid, csv, ens=e)
+    assert r.status_code == 200, r.text
+    carga = r.json()["carga"]
+    assert (carga["creadas"], carga["rechazadas"], carga["sin_domicilio"], carga["sin_mail"]) == (5, 0, 3, 2)
+    assert set(_trabajadores(sid)) == {a, b, c, d, ok}
+    mov = _movs(pid, "asistida_carga")[0]
+    assert mov.cantidades["sin_domicilio"] == 3 and mov.cantidades["sin_mail"] == 2
+    assert "Pérez" not in json.dumps(mov.cantidades) and a not in json.dumps(mov.cantidades)
+
+
+def test_el_domicilio_es_un_bloque_y_sin_provincia_no_se_guarda_ni_la_calle():
+    pid, sid, eq = _mundo_listo()
+    sin_loc, completa, sin_mail = _cu(), _cu(), _cu()
+    cab = "CUIL;Nombre;Calle;Altura;Localidad;Provincia;CP;Mail\n"
+    csv = (cab + f"{sin_loc};Ana Sola;Belgrano;12;;Salta;4400;x@y.org\n"
+           + f"{completa};Eva Entera;Belgrano;12;Salta;Salta;4400;z@y.org\n"
+           + f"{sin_mail};Ugo Mudo;Mitre;3;Rosario;Santa Fe;2000;\n").encode()
+    assert _car(eq, pid, csv).status_code == 200
+    c = _cuenta(sin_loc)
+    assert (c.nombre, c.calle, c.numero, c.localidad, c.provincia, c.codigo_postal) == ("Ana Sola", "", "", "", "", "")
+    assert c.mail_padron == "x@y.org"
+    e = _cuenta(completa)
+    assert (e.calle, e.localidad, e.provincia) == ("Belgrano", "Salta", "Salta")
+    m = _cuenta(sin_mail)
+    assert (m.calle, m.localidad, m.mail_padron in (None, ""), m.mail) == ("Mitre", "Rosario", True, "")
+
+
+def test_el_cuil_y_el_nombre_siguen_siendo_obligatorios():
+    pid, sid, eq = _mundo_listo()
+    csv = _csv(_fc(cuil="20-33445566-1"), _fc(nombre=""), _fc(cuil=""), cab=CAB_C)
+    e = _ens(eq, pid, csv)
+    assert (e["rechazadas"], e["dudosas"], e["validas"]) == (3, 0, 0)
+
+
+def test_dejar_afuera_una_marcada_por_linea_y_la_opcion_de_seccional_no_las_saca():
+    pid, sid, eq = _mundo_listo()
+    a, b = _cu(), _cu()
+    csv = _csv(_fc(cuil=a, loc=""), _fc(cuil=b, mail=""), cab=CAB_C)
+    opc = {"sin_seccional_desconocida": True}
+    e = _ens(eq, pid, csv, opciones=opc)
+    assert (e["dudosas"], e["rechazadas"]) == (2, 0)                  # la opción es solo de seccional: no las saca
+    r = _car(eq, pid, csv, opciones=opc, afuera=[2], ens=e)
+    assert r.json()["carga"]["creadas"] == 1 and r.json()["carga"]["afuera"] == 1
+    assert set(_trabajadores(sid)) == {b}
+
+
+def test_quien_ya_esta_en_el_padron_sigue_recibiendo_solo_mail_y_fecha():
+    pid, sid, eq = _mundo_listo()
+    ya = _cu()
+    with db.get_session() as s:
+        s.add(db.Trabajador(sindicato_id=sid, cuil=ya))
+        db.guardar_datos_personales(s, ya, nombre="Ya Estaba")
+        s.commit()
+    csv = _csv(_fc(cuil=ya, nombre="Otro Nombre", loc="", mail="nuevo@x.org"), cab=CAB_C)
+    e = _ens(eq, pid, csv)
+    assert (e["ya_existen"], e["sin_domicilio"], e["sin_mail"]) == (1, 0, 0)
+    assert _car(eq, pid, csv, ens=e).status_code == 200
+    c = _cuenta(ya)
+    assert (c.nombre, c.mail_padron) == ("Ya Estaba", "nuevo@x.org")
+
+
+def test_el_panel_sigue_rechazando_sin_provincia_o_localidad():
+    """`padron_carga.procesar` con el defecto (el de «Alta masiva») no cambió."""
+    from padron_carga import filas_de_lista, procesar
+    sid_m = _sindicato()
+    sin_loc, sin_prov, sin_mail = _cu(), _cu(), _cu()
+    lista = (f"{sin_loc},Ana,,,,,Salta,,a@b.org\n{sin_prov},Eva,,,,Rosario,,,a@b.org\n"
+             f"{sin_mail},Ugo,,,,Rosario,Santa Fe,,")
+    with db.get_session() as s:
+        r = procesar(s, sid_m, filas_de_lista(lista), None, ensayo=False)
+        s.commit()
+    assert (r["altas"], r["sin_domicilio"], r["sin_mail"]) == (1, 0, 0)
+    assert all(not d["marcas"] and not d["dudas"] for d in r["filas"])
+    assert set(_trabajadores(sid_m)) == {sin_mail}
+
+
+def test_el_control_cuenta_sin_domicilio_y_sin_mail_y_pasa_con_observaciones():
+    pid, sid, eq = _mundo_listo()
+    csv = _csv(_fc(), _fc(loc=""), _fc(mail=""), _fc(prov="", mail=""), cab=CAB_C)
+    assert _car(eq, pid, csv).status_code == 200
+    ctrl = _tarea(eq, pid, P)["control"]
+    assert ctrl["estado"] == "observaciones"
+    cifras = {c["clave"]: c["valor"] for c in ctrl["cifras"]}
+    assert cifras["sin_domicilio"] == 2 and cifras["sin_mail"] == 2 and cifras["afiliados_activos"] == 4
+    assert any("sin mail" in x for x in ctrl["faltan"]) and any("sin domicilio" in x for x in ctrl["faltan"])
+
+
+def test_la_pestana_trabajadores_y_la_app_no_revientan_con_domicilio_vacio():
+    pid, sid, eq = _mundo_listo()
+    cuil = _cu()
+    assert _car(eq, pid, _csv(_fc(cuil=cuil, loc="", mail=""), cab=CAB_C)).status_code == 200
+    with db.get_session() as s:
+        fila = [f for f in db.padron_del_sindicato(s, sid) if f["cuil"] == cuil]
+        assert len(fila) == 1 and fila[0]["localidad"] == "" and fila[0]["provincia"] == ""
+        u = db.UsuarioSindicato(sindicato_id=sid, cuil=_cu(), usuario="adminflex", nombre="Admin Flex", es_super_admin=True)
+        s.add(u)
+        s.commit()
+        s.refresh(u)
+        uid = u.id
+    adm = TestClient(main.app)
+    adm.cookies.set(main.COOKIE_SINDICATO, auth.crear_sesion("sindicato", id_usuario=uid, sindicato_id=sid))
+    r = adm.get("/admin")
+    assert r.status_code == 200 and cuil in r.text
+    app = TestClient(main.app)
+    app.cookies.set(main.COOKIE_TRABAJADOR, auth.crear_sesion("trabajador", sindicato_id=0, ident=cuil))
+    app.cookies.set("cuil_trab", cuil)
+    app.cookies.set("sind_elegido", str(sid))
+    for ruta in ("/app/inicio", "/app"):
+        r = app.get(ruta)
+        assert r.status_code == 200, (ruta, r.status_code)

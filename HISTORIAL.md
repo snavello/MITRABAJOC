@@ -11825,3 +11825,40 @@ Duda anotada: REC-03 muestra código y nombre de los conceptos de cuota
 sindical; si Aprendizaje hubiera cargado un nombre con un nombre propio
 adentro, viajaría. Se saca quitando la tarea de `CON_DETALLE`. Falta mirar
 la respuesta con el modelo real en Pruebas (se probó con el simulado).
+
+## XSII: una sola navegación y padrón flexible (2026-11-29, Plataforma 0.88.01)
+
+Decisiones de SDN, tomadas de a una con opciones (y un reto merecido: se las
+había mandado todas juntas en una lista).
+
+- **Solo la barra del pie.** La barra «Regresar / Continuar / Salir» había
+  quedado conviviendo con lo anterior: «Volver a la guía» y «Atrás /
+  Adelante» en la ficha, los círculos a los costados del Play en la Guía, y
+  «Volver / Seguir / Cerrar / Listo» adentro de cada carga. Se sacó todo lo
+  que era navegar; quedaron las acciones (Ensayar, Cargar, Confirmar la
+  carga, No cargar…). Los avisos de conflicto que ofrecían «Volver a
+  ensayar» ahora dicen «Para volver a ensayar, usá Regresar». Desde el
+  momento «Carga» se vuelve a la ficha con tres Regresar como mucho. Se
+  quedan a propósito, porque Regresar no los cubre: «Descartar» de la
+  propuesta de «Preguntame», «Cancelar» de asociar hitos y «Volver al
+  recomendado».
+- **«Para continuar: …» en ámbar**: banda con los tokens de «Se espera del
+  sindicato», ícono y texto de 14,5 px; los motivos se acortaron para que
+  entren en dos líneas a 390 px.
+- **X25 revisada.** Hasta acá XSII cargaba el padrón con las mismas reglas
+  que «Alta masiva». SDN eligió que XSII sea más flexible: alcanza con CUIL
+  válido y nombre; sin provincia o localidad la persona entra sin domicilio
+  y queda marcada «Falta domicilio», y sin mail, «Falta mail» (esto último
+  lo agregó SDN a la opción recomendada). `padron_carga.procesar` sigue
+  siendo la única implementación y recibe `domicilio_obligatorio`; el panel
+  no lo pasa y se comporta igual que antes (el test contra la lógica vieja
+  congelada sigue pasando, salvo la fila sin localidad, que ahora difiere a
+  propósito). Las marcas salen como dudosas; «dejar afuera las dudosas»
+  sigue sacando solo las de seccional desconocida. Probado que el panel y la
+  app del afiliado no fallan con domicilio vacío.
+- **X26 y X27 confirmadas**: seccional que no existe entra sin seccional y
+  dudosa; 20.000 filas y 5 MB por carga.
+- **El detalle de «Cuota sindical» se queda** con código y nombre.
+
+Queda: los `capturar.js` de los dos tutoriales usan los botones que se
+sacaron; se actualizan al rehacer las capturas.

@@ -587,12 +587,12 @@ mismo protocolo y mismas cuatro rutas; se suma un módulo
 (`asistidas/padron.py`) y tres extensiones GENÉRICAS del protocolo, que
 Seccionales no usa pero admite.
 
-Decisiones de Code, a confirmar: **X25** el padrón se carga con las MISMAS
-reglas que «Alta masiva» de Trabajadores (una sola implementación, extraída de
-la ruta; ver abajo). **X26** una fila cuya seccional no existe entra SIN
+Decisiones de Code: **X25** (revisada por SDN el 2026-11-29, ver «Padrón flexible» abajo) el padrón se carga con las MISMAS
+reglas por fila que «Alta masiva» de Trabajadores (una sola implementación, extraída de
+la ruta; ver abajo). **X26** (confirmada por SDN el 2026-11-29) una fila cuya seccional no existe entra SIN
 seccional y queda dudosa, con el nombre a la vista (hoy la masiva lo hace en
 silencio); la opción «Dejar afuera las de seccional desconocida» las excluye.
-**X27** hasta 20.000 filas y 5 MB por carga; un padrón más grande se parte en
+**X27** (confirmada por SDN el 2026-11-29) hasta 20.000 filas y 5 MB por carga; un padrón más grande se parte en
 varias planillas (la pantalla lo dice).
 
 ## Extensiones genéricas del protocolo
@@ -630,12 +630,12 @@ varias planillas (la pantalla lo dice).
   `telefono`, `mail`, `seccional`, `fecha_afiliacion`, `fecha_nacimiento`.
   Una columna «domicilio» en un solo texto va a `calle` tal cual.
 - **Rechazada**: sin identificación o sin nombre; identificación que no cumple
-  el verificador; sin provincia o sin localidad; fecha ilegible; repetida
+  el verificador; fecha ilegible; repetida
   dentro de la planilla (la segunda).
 - **Ya existe** (la persona ya está en el padrón de ESTE sindicato): no es
   alta; si la fila trae mail o fecha de afiliación se actualizan solo esos dos
   (regla de la masiva, incluido `padron_responde_por`); si no, no se toca.
-- **Dudosa**: seccional escrita que no existe (X26); sin seccional habiendo
+- **Dudosa**: sin provincia o localidad («Falta domicilio»), sin mail («Falta mail»), seccional escrita que no existe (X26); sin seccional habiendo
   seccionales; persona con cuenta previa por la que este padrón no responde
   (entra el empadronamiento, no se tocan sus datos).
 - No se geocodifica. Nada de la planilla se guarda fuera de las tablas del
@@ -648,6 +648,29 @@ varias planillas (la pantalla lo dice).
 - Lo que se devuelve del ensayo trae identificación y nombre de las filas con
   problema (lo ve el equipo, que ya tiene la planilla); NADA de eso entra en
   movimientos, en `UsoIA` ni en lo que leen las herramientas de «Preguntame».
+
+## Padrón flexible, X25 revisada (2026-11-29)
+
+SDN decidió que XSII sea más flexible que «Alta masiva» (el panel NO cambia):
+
+- Se exige siempre el **CUIL válido (módulo 11)** y el **nombre**; sin eso la fila se rechaza.
+- **Sin provincia o sin localidad la fila entra**, sin domicilio, marcada
+  «Falta domicilio: sin provincia o localidad entra igual y no se le guarda el domicilio.»
+  El domicilio es un bloque: no se guarda nada de él (ni la calle suelta).
+- **Sin mail la fila entra**, marcada «Falta mail: entra igual, para completar después.»
+  Un mail mal formado sigue como antes (no se valida).
+- Una fila puede tener las dos marcas. Son avisos: entran como **dudosas** con su motivo, aparecen en
+  `motivos` (cada una con su cantidad, que hace de contador) y en `filas` (con el tope de 300). El ensayo y la carga
+  suman `sin_domicilio` y `sin_mail` (también en las cantidades del movimiento, nunca nombres).
+- La opción «Dejar afuera las de seccional desconocida» sigue siendo solo de seccional: **no** saca estas
+  marcadas. Quien carga puede dejarlas afuera de a una (`dejar_afuera`, como cualquier dudosa).
+- Quien ya está en el padrón sigue recibiendo solo mail y fecha de afiliación; una persona con cuenta previa
+  por otro sindicato no se marca (no se le tocan los datos).
+- `padron_carga.procesar(..., domicilio_obligatorio=True)`: el panel lo deja en True (conducta idéntica a la de siempre);
+  la asistida pasa False. `marcas` por fila (`falta_domicilio`, `falta_mail`) en el detalle.
+- El control de PAD-02 suma las cifras `sin_domicilio` («Sin domicilio (provincia o localidad)») y `sin_mail` («Sin mail»)
+  y pasa «con observaciones» si hay; solo cantidades, sin detalle con nombres.
+- X26 y X27 quedan confirmadas tal como están.
 
 ## Pantalla (sigue genérica)
 
@@ -690,8 +713,8 @@ Lo que quedó implementado, con lo que difiere o precisa el contrato de arriba.
   dan 400**. Un índice de columna que no existe, 400.
 - **Estados**: válida; **dudosa** = seccional escrita que no existe (el motivo nombra la seccional, así `motivos` agrupa por
   nombre), sin seccional habiendo seccionales, o persona con cuenta previa por otro sindicato (entra el empadronamiento, no se
-  tocan sus datos); **rechazada** = sin identificación, identificación sin 11 números (un DNI) o con verificador que no cierra,
-  sin nombre, sin provincia o localidad, fecha ilegible, repetida en la planilla (la primera que se puede cargar entra; una
+  tocan sus datos), sin provincia o localidad o sin mail (ver «Padrón flexible»); **rechazada** = sin identificación, identificación sin 11 números (un DNI) o con verificador que no cierra,
+  sin nombre, fecha ilegible, repetida en la planilla (la primera que se puede cargar entra; una
   rechazada no «reserva» la identificación); **ya_existe** = la persona ya está en el padrón de ESTE sindicato: se actualiza solo
   mail del padrón y/o fecha de afiliación si la fila los trae y son distintos de lo guardado (`accion: actualizar`), si no
   `sin_tocar`.
@@ -1193,6 +1216,34 @@ Solo pantalla: el servidor no cambia ni agrega campos al JSON. Todo se arma en `
 - **Barra al pie** (`<nav id="x-nav">` en `templates/xsii.html`): «‹ Regresar», «Continuar ›» y «Salir» (enlace a `/entornos`).
   `navEstado()` dice qué hace cada botón según dónde estás; un botón sin salida queda con `aria-disabled="true"` y un `title`
   que explica por qué. Continuar nunca guarda datos.
+- **Una sola navegación** (2026-11-29, pedido del dueño del producto): la barra del pie es el ÚNICO control para ir y volver.
+  Se sacaron «Volver a la guía», «‹ Atrás» y «Adelante ›» de la ficha (queda el contador «Paso X de Y», solo texto), los
+  círculos Atrás y Adelante de la Guía (queda el Play solo, con «Empezar»), los botones «Volver», «Seguir», «Cerrar» y «Listo»
+  de cada momento de las asistidas (planilla y recibos), los «Volver a ensayar» / «Volver a revisar» de los avisos de
+  conflicto y el «Cancelar» / «Descartar» / «Cerrar» de los formularios de la ficha. Las flechas del teclado siguen moviendo
+  de tarea. Se quedan las ACCIONES (Ensayar, Leer los recibos, Detener, Cargar, Confirmar la carga, No cargar, Dejar afuera,
+  Descartar de un concepto, el «Descartar» de la propuesta de «Preguntame», que Regresar no cubre) y los enlaces que abren otra
+  cosa (Ir a la pantalla, Ver todo en el tablero, pestañas, tocar una tarea).
+- **Qué hace Regresar / Continuar** (`navEstado()` y `navAsistida()`):
+
+  | Dónde estás | Regresar | Continuar |
+  |---|---|---|
+  | Guía (tarea mostrada) | tarea anterior del recorrido | tarea siguiente |
+  | Ficha | vuelve de donde vino (Guía, Tablero, Mapa o Hitos) | tarea siguiente |
+  | Ficha con formulario de dato abierto | cierra el formulario | tarea siguiente |
+  | Pedido a la Mesa abierto | descarta el pedido | apagado: «Primero creá el pedido en la Mesa, o usá Regresar para descartarlo.» |
+  | Asistida, momento 1 | cierra la carga y vuelve a la ficha | planilla: ensayo vigente lleva al momento 2; recibos: lleva a la lectura si ya se leyó alguno |
+  | Asistida, momento 2 | momento 1 (se conserva el archivo y las opciones) | momento 3 (apagado si faltan columnas, hay cambios sin reensayar o no queda ninguna fila; recibos: si hay problemas por corregir) |
+  | Asistida, momento 3 | momento 2 | apagado: «Primero tocá «Cargar»: es lo que escribe en el sistema.» (el botón Cargar es una acción) |
+  | Asistida, momento 4 (control) | vuelve a la ficha | sigue con el paso recomendado |
+  | Cualquier momento mientras trabaja | apagado: «Esperá a que termine lo que se está haciendo.» | apagado igual |
+
+  Desde el momento 3 se vuelve a la ficha con tres Regresar como mucho; el aviso de trabajo sin guardar de los recibos
+  («Quedarme» / «Salir igual») se sigue mostrando al salir de la lectura.
+- **Línea «Para continuar: …»** (`#x-nav-nota`, `role="status"`): cuando Continuar está apagado por algo que la persona puede
+  resolver, se muestra como una banda ámbar (fondo `--esp-s`, borde `--esp`, ícono «!», texto de 14,5 px) encima de los botones.
+  Aparece y desaparece con el grosor y la opacidad animados con `--mov-medio` y `--ease-entrada` (sin saltos); con
+  «reducir movimiento» aparece sin animar. En 390 px ocupa una o dos líneas.
 - **Mini mapa** (`miniMapa()`): mismas columnas y orden que el Mapa (`columnasMapa()`, compartida), una bolita por tarea con el
   color de su estado, «Usted está aquí» sobre la tarea actual y «Paso recomendado» donde no hay tarea actual. En la Guía va
   debajo de Panorama; en Tablero y Hitos, en una franja plegable arriba; en el Mapa no se repite.
