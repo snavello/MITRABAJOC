@@ -95,8 +95,8 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await ir();
   await foto(page, '02-guia', { sel: '.app', marcas: [{ css: '#x-avance', n: 1 }, { css: '.heroe', n: 2 }, { css: '.otras', n: 3 }, { css: '.pano', n: 4 }] });
   // 2b. Moverse entre los pasos: Atrás y Adelante (un paso que no es el recomendado)
-  await page.click('#x-adelante'); await sleep(900);
-  await foto(page, '36-guia-atras-adelante', { sel: '.heroe', pad: 14, marcas: [{ css: '#x-atras', n: 1 }, { css: '#x-adelante', n: 2 }, { css: '.heroe .rot-f .rot', n: 3, dx: -22 }, { css: '.heroe .rot-f .enlace', n: 4, dx: -14 }] });
+  await page.click('#x-nav-sigue'); await sleep(900);
+  await foto(page, '36-guia-atras-adelante', { sel: '.heroe', pad: 14, marcas: [{ css: '#x-nav-atras', n: 1 }, { css: '#x-nav-sigue', n: 2 }, { css: '.heroe .rot-f .rot', n: 3, dx: -22 }, { css: '.heroe .rot-f .enlace', n: 4, dx: -14 }] });
 
   // 3. La ficha de una tarea (EST-01)
   await ir('?tarea=EST-01');
@@ -121,12 +121,12 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await page.locator('.as-f.dudosa', { hasText: 'Neuquén' }).locator('input[type=checkbox]').check(); await sleep(400);
   await foto(page, '40-as-dudosas', { sel: '#x-as', pad: 14, marcas: [{ css: '#x-as-k-dudosa', n: 1 }, { css: '.as-f.dudosa.fuera', n: 2 }, { css: '.as-f.dudosa:not(.fuera)', n: 3 }] });
   await page.click('#x-as-k-dudosa'); await sleep(300);
-  await page.click('#x-as-seguir'); await sleep(900);
+  await page.click('#x-nav-sigue'); await sleep(900);
   await page.click('#x-as-cargar'); await sleep(700);
   await foto(page, '41-as-confirmar', { sel: '#x-as', pad: 14, marcas: [{ css: '.as-res', n: 1 }, { css: '#x-as-cargar', n: 2 }, { css: '#x-as-nocargar', n: 3 }] });
-  await page.click('#x-as-cargar'); await page.waitForSelector('#x-as-listo'); await sleep(1100);
-  await foto(page, '42-as-control', { sel: '#x-as', pad: 14, marcas: [{ css: '.as-ok', n: 1 }, { css: '.as-ctl', n: 2 }, { css: '.as-sigue', n: 3 }, { css: '#x-as-listo', n: 4 }] });
-  await page.click('#x-as-listo'); await sleep(1500);
+  await page.click('#x-as-cargar'); await page.waitForSelector('.as-ctl'); await sleep(1100);
+  await foto(page, '42-as-control', { sel: '#x-as', pad: 14, marcas: [{ css: '.as-ok', n: 1 }, { css: '.as-ctl', n: 2 }, { css: '.as-sigue', n: 3 }, { css: '#x-nav-atras', n: 4 }] });
+  await page.click('#x-nav-atras'); await sleep(1500);
   await abrirBloque(page, 'Historial de la tarea');
   await foto(page, '43-as-ficha-despues', { sel: '.app', maxAlto: 1700, marcas: [{ h3: 'Insumos', n: 1 }, { btn: 'Confirmar', n: 2 }, { h3: 'Historial de la tarea', n: 3 }] });
 
@@ -236,11 +236,11 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await page.click('#x-as-k-rechazada'); await sleep(500);
   await foto(page, '48-pad-rechazadas', { sel: '#x-as', pad: 14, maxAlto: 1300, marcas: [{ css: '#x-as-k-rechazada', n: 1 }, { css: '.as-f.rechazada', n: 2 }] });
   await page.click('#x-as-k-rechazada'); await sleep(300);
-  await page.click('#x-as-seguir'); await sleep(900);
+  await page.click('#x-nav-sigue'); await sleep(900);
   await page.click('#x-as-cargar'); await sleep(600);
-  await page.click('#x-as-cargar'); await page.waitForSelector('#x-as-listo'); await sleep(1300);
+  await page.click('#x-as-cargar'); await page.waitForSelector('.as-ctl'); await sleep(1300);
   await foto(page, '49-pad-control', { sel: '#x-as', pad: 14, maxAlto: 1700, marcas: [{ css: '#x-as-comp', n: 1 }, { css: '.as-ctl', n: 2 }, { css: '.as-sigue', n: 3, dx: -14 }] });
-  await page.click('#x-as-listo'); await sleep(1300);
+  await page.click('#x-nav-atras'); await sleep(1300);
 
   // 6. Un error: completar a mano sin motivo (BAS-02)
   await ir('?tarea=BAS-02');
@@ -315,12 +315,12 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await etiquetar();
   await foto(page, '53-rb-corregir', { sel: '[data-tut-g="g1"]', pad: 14, marcas: [{ css: '[data-tut="corr"] .rb-avs', n: 1 }, { css: '[data-tut="corr"] select[id$="-r"]', n: 2 }, { css: '[data-tut="corr"] select[id$="-g"]', n: 3 }] });
   await foto(page, '54-rb-descartar', { sel: '[data-tut-g="g2"]', pad: 14, marcas: [{ css: '[data-tut="desc"] .pil', n: 1 }, { css: '[data-tut="desc"] .rb-descartar', n: 2 }] });
-  await page.click('#x-rb-seguir'); await sleep(900);
+  await page.click('#x-nav-sigue'); await sleep(900);
   await page.click('#x-as-cargar'); await sleep(700);
   await foto(page, '55-rb-confirmar', { sel: '#x-as', pad: 14, marcas: [{ css: '.rb-voy', n: 1 }, { css: '.kpis', n: 2 }, { css: '#x-as-cargar', n: 3 }, { css: '#x-as-nocargar', n: 4 }] });
-  await page.click('#x-as-cargar'); await page.waitForSelector('#x-as-listo'); await sleep(1200);
+  await page.click('#x-as-cargar'); await page.waitForSelector('.as-ctl'); await sleep(1200);
   await foto(page, '56-rb-control', { sel: '#x-as', pad: 14, maxAlto: 1700, marcas: [{ css: '.as-ok', n: 1 }, { css: '.kpis', n: 2 }, { css: '.as-ctl', n: 3 }, { css: '.as-sigue', n: 4 }] });
-  await page.click('#x-as-listo'); await sleep(1300);
+  await page.click('#x-nav-atras'); await sleep(1300);
 
   console.log('errores de consola:', JSON.stringify(errs));
   await b.close();

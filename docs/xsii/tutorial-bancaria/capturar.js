@@ -66,7 +66,7 @@ async function vista(page, nombre, { ver, marcas = [] } = {}) {
   await page.evaluate(() => { window.__quitarMarcas && window.__quitarMarcas(); const st = document.createElement('style'); st.id = 'tut-nav'; st.textContent = '#x-nav{position:static!important}'; document.head.appendChild(st); });
   console.log('captura', nombre);
 }
-async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, desde = 0, clipH3 = '' } = {}) {
+async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, desde = 0, clipH3 = '', conNav = false } = {}) {
   await sleep(700);
   if (clipH3) {
     await page.evaluate(t => { const h = [...document.querySelectorAll('h3')].find(x => x.textContent.includes(t)); (h.closest('.bloque') || h.parentElement).setAttribute('data-tut-clip', '1'); }, clipH3);
@@ -81,7 +81,11 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
     return { x, y, width: Math.min(r.width + pad * 2, document.documentElement.scrollWidth - x), height: r.height + pad * 2 };
   }, [sel, pad]);
   if (desde) { caja.y += desde; caja.height -= desde; }
-  if (maxAlto && caja.height > maxAlto) caja.height = maxAlto;
+  if (conNav) {
+    // Desde el borde de `sel` hasta el final de la barra del pie (que en las capturas largas queda en su lugar natural).
+    const fin = await page.evaluate(() => { const r = document.getElementById('x-nav').getBoundingClientRect(); return r.bottom + scrollY; });
+    caja.height = fin - caja.y + 8;
+  } else if (maxAlto && caja.height > maxAlto) caja.height = maxAlto;
   await page.screenshot({ path: `${OUT}/${nombre}.jpg`, type: 'jpeg', quality: 70, fullPage: true, clip: caja });
   await page.evaluate(() => { window.__quitarMarcas && window.__quitarMarcas(); const c = document.querySelector('[data-tut-clip]'); if (c) c.removeAttribute('data-tut-clip'); });
   console.log('captura', nombre);
@@ -111,9 +115,9 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
 
   // ---- La Guía en un proyecto recién abierto
   await ir();
-  await foto(page, 'p03-guia', { sel: '.app', maxAlto: 980, marcas: [{ css: '.av', n: 1 }, { css: '.heroe', n: 2 }, { css: '.otras', n: 3 }, { css: '.pano', n: 4 }, { css: '#x-minimapa', n: 5, dx: 8, dy: 8 }, { css: '#x-nav-atras', n: 6 }] });
-  await page.click('#x-adelante'); await sleep(900);
-  await foto(page, 'p03-atras-adelante', { sel: '.heroe', pad: 12, maxAlto: 430, marcas: [{ css: '#x-atras', n: 1 }, { css: '.heroe .play', n: 2 }, { css: '#x-adelante', n: 3 }] });
+  await foto(page, 'p03-guia', { sel: '.app', maxAlto: 980, marcas: [{ css: '.av', n: 1 }, { css: '.heroe', n: 2 }, { css: '.otras', n: 3 }, { css: '.pano', n: 4 }, { css: '#x-minimapa', n: 5, dx: 8, dy: 8 }, { css: '.navpie-f', n: 6 }] });
+  await page.click('#x-nav-sigue'); await sleep(900);
+  await vista(page, 'p03-atras-adelante', { marcas: [{ css: '.heroe .play', n: 1 }, { css: '#x-nav-atras', n: 2 }, { css: '#x-nav-sigue', n: 3 }, { css: '#x-nav-salir', n: 4 }] });
   // Tablero con lo que ya se puede hacer (primera semana)
   await ir('?vista=tablero');
   await page.click('.filtros button:has-text("Se puede hacer")'); await sleep(500);
@@ -157,12 +161,12 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
   await page.locator('.as-f.dudosa', { hasText: 'Ruta 40' }).locator('input[type=checkbox]').check(); await sleep(400);
   await foto(page, 'p07-dudosas', { sel: '#x-as', pad: 14, maxAlto: 1100, marcas: [{ css: '#x-as-k-dudosa', n: 1 }, { css: '.as-f.dudosa', n: 2 }] });
   await page.click('#x-as-k-dudosa').catch(() => {}); await sleep(300);
-  await page.click('#x-as-seguir'); await sleep(900);
+  await page.click('#x-nav-sigue'); await sleep(900);
   await vista(page, 'p07-carga', { ver: '#x-as-cargar', marcas: [{ css: '#x-as-cargar', n: 1 }, { css: '#x-nav-nota', n: 2 }, { css: '#x-nav-sigue', n: 3 }] });
   await page.click('#x-as-cargar'); await sleep(700);
-  await page.click('#x-as-cargar'); await page.waitForSelector('#x-as-listo'); await sleep(1100);
-  await foto(page, 'p07-control', { sel: '#x-as', pad: 14, maxAlto: 1000, marcas: [{ css: '.as-ok', n: 1 }, { css: '.as-ctl', n: 2 }, { css: '#x-as-listo', n: 3 }] });
-  await page.click('#x-as-listo'); await sleep(1500);
+  await page.click('#x-as-cargar'); await page.waitForSelector('.as-ctl'); await sleep(1100);
+  await foto(page, 'p07-control', { sel: '#x-as', pad: 14, marcas: [{ css: '.as-ok', n: 1 }, { css: '.as-ctl', n: 2 }] });
+  await page.click('#x-nav-atras'); await sleep(1500);
   await confirmar();  // EST-01: la lista coincide
 
   // ---- Padrón: llegó la planilla (PAD-01) y se carga (PAD-02)
@@ -176,11 +180,11 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
   await page.fill('.as-on input', '30'); await sleep(400);
   await page.click('#x-as-ensayar'); await page.waitForSelector('.as-nada'); await sleep(900);
   await foto(page, 'p08-ensayo', { sel: '#x-as', pad: 14, maxAlto: 1060, marcas: [{ css: '.as-kpis', n: 1 }, { aviso: 'declaró', n: 2 }, { css: '.as-mots', n: 3 }] });
-  await page.click('#x-as-seguir'); await sleep(900);
+  await page.click('#x-nav-sigue'); await sleep(900);
   await page.click('#x-as-cargar'); await sleep(600);
-  await page.click('#x-as-cargar'); await page.waitForSelector('#x-as-listo'); await sleep(1300);
-  await foto(page, 'p08-control', { sel: '#x-as', pad: 14, maxAlto: 1100, marcas: [{ css: '#x-as-comp', n: 1 }, { css: '.as-ctl', n: 2 }, { css: '#x-as-listo', n: 3 }] });
-  await page.click('#x-as-listo'); await sleep(1300);
+  await page.click('#x-as-cargar'); await page.waitForSelector('.as-ctl'); await sleep(1300);
+  await foto(page, 'p08-control', { sel: '#x-as', pad: 14, marcas: [{ css: '#x-as-comp', n: 1 }, { css: '.as-ctl', n: 2 }] });
+  await page.click('#x-nav-atras'); await sleep(1300);
 
   // ---- Conceptos desde los recibos de muestra (REC-01 -> REC-04)
   await ir('?tarea=REC-01');
@@ -203,11 +207,11 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
   await foto(page, 'p09-corregir', { sel: 'li[data-tut="corr"]', pad: 24, marcas: [{ css: '[data-tut="corr"] select[id$="-r"]', n: 1 }] });
   await foto(page, 'p09-descartar', { sel: 'li[data-tut="desc"]', pad: 24, marcas: [{ css: '[data-tut="desc"] .pil', n: 2 }, { css: '[data-tut="desc"] .rb-descartar', n: 3 }] });
   execSync(`${PY} ${__dirname}/unir.py ${OUT}/p09-corregir-descartar.jpg ${OUT}/p09-corregir.jpg ${OUT}/p09-descartar.jpg`, { cwd: RAIZ });
-  await page.click('#x-rb-seguir'); await sleep(900);
+  await page.click('#x-nav-sigue'); await sleep(900);
   await page.click('#x-as-cargar'); await sleep(700);
-  await page.click('#x-as-cargar'); await page.waitForSelector('#x-as-listo'); await sleep(1200);
-  await foto(page, 'p09-control', { sel: '#x-as', pad: 14, maxAlto: 1100, marcas: [{ css: '.as-ok', n: 1 }, { css: '.as-ctl', n: 2 }, { css: '#x-as-listo', n: 3 }] });
-  await page.click('#x-as-listo'); await sleep(1300);
+  await page.click('#x-as-cargar'); await page.waitForSelector('.as-ctl'); await sleep(1200);
+  await foto(page, 'p09-control', { sel: '#x-as', pad: 14, marcas: [{ css: '.as-ok', n: 1 }, { css: '.as-ctl', n: 2 }] });
+  await page.click('#x-nav-atras'); await sleep(1300);
 
   // ---- Preguntame
   const abrirPm = async (punto) => { await page.click(`.pm[data-punto="${punto}"] .pm-t`); await sleep(700); };
@@ -253,6 +257,19 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
   await page.click('#x-h-m-' + await page.evaluate(() => document.querySelector('.hit-prop .hito').dataset.hito)); await sleep(700);
   await page.click('.hit-prop .hito .btn.p'); await sleep(1800);
   await foto(page, 'p12-hitos-hecho', { sel: '.hitos', pad: 16, maxAlto: 800, marcas: [{ css: '.aviso.exito', n: 1 }, { css: '.hit-k', n: 2, dx: -8 }] });
+
+  // ---- El control con QUIÉNES o CUÁLES (detalle): dos administradores inventados, uno con clave propia y otro con la inicial
+  execSync(`${PY} ${__dirname}/preparar.py admin ${cfg.sid}`, { cwd: RAIZ });
+  await ir('?tarea=BAS-04');
+  await abrirBloque(page, 'Lo que dice el control');
+  await foto(page, 'p05-control-detalle', { sel: '.ficha', maxAlto: 1090, marcas: [{ css: '.ficha .det', n: 1, dx: -6 }] });
+  // «Preguntame» nombra a los administradores (respuesta simulada, armada con el mismo detalle del control)
+  await ir('?tarea=BAS-04');
+  await page.click('.ficha .pm .pm-t'); await sleep(700);
+  await page.fill('.ficha .pm .pm-campo', '¿Quiénes son los administradores?'); await sleep(300);
+  await page.press('.ficha .pm .pm-campo', 'Enter');
+  await page.waitForSelector('.ficha .pm .pm-r', { timeout: 15000 }); await sleep(900);
+  await foto(page, 'p10-pm-quienes', { sel: '.ficha .pm', pad: 14, marcas: [{ css: '.ficha .pm .pm-r', n: 1 }] });
 
   console.log('AVISOS:', JSON.stringify(avisos, null, 1));
   await b.close();

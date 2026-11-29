@@ -89,3 +89,12 @@ La miniatura `recursos/xsii-tutorial.jpg` (640x400) es una captura de la portada
   se confirma REC-01 y en Hitos salen para marcar HI0021 (REC-01) y HI0026 (REC-04 y REC-05, que ya estaban hechas en la demo). La figura `61`
   (ensayo) se filmó y se descartó. Ahora son 26 pasos y 65 figuras; JPEG a calidad 50 y las figuras 58 y 63 a 65 en ancho `med` para quedar
   bajo 6 MB (5,96 MB). Borrar la base descartable al terminar. La miniatura no se regeneró.
+
+## Nota del 2026-11-29: navegación única
+
+Las capturas y el HTML de este tutorial son ANTERIORES a la navegación única de la pantalla (barra del pie con «Regresar», «Continuar» y «Salir»):
+muestran todavía los botones Atrás/Adelante, «Volver a la guía», «Volver / Seguir / Cerrar / Listo» y la botonera `.fnav`. No se rehicieron.
+Solo se actualizaron los selectores de `capturar.js` y `capturar_mesa.js` (`#x-atras`/`#x-adelante`/`#x-as-seguir`/`#x-rb-seguir`/`#x-as-listo`/`#x-as-cerrar`
+pasaron a `#x-nav-atras` / `#x-nav-sigue`; ahora volver a la ficha tras el control es `#x-nav-atras`) para que no queden rotos.
+Los textos de `pasos.json` que nombran esos botones y las marcas de las figuras `36` y `42` hay que rehacerlos si se vuelve a filmar. El tutorial
+vigente para el equipo, con la pantalla nueva, es `docs/xsii/tutorial-bancaria/` (publicado también en Recursos).
