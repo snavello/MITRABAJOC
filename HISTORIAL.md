@@ -11748,6 +11748,42 @@ API, estado ni tabla se renombró.
 - **Confirmar con observaciones pide un segundo toque**, con las
   observaciones a la vista. La regla no cambió: se puede confirmar igual.
 
-Test nuevo `test_xsii_textos_claros.py`. Pendiente menor: el test de las
-5.000 líneas de `test_xsii_bloque4b_qa.py` mide contra un tope de 30 s que
-en una máquina cargada queda justo.
+Test nuevo `test_xsii_textos_claros.py`.
+
+**De paso, el parecido entre conceptos dejó de ser lento** (Admin 0.81.03).
+El CI de este cambio falló en el test de las 5.000 líneas de
+`test_xsii_bloque4b_qa.py` (38 s contra un tope de 30), que en `main` ya
+tardaba 28 s: no era del cambio, era que `validador.buscar_similar`
+normalizaba el texto leído otra vez por cada concepto del catálogo y hacía
+la comparación completa aunque por largo no pudiera parecerse. Ahora
+normaliza una vez y descarta con las dos cotas de `difflib` lo que no puede
+llegar al umbral ni superar al mejor. Mismo resultado (4.000 comparaciones
+al azar contra la versión anterior, cero diferencias) y el test pasó de 28 s
+a 1 s. Lo usan Aprendizaje, Conceptos y la asistida de recibos.
+
+## XSII: navegación siempre a la vista y mini mapa (2026-11-29, Plataforma 0.86.01)
+
+SDN revisó el tutorial de La Bancaria y dos de sus comentarios eran de la
+pantalla, no del tutorial: «hay muchas pantallas que no tienen un botón
+continuar o regresar y solo tienen salir a entornos, que debiera decir
+SALIR», y «debajo de Panorama dibujaría un pequeño grafo como el de Mapa,
+solo bolitas con su color y un "Ud. está aquí"».
+
+- **Barra al pie** (`<nav id="x-nav">`, pegada abajo): «‹ Regresar»,
+  «Continuar ›» y «Salir». Qué hace cada uno lo decide `navEstado()` según
+  dónde está la persona: en la Guía recorre las tareas; en Tablero, Mapa e
+  Hitos, Regresar vuelve a la Guía y Continuar abre el paso recomendado; en
+  la ficha, Regresar vuelve a la vista de la que se vino; en una asistida,
+  van al momento anterior y al siguiente. Continuar nunca ejecuta una acción
+  que guarda: del momento «Carga» no pasa, y lo dice. Un botón que no se
+  puede usar no desaparece: queda con `aria-disabled` y el motivo, que en
+  teléfono se lee en la línea «Para continuar: …».
+- **Mini mapa**: las mismas columnas y el mismo orden que la vista Mapa
+  (`columnasMapa()` compartida), una bolita por tarea con el color de su
+  estado, la actual con aro y el rótulo «Usted está aquí»; tocar una bolita
+  abre su ficha. En Tablero e Hitos es una franja plegable y marca el «Paso
+  recomendado»; en el Mapa no se repite.
+- Los botones «Volver», «Seguir» y «Cerrar» de adentro de cada asistida
+  quedaron (los usan los tests y los robots): hacen lo mismo que la barra.
+- `.app` pasó de `overflow:hidden` a `overflow:clip` para que la barra
+  pegada funcione. Sin cambios en el servidor. Test `test_xsii_navegacion.py`.

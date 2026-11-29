@@ -1184,3 +1184,15 @@ Solo cambian textos y un campo; rutas, claves y estados siguen igual.
   nuevos del registro y la pantalla). La clave `insumo` de las rutas y del JSON no cambia.
 - Una tarea con control «con observaciones» pide un segundo toque en «Confirmar» (pantalla; el servidor sigue
   permitiéndolo).
+
+## Navegación y mini mapa (2026-11-29)
+
+Solo pantalla: el servidor no cambia ni agrega campos al JSON. Todo se arma en `static/xsii/xsii.js` con lo que ya trae
+`GET .../tablero` (`tareas[].nivel`, `necesita`, `estado`, `recomendada`).
+
+- **Barra al pie** (`<nav id="x-nav">` en `templates/xsii.html`): «‹ Regresar», «Continuar ›» y «Salir» (enlace a `/entornos`).
+  `navEstado()` dice qué hace cada botón según dónde estás; un botón sin salida queda con `aria-disabled="true"` y un `title`
+  que explica por qué. Continuar nunca guarda datos.
+- **Mini mapa** (`miniMapa()`): mismas columnas y orden que el Mapa (`columnasMapa()`, compartida), una bolita por tarea con el
+  color de su estado, «Usted está aquí» sobre la tarea actual y «Paso recomendado» donde no hay tarea actual. En la Guía va
+  debajo de Panorama; en Tablero y Hitos, en una franja plegable arriba; en el Mapa no se repite.

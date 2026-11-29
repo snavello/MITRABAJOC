@@ -28,7 +28,7 @@ button:disabled{cursor:not-allowed}
 :is(button,a,summary,[tabindex],textarea,input):focus-visible{outline:2px solid var(--acento);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
-.app{background:var(--sup);border:1px solid var(--linea);border-radius:14px;overflow:hidden}
+.app{background:var(--sup);border:1px solid var(--linea);border-radius:14px;overflow:clip}
 .barra{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--linea)}
 .marca{font-family:var(--disp);font-weight:700;font-size:26px;letter-spacing:1px;line-height:1}
 .marca i{font-style:normal;color:var(--acento)}
@@ -607,3 +607,41 @@ label.btn:focus-within{outline:2px solid var(--acento);outline-offset:2px}
 .map-ayuda{margin-bottom:8px;max-width:80ch}
 .ley-m{align-items:center;gap:6px 16px;font-size:12.5px;color:var(--gris)}
 .ley-m>span{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+/* Navegación única al pie (2026-11-29): Regresar a la izquierda, Continuar a la derecha, Salir aparte. */
+.navpie{position:sticky;bottom:0;z-index:5;background:var(--sup);border-top:1px solid var(--linea);padding:10px 20px max(10px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px}
+.navpie-f{display:flex;align-items:center;gap:8px}
+.navpie .nv{min-height:40px;padding:8px 16px}
+#x-nav-sigue{margin-left:auto}
+.navpie .nv-salir{margin-left:6px;background:none;border-color:transparent;color:var(--gris);font-weight:600}
+@media (hover:hover){.navpie .nv-salir:hover{border-color:var(--linea);background:var(--sup2);color:var(--tinta)}}
+.navpie .btn.off{opacity:.45;cursor:not-allowed}
+@media (hover:hover){.navpie .btn.off:hover{background:var(--sup);border-color:var(--linea);filter:none}.navpie .btn.p.off:hover{background:var(--acento);border-color:var(--acento)}}
+.navpie-nota{margin:0}
+@media (max-width:600px){
+  .navpie{padding:8px 14px max(8px,env(safe-area-inset-bottom))}
+  .navpie .nv{padding:8px 11px}
+  .navpie .nv-salir{margin-left:0}
+}
+
+/* Mini mapa «Usted está aquí» */
+.mm{display:flex;flex-direction:column;gap:6px;min-width:0}
+.mm svg{display:block;max-width:100%;height:auto}
+.mm .arco{stroke:var(--linea);stroke-width:1;fill:none;opacity:.8}
+.mm .b{cursor:pointer;outline:none}
+.mm .b .p{stroke:none;transition:r var(--mov-rapido) var(--ease-salida)}
+.mm .b.hecha .p{fill:var(--ok)}.mm .b.en_curso .p{fill:var(--acento)}.mm .b.lista .p{fill:var(--sup);stroke:var(--acento);stroke-width:2}
+.mm .b.esperando .p{fill:var(--esp)}.mm .b.bloqueada .p{fill:var(--bloq)}.mm .b.no_aplica .p{fill:var(--na)}
+.mm .b:focus-visible .p{stroke:var(--tinta);stroke-width:2}
+.mm .halo{fill:color-mix(in srgb,var(--miel) 38%,transparent);stroke:var(--tinta);stroke-width:1.6}
+.mm-ley{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:11px;color:var(--gris)}
+.mm-ley span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mm-pt{width:9px;height:9px;border-radius:50%;display:inline-block}
+.mm-pt.hecha{background:var(--ok)}.mm-pt.en_curso{background:var(--acento)}.mm-pt.lista{background:var(--sup);box-shadow:inset 0 0 0 2px var(--acento)}
+.mm-pt.esperando{background:var(--esp)}.mm-pt.bloqueada{background:var(--bloq)}.mm-pt.no_aplica{background:var(--na)}
+.mm-cap{font-size:12.5px;color:var(--gris);display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.mm-cap b{color:var(--tinta)}
+.mm-aro{width:11px;height:11px;border-radius:50%;background:color-mix(in srgb,var(--miel) 60%,transparent);box-shadow:0 0 0 1.5px var(--tinta);display:inline-block;align-self:center}
+.mm-franja{border:1px solid var(--linea);border-radius:12px;background:var(--sup2);padding:8px 14px;margin-bottom:14px}
+.mm-franja summary{cursor:pointer;font-weight:600;font-size:13px}
+.mm-franja .mm{margin-top:8px}
