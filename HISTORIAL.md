@@ -11787,3 +11787,41 @@ solo bolitas con su color y un "Ud. está aquí"».
   quedaron (los usan los tests y los robots): hacen lo mismo que la barra.
 - `.app` pasó de `overflow:hidden` a `overflow:clip` para que la barra
   pegada funcione. Sin cambios en el servidor. Test `test_xsii_navegacion.py`.
+
+## XSII: el control dice quiénes y cuáles (2026-11-29, Plataforma 0.87.01)
+
+SDN preguntó en «Preguntame», parado en «Primer administrador con clave
+propia»: «esta tarea está en verde, decime quiénes son los administradores».
+La respuesta fue «No puedo decirte quiénes son. El tablero solo guarda las
+cantidades, no los nombres». Su observación: quien implementa es del equipo y
+tiene que poder saberlo.
+
+Era cierto que el tablero solo tenía cantidades: los controles devolvían
+cifras y nada más, y la regla de «Preguntame» era que ningún nombre viajara
+al modelo. La regla se afinó: lo que no viaja nunca es el **padrón de
+afiliados y los recibos**; los nombres de la **estructura** del sindicato,
+que el equipo ya ve en Plataforma o en el panel, sí.
+
+- `Control.detalle`: grupos `{titulo, items, total}` (`grupo_detalle` en
+  `xsii/motor/estados.py`, que sanea, corta en 50 items de 120 caracteres y
+  guarda el total real para poder decir «y N más»). El motor sigue puro.
+- 16 tareas lo llenan, declaradas en `controles.CON_DETALLE`: módulos,
+  administradores («Nombre · clave propia» o «todavía con la clave
+  inicial», sin CUIL ni usuario de ingreso), seccionales (cuáles son Sede
+  Central, cuáles están sin ubicar), áreas y usuarios, conceptos de cuota,
+  reglas, grillas, empleadores (razón social), listas, formularios,
+  noticias, beneficios, documentos y encuestas. Ninguna suma más de una
+  consulta. Afuera a propósito: padrón, recibos de muestra y lo que sale de
+  ellos, trámites de personas y envíos.
+- La ficha lo dibuja debajo de las cifras, en columnas, plegado a partir de
+  8 («Ver todas (N)»).
+- «Preguntame» lo recibe en `ver_tarea` y su regla 9 le pide nombrarlos tal
+  cual figuran. `validar` no cambió: un nombre con números («Seccional 25 de
+  Mayo») pasa porque sale de lo que devolvió la herramienta; una cifra
+  inventada sigue cayendo en el texto fijo. Un nombre hostil viaja como
+  dato, nunca en el prompt del sistema (hay test).
+
+Duda anotada: REC-03 muestra código y nombre de los conceptos de cuota
+sindical; si Aprendizaje hubiera cargado un nombre con un nombre propio
+adentro, viajaría. Se saca quitando la tarea de `CON_DETALLE`. Falta mirar
+la respuesta con el modelo real en Pruebas (se probó con el simulado).

@@ -255,8 +255,15 @@ def test_el_nombre_ni_el_contenido_de_un_archivo_llegan_a_los_movimientos():
     for m in _movs(pid):
         blob = m.texto + json.dumps(m.cantidades) + m.clave_insumo + m.codigo
         assert "SECRETO" not in blob and "script" not in blob
-    t = eq.get(f"{BASE}/p/{pid}/tablero").text
-    assert "CONTENIDO-SECRETO" not in t and "NOMBRE-SECRETO" not in t
+    tab = eq.get(f"{BASE}/p/{pid}/tablero")
+    t = tab.text
+    assert "NOMBRE-SECRETO" not in t
+    # La seccional cargada ya es estructura del sindicato: desde el detalle del control (2026-11-29) se ve en EST-01,
+    # y SOLO ahí (ni en los movimientos ni en ningún otro campo del tablero).
+    est = {x["codigo"]: x for x in tab.json()["tareas"]}["EST-01"]
+    assert any("CONTENIDO-SECRETO" in i for g in est["control"]["detalle"] for i in g["items"])
+    resto = json.dumps([{k: v for k, v in x.items() if k != "control"} for x in tab.json()["tareas"]], ensure_ascii=False)
+    assert "CONTENIDO-SECRETO" not in resto
 
 
 # =================================================================== archivo_mesa en las asistidas

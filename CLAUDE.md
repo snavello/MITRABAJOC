@@ -2096,6 +2096,19 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     un **mini mapa** de bolitas con el color de cada tarea y «Usted está
     aquí» (en Tablero e Hitos, una franja plegable con «Paso recomendado»);
     comparte `columnasMapa()` con la vista Mapa.
+    **Detalle del control** (2026-11-29, Plataforma 0.87.01, pedido de SDN:
+    «Preguntame» no sabía decir quiénes eran los administradores): un control
+    puede devolver, además de cifras, `detalle` (grupos `{titulo, items,
+    total}`, hasta 50 items de 120 caracteres, `grupo_detalle` en el motor):
+    QUIÉNES o CUÁLES son lo contado. Se ve en la ficha, en «Lo que dice el
+    control», y «Preguntame» lo usa para nombrarlos. **Solo estructura del
+    sindicato** (administradores y usuarios del panel sin CUIL ni usuario de
+    ingreso, seccionales, áreas, módulos, reglas, formularios, listas,
+    empleadores por razón social, noticias, documentos, encuestas). **Del
+    padrón de afiliados y de los recibos sigue sin viajar nada al modelo.**
+    Qué tareas tienen detalle es una lista cerrada, `controles.CON_DETALLE`:
+    un control nuevo con detalle se suma ahí a conciencia
+    (`test_xsii_detalle.py` falla si no).
     **Sigue**: el bloque 7, cerrar el tutorial con el recorrido completo, y
     un tutorial aparte para La Bancaria pensado para un funcional
     (`docs/xsii/tutorial-bancaria/`, en revisión con SDN). Queda reclamar

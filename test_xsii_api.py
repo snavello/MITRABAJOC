@@ -215,7 +215,7 @@ def test_la_forma_del_tablero_es_la_del_contrato():
         assert set(x) == claves, x["codigo"]
         assert set(x["acciones"]) == {"confirmar", "completar_a_mano", "no_aplica", "posponer", "deshacer"}
         assert set(x["destraba"]) == {"directo", "transitivo"}
-        assert x["control"] and set(x["control"]) == {"estado", "resumen", "cifras", "faltan", "en_curso"}
+        assert x["control"] and set(x["control"]) == {"estado", "resumen", "cifras", "faltan", "en_curso", "detalle"}
         assert x["detalle"], x["codigo"]
 
 
