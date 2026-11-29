@@ -205,6 +205,14 @@ button:disabled{cursor:not-allowed}
 .kpi b{display:block;font-family:var(--num);font-size:30px;line-height:1.1}
 .kpi span{font-size:12.5px;color:var(--gris)}
 .faltan{padding-left:18px;display:grid;gap:2px}
+.det{display:grid;gap:12px;margin-top:10px}
+.det-g .rot{margin:0 0 4px}
+.det-lista{margin:0;padding:0;column-width:240px;column-gap:24px;font-size:13.5px}
+.det-lista li{list-style:none;break-inside:avoid;padding:2px 0 2px 12px;position:relative;overflow-wrap:anywhere}
+.det-lista li::before{content:"";position:absolute;left:0;top:.75em;width:5px;height:5px;border-radius:50%;background:var(--acento)}
+.det-mas{margin-top:4px}
+.det-mas summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--acento)}
+.det-mas .det-lista{margin-top:4px}
 .res-ok{color:var(--ok)}.res-obs{color:var(--esp)}.res-mal{color:var(--bloq)}
 .ins{border:1px solid var(--linea);background:var(--sup);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
 .ins .t{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between}

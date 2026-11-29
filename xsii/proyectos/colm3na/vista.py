@@ -347,6 +347,12 @@ def _cifras(c) -> list:
             for k, v in (c.cifras or {}).items()]
 
 
+def _detalle_control(c) -> list:
+    """Los grupos del detalle del control, vueltos a sanear en el borde (tope de items y de largo)."""
+    return [estados.grupo_detalle(g.get("titulo"), g.get("items"), g.get("total"))
+            for g in (c.detalle or []) if isinstance(g, dict)]
+
+
 def _detalle(ctx: Contexto, t, e) -> str:
     if e.estado == "no_aplica":
         if e.no_aplica_por == "condicion":
@@ -417,7 +423,8 @@ def tarea_json(ctx: Contexto, codigo: str) -> dict:
         "nivel": NIVELES[codigo],
         "donde": donde_de(t.donde, ctx.pid),
         "control": ({"estado": c.estado, "resumen": c.resumen, "cifras": _cifras(c),
-                     "faltan": list(c.faltan), "en_curso": c.en_curso} if c else None),
+                     "faltan": list(c.faltan), "en_curso": c.en_curso, "detalle": _detalle_control(c)}
+                    if c else None),
         "decisiones": [dict(d) for d in ctx.decisiones.get(codigo, [])],
         "insumos": [insumo_json(ctx, k, sin_registrar) for k in t.insumos],
         "acciones": acciones_de(ctx, codigo),
