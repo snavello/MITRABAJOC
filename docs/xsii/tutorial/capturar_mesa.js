@@ -26,9 +26,10 @@ async function marcar(page, marcas) {
       if (m.css) el = document.querySelector(m.css);
       else if (m.h3) el = [...document.querySelectorAll('h3')].find(x => x.textContent.includes(m.h3));
       if (el && m.h3) el = el.closest('.bloque') || el.parentElement;
+      if (m.aviso) el = [...document.querySelectorAll('.aviso')].find(x => x.textContent.includes(m.aviso));
       if (m.btn) el = [...document.querySelectorAll('button,a')].find(x => x.textContent.trim() === m.btn);
       if (m.txt) el = [...document.querySelectorAll(m.en || '*')].filter(x => x.children.length === 0 && x.textContent.includes(m.txt))[0];
-      if (!el) return;
+      if (!el) { console.warn('SIN MARCA', JSON.stringify(m)); return; }
       const r = el.getBoundingClientRect();
       const ox = el.style.outline, oo = el.style.outlineOffset;
       el.style.outline = '3px solid ' + color; el.style.outlineOffset = '2px';
@@ -79,9 +80,11 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
   await ctx.addCookies([{ name: cfg.cookie_name, value: cfg.cookie, url: BASE }]);
+  // La barra del pie es sticky: se la deja en su lugar natural para que no tape las capturas largas.
+  await ctx.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.id = 'tut-nav'; st.textContent = '#x-nav{position:static!important}'; document.head.appendChild(st); }); });
   const page = await ctx.newPage();
   const errs = [];
-  page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error' || m.text().startsWith('SIN MARCA')) errs.push(m.text()); });
   page.on('pageerror', e => errs.push('pageerror ' + e.message));
   const ir = async (q) => { await page.goto(`${BASE}/entornos/xsii/${PID}${q || ''}`); await sleep(1300); };
   const form = async () => { await page.click('form.form button[type=submit]'); await sleep(900); };
@@ -89,7 +92,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
 
   // A. Se pide la lista de seccionales y el sindicato la sube a la tarjeta de la Mesa
   await ir('?tarea=EST-01');
-  await page.click('button:has-text("Marcar pedido")'); await sleep(300);
+  await page.click('button:has-text("Ya lo pedí")'); await sleep(300);
   await page.fill('#x-ins-tarjeta', cfg.tarjetas[0]);
   await page.fill('#x-ins-nota', 'Se lo pedimos a Marcela, de Afiliaciones.');
   await form(); await sleep(500);
@@ -106,7 +109,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await foto(page, '60-mesa-usar-archivo', { sel: '#x-as', pad: 14, maxAlto: 1500, marcas: [{ css: '.as-mesa', n: 1 }, { css: '#x-as-ensayar', n: 2 }, { css: '#x-nav-atras', n: 3 }] });
   await page.click('#x-nav-atras'); await sleep(800);
   await ir('?tarea=REC-01');
-  await page.click('button:has-text("Marcar recibido")'); await sleep(1100);
+  await page.click('button:has-text("Ya llegó")'); await sleep(1100);
   await page.click('button.btn.p:text-is("Confirmar")'); await sleep(1100);
 
   // B. Los hitos de la Mesa
@@ -118,6 +121,6 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await foto(page, '64-hitos-segundo-toque', { sel: '.hit-prop .hito', pad: 14, marcas: [{ css: '.hit-prop .hito .btn.p', n: 1 }] });
   await page.click('.hit-prop .hito .btn.p'); await sleep(1800);
   await foto(page, '65-hitos-hecho', { sel: '.hitos', pad: 22, maxAlto: 760, marcas: [{ css: '.aviso.exito', n: 1 }, { css: '.hit-k', n: 2, dx: -8 }, { css: '.hit-prop', n: 3 }] });
-  console.log('errores de consola:', JSON.stringify(errs));
+  console.log('AVISOS:', JSON.stringify(errs));
   await b.close();
 })().catch(e => { console.error('FALLO', e); process.exit(1); });

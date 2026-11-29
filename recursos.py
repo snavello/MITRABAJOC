@@ -80,14 +80,14 @@ SEMILLA = [
     {
         "clave": "xsii-tutorial",
         "titulo": "XSII: tutorial paso a paso",
-        "descripcion": "Cómo se sigue una implementación con XSII, con las pantallas reales y datos simulados de la "
-                       "demo: la Guía y el Play, abrir una tarea, pedir un dato al sindicato, confirmar, un error, "
-                       "completar a mano y deshacer, no aplica y posponer, el Tablero, el Mapa y el registro, y desde "
-                       "el bloque 2 «Preguntame» (el asistente de lectura, con respuestas simuladas) y el reclamo de "
-                       "un dato en la Mesa, y la carga de las seccionales y del padrón desde una planilla, con "
-                       "preguntas frecuentes, y la carga de conceptos leyendo recibos de muestra, y desde el bloque 5 la vuelta a la Mesa: usar el archivo que sube el sindicato y marcar los hitos. Versión del bloque 5; crece con cada bloque. "
-                       "Se regenera con docs/xsii/tutorial/armar.py.",
-        "fecha": date(2026, 11, 28),
+        "descripcion": "Cómo se sigue una implementación con XSII, de punta a punta, con las pantallas reales y datos "
+                       "inventados de la demo: la Guía, el Play y el mini mapa «Usted está aquí», la barra de navegación "
+                       "(Regresar, Continuar y Salir), la ficha de una tarea y lo que dice el control, la carga asistida "
+                       "de seccionales, padrón (alcanza con CUIL y nombre) y conceptos desde recibos de muestra, usar los "
+                       "archivos que el sindicato sube a la Mesa, pedir y reclamar un dato, «Preguntame» (respuestas "
+                       "simuladas), confirmar, completar a mano, no aplica y posponer, el Tablero, el Mapa, los hitos y el "
+                       "registro, con preguntas frecuentes. Se regenera con docs/xsii/tutorial/armar.py.",
+        "fecha": date(2026, 11, 29),
         "archivo": "xsii-tutorial.html",
         "miniatura": "xsii-tutorial.jpg",
         "fragmento": "",
