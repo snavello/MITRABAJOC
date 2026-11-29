@@ -85,7 +85,8 @@ def test_con_el_panel_abierto_las_flechas_no_cambian_de_ficha():
 
 
 def test_se_puede_salir_desde_el_ensayo_y_desde_la_carga():
-    assert JS.count("id: 'x-as-cerrar'") >= 3
+    # Se sale con Regresar de la barra: el panel ya no trae su propio Cerrar.
+    assert "x-as-cerrar" not in JS and "navAsistida(" in JS and "cerrarAsistida(null)" in JS
 
 
 def test_el_cierre_avisa_de_las_que_quedaron_sin_ubicar():

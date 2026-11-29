@@ -174,9 +174,11 @@ def test_preguntame_amarillo_grande_y_arriba_en_la_ficha():
 
 
 def test_botonera_atras_adelante_y_teclado():
-    for pieza in ("moverPaso(", "S.paso", "'x-atras'", "'x-adelante'", "x-f-atras", "x-f-adelante",
-                  "Volver al recomendado", "'ArrowLeft'", "'ArrowRight'", "Paso ' + (i + 1) + ' de '"):
+    # Una sola navegación (2026-11-29): los botones de la Guía y de la ficha se fueron; queda el teclado y el contador.
+    for pieza in ("moverPaso(", "S.paso", "Volver al recomendado", "'ArrowLeft'", "'ArrowRight'", "Paso ' + (i + 1) + ' de '"):
         assert pieza in JS, pieza
+    for pieza in ("'x-atras'", "'x-adelante'", "x-f-atras", "x-f-adelante", "ctlBoton", "Volver a la guía"):
+        assert pieza not in JS, pieza
     assert "INPUT|TEXTAREA|SELECT" in JS
 
 

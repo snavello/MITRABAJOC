@@ -1193,6 +1193,34 @@ Solo pantalla: el servidor no cambia ni agrega campos al JSON. Todo se arma en `
 - **Barra al pie** (`<nav id="x-nav">` en `templates/xsii.html`): «‹ Regresar», «Continuar ›» y «Salir» (enlace a `/entornos`).
   `navEstado()` dice qué hace cada botón según dónde estás; un botón sin salida queda con `aria-disabled="true"` y un `title`
   que explica por qué. Continuar nunca guarda datos.
+- **Una sola navegación** (2026-11-29, pedido del dueño del producto): la barra del pie es el ÚNICO control para ir y volver.
+  Se sacaron «Volver a la guía», «‹ Atrás» y «Adelante ›» de la ficha (queda el contador «Paso X de Y», solo texto), los
+  círculos Atrás y Adelante de la Guía (queda el Play solo, con «Empezar»), los botones «Volver», «Seguir», «Cerrar» y «Listo»
+  de cada momento de las asistidas (planilla y recibos), los «Volver a ensayar» / «Volver a revisar» de los avisos de
+  conflicto y el «Cancelar» / «Descartar» / «Cerrar» de los formularios de la ficha. Las flechas del teclado siguen moviendo
+  de tarea. Se quedan las ACCIONES (Ensayar, Leer los recibos, Detener, Cargar, Confirmar la carga, No cargar, Dejar afuera,
+  Descartar de un concepto, el «Descartar» de la propuesta de «Preguntame», que Regresar no cubre) y los enlaces que abren otra
+  cosa (Ir a la pantalla, Ver todo en el tablero, pestañas, tocar una tarea).
+- **Qué hace Regresar / Continuar** (`navEstado()` y `navAsistida()`):
+
+  | Dónde estás | Regresar | Continuar |
+  |---|---|---|
+  | Guía (tarea mostrada) | tarea anterior del recorrido | tarea siguiente |
+  | Ficha | vuelve de donde vino (Guía, Tablero, Mapa o Hitos) | tarea siguiente |
+  | Ficha con formulario de dato abierto | cierra el formulario | tarea siguiente |
+  | Pedido a la Mesa abierto | descarta el pedido | apagado: «Primero creá el pedido en la Mesa, o usá Regresar para descartarlo.» |
+  | Asistida, momento 1 | cierra la carga y vuelve a la ficha | planilla: ensayo vigente lleva al momento 2; recibos: lleva a la lectura si ya se leyó alguno |
+  | Asistida, momento 2 | momento 1 (se conserva el archivo y las opciones) | momento 3 (apagado si faltan columnas, hay cambios sin reensayar o no queda ninguna fila; recibos: si hay problemas por corregir) |
+  | Asistida, momento 3 | momento 2 | apagado: «Primero tocá «Cargar»: es lo que escribe en el sistema.» (el botón Cargar es una acción) |
+  | Asistida, momento 4 (control) | vuelve a la ficha | sigue con el paso recomendado |
+  | Cualquier momento mientras trabaja | apagado: «Esperá a que termine lo que se está haciendo.» | apagado igual |
+
+  Desde el momento 3 se vuelve a la ficha con tres Regresar como mucho; el aviso de trabajo sin guardar de los recibos
+  («Quedarme» / «Salir igual») se sigue mostrando al salir de la lectura.
+- **Línea «Para continuar: …»** (`#x-nav-nota`, `role="status"`): cuando Continuar está apagado por algo que la persona puede
+  resolver, se muestra como una banda ámbar (fondo `--esp-s`, borde `--esp`, ícono «!», texto de 14,5 px) encima de los botones.
+  Aparece y desaparece con el grosor y la opacidad animados con `--mov-medio` y `--ease-entrada` (sin saltos); con
+  «reducir movimiento» aparece sin animar. En 390 px ocupa una o dos líneas.
 - **Mini mapa** (`miniMapa()`): mismas columnas y orden que el Mapa (`columnasMapa()`, compartida), una bolita por tarea con el
   color de su estado, «Usted está aquí» sobre la tarea actual y «Paso recomendado» donde no hay tarea actual. En la Guía va
   debajo de Panorama; en Tablero y Hitos, en una franja plegable arriba; en el Mapa no se repite.

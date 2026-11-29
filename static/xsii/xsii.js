@@ -248,7 +248,6 @@
   const ICO_DOC = function (c) { return icono(c || 'ico-i', [sv('path', { d: 'M7 3h7l4 4v14H7z' }), sv('path', { d: 'M14 3v4h4M9.5 12h5M9.5 15.5h5' })]); };
   const ICO_DATO = function (c) { return icono(c || 'ico-i', [sv('rect', { x: '4', y: '5', width: '16', height: '14', rx: '2' }), sv('path', { d: 'M4 10h16M10 10v9' })]); };
   const icoInsumo = function (i, c) { return i && i.tipo === 'archivo' ? ICO_DOC(c) : ICO_DATO(c); };
-  const FLECHA = function (dir) { return icono('ico-f', [sv('path', { d: dir < 0 ? 'M14.5 5.5L8 12l6.5 6.5' : 'M9.5 5.5L16 12l-6.5 6.5' })]); };
   const faltantes = function (t) { return ((t && t.insumos) || []).filter(function (i) { return i.estado !== 'recibido'; }); };
   const tipoInsumo = function (i) { return i.tipo === 'archivo' ? 'Archivo' : i.tipo === 'dato' ? 'Dato' : 'Dato o archivo'; };
   function marcaEspera(t) {
@@ -377,6 +376,7 @@
     const f = st.prop;
     return formReclamo(f, {
       cab: 'Propongo pedirlo en la Mesa',
+      descartable: true,
       redib: function () { repintarPm(clave); },
       confirmar: function () {
         confirmarReclamo(f, function (res) {
@@ -444,7 +444,7 @@
       f.error ? h('p', { class: 'err', role: 'alert' }, f.error) : null,
       h('div', { class: 'acc' },
         h('button', { class: 'btn p ch', type: 'submit', 'aria-disabled': f.enviando ? 'true' : null }, nueva ? (f.enviando ? 'Creando…' : 'Crear en la Mesa') : (f.enviando ? 'Enviando…' : 'Responder en la tarjeta')),
-        h('button', { class: 'btn ch', type: 'button', onclick: o.cancelar }, 'Descartar')));
+        o.descartable ? h('button', { class: 'btn ch', type: 'button', onclick: o.cancelar }, 'Descartar') : null));
   }
   async function abrirReclamo(clave, origen) {
     if (S.rc && S.rc.clave === clave && S.rc.origen === origen) { S.rc = null; dibujar(); return; }
@@ -466,12 +466,11 @@
     if (!f || f.clave !== clave || f.origen !== origen) return null;
     if (f.cargando) return h('div', { class: 'esq', 'aria-busy': 'true', 'aria-label': 'Preparando el pedido' }, h('i', { class: 'm' }), h('i'));
     if (f.errorCarga) return h('div', { class: 'form rc' }, h('p', { class: 'err', role: 'alert' }, f.errorCarga),
-      h('div', { class: 'acc' }, h('button', { class: 'btn ch', type: 'button', onclick: function () { S.rc = null; dibujar(); } }, 'Cerrar')));
+      h('p', { class: 'nota' }, 'Usá Regresar para salir.'));
     return formReclamo(f, {
       cab: f.origen === 'pano' ? 'Reclamar: ' + (f.nombre || clave) : null,
       redib: dibujar,
-      confirmar: function () { confirmarReclamo(f, function (res) { avisarCreado(res, f); }, dibujar); },
-      cancelar: function () { S.enfocar = '#x-rcb-' + f.origen + '-' + idSeguro(f.clave); S.rc = null; dibujar(); }
+      confirmar: function () { confirmarReclamo(f, function (res) { avisarCreado(res, f); }, dibujar); }
     });
   }
   function nodoExito() {
@@ -735,11 +734,6 @@
   }
 
   // ------------------------------------------------------------ GUÍA
-  function ctlBoton(id, rotulo, dir, deshab, alAprentar) {
-    return h('div', { class: 'ctl-i nav-i' },
-      h('button', { class: 'nav', id: id, type: 'button', 'aria-label': dir < 0 ? 'Paso anterior' : 'Paso siguiente', disabled: deshab, onclick: alAprentar }, FLECHA(dir)),
-      h('span', { class: 'ctl-r' }, rotulo));
-  }
   function bloqueHacer(t) {
     const pasos = (t.pasos || []).filter(Boolean);
     if (!pasos.length && !t.descripcion) return null;
@@ -776,11 +770,9 @@
     return [
       h('div', { class: 'heroe' + (S.anim ? ' entra' : '') },
         h('div', { class: 'ctl' },
-          ctlBoton('x-atras', 'Atrás', -1, i <= 0, function () { moverPaso(-1); }),
           h('div', { class: 'ctl-i' },
             h('button', { class: 'play', type: 'button', 'aria-label': 'Empezar: ' + t.nombre, onclick: function () { abrirFicha(t.codigo); } }, PLAY()),
-            h('span', { class: 'ctl-r' }, 'Empezar')),
-          ctlBoton('x-adelante', 'Adelante', 1, i >= n - 1, function () { moverPaso(1); })),
+            h('span', { class: 'ctl-r' }, 'Empezar'))),
         h('div', { class: 'cuerpo' },
           h('div', { class: 'rot-f' },
             h('p', { class: 'rot' }, esRec ? 'Siguiente paso recomendado' : nPaso),
@@ -1096,8 +1088,7 @@
         })) : null,
       errorAs(A, botonReintentar(A)),
       h('div', { class: 'acc as-bot' },
-        h('button', { class: 'btn p', id: 'x-as-ensayar', type: 'button', 'aria-disabled': A.trabajando ? 'true' : null, onclick: function () { ensayarAs(null); } }, A.trabajando ? 'Ensayando…' : A.mesa && am ? 'Ensayar con el archivo de la Mesa (' + am.codigo + ' · ' + am.nombre + ')' : 'Ensayar (no guarda nada)'),
-        h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', disabled: A.trabajando, onclick: function () { cerrarAsistida(null); } }, 'Cerrar')),
+        h('button', { class: 'btn p', id: 'x-as-ensayar', type: 'button', 'aria-disabled': A.trabajando ? 'true' : null, onclick: function () { ensayarAs(null); } }, A.trabajando ? 'Ensayando…' : A.mesa && am ? 'Ensayar con el archivo de la Mesa (' + am.codigo + ' · ' + am.nombre + ')' : 'Ensayar (no guarda nada)')),
       h('p', { class: 'nota', id: 'x-as-ensayo-nada' }, 'El ensayo no guarda nada.'),
       A.trabajando ? esperaAs(A, 'Leyendo la planilla y armando el ensayo…') : null);
   }
@@ -1143,7 +1134,7 @@
     const pend = mapaPendiente(A), bt = $('x-as-reensayar-mapa');
     if (bt) bt.setAttribute('aria-disabled', !pend || fv.length || A.trabajando ? 'true' : 'false');
     const nt = $('x-as-map-nota'); if (nt) nt.textContent = pend ? (fv.length ? 'Elegí una columna para cada campo obligatorio.' : 'Cambiaste columnas: volvé a ensayar para ver cómo queda.') : 'Si algo no está bien, cambialo y volvé a ensayar.';
-    const sg = $('x-as-seguir'); if (sg && !(A.ens && A.ens.mapeo && (A.ens.mapeo.faltan || []).length)) sg.disabled = cuentasAs(A).total < 1 || pend;
+    dibujarNav();
   }
   const resumenMapa = function (rec, sin) {
     return num(rec) + (rec === 1 ? ' columna reconocida' : ' columnas reconocidas') + (sin ? ', ' + num(sin) + ' sin usar' : '');
@@ -1203,11 +1194,7 @@
       return h('div', { class: 'as-cuerpo' },
         h('div', { class: 'as-falta', role: 'alert' }, h('b', null, 'Falta una columna para: ' + faltan.map(function (k) { return campoRot(d, k); }).join(', ') + '.'),
           h('span', null, 'No se pudo reconocer en la planilla. Elegí abajo cuál de sus columnas corresponde y volvé a ensayar. Todavía no hay filas para revisar.')),
-        mapa, errorAs(A, botonReintentar(A)), espera,
-        h('div', { class: 'acc as-bot' },
-          h('button', { class: 'btn', id: 'x-as-volver', type: 'button', onclick: function () { irPasoAs(A, 1, '#x-as-ensayar'); } }, 'Volver'),
-          h('button', { class: 'btn p', id: 'x-as-seguir', type: 'button', disabled: true }, 'Seguir'),
-          h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', onclick: function () { cerrarAsistida(null); } }, 'Cerrar')));
+        mapa, errorAs(A, botonReintentar(A)), espera);
     }
     const m = A.motivo >= 0 ? (e.motivos || [])[A.motivo] : null;
     let base = e.filas || [];
@@ -1257,11 +1244,7 @@
       c.total < 1 ? h('p', { class: 'nota nec' }, 'No queda ninguna fila para cargar. Corregí la planilla y volvé a ensayar.' +
         (c.ya && !c.actualiza ? ' Si querés cambiarles los datos a las que ya existen, tildá «Actualizar las que ya existen» en el paso 1.' : '')) : null,
       errorAs(A, botonReintentar(A)), espera,
-      h('div', { class: 'acc as-bot' },
-        h('button', { class: 'btn', id: 'x-as-volver', type: 'button', onclick: function () { irPasoAs(A, 1, '#x-as-ensayar'); } }, 'Volver'),
-        h('button', { class: 'btn p', id: 'x-as-seguir', type: 'button', disabled: c.total < 1 || pend || A.trabajando, onclick: function () { irPasoAs(A, 3); } }, 'Seguir'),
-        h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', onclick: function () { cerrarAsistida(null); } }, 'Cerrar'),
-        h('span', { class: 'nota' }, 'Volver conserva el archivo y las opciones.')));
+      h('p', { class: 'nota' }, 'Regresar conserva el archivo y las opciones.'));
   }
   function paso3As(t, A) {
     const c = cuentasAs(A);
@@ -1275,11 +1258,9 @@
     return h('div', { class: 'as-cuerpo' },
       h('p', { class: 'as-lead' }, 'Esto es lo que va a pasar al cargar. Después no se puede deshacer desde acá.'),
       h('ul', { class: 'as-res' }, lineas),
-      errorAs(A, re ? h('div', { class: 'acc' }, h('button', { class: 'btn', id: 'x-as-reensayar', type: 'button', onclick: function () { irPasoAs(A, 1, '#x-as-ensayar'); } }, 'Volver a ensayar')) : botonReintentar(A)),
+      errorAs(A, re ? h('p', { class: 'nota' }, 'Para volver a ensayar, usá Regresar.') : botonReintentar(A)),
       A.confirmando && !A.trabajando ? h('p', { class: 'nota nec', role: 'status' }, 'Apretá otra vez para confirmar: se escribe en el sistema.') : null,
       h('div', { class: 'acc as-bot' },
-        h('button', { class: 'btn', id: 'x-as-atras3', type: 'button', disabled: A.trabajando, onclick: function () { irPasoAs(A, 2); } }, 'Volver al ensayo'),
-        A.confirmando ? null : h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', disabled: A.trabajando, onclick: function () { cerrarAsistida(null); } }, 'Cerrar'),
         h('button', { class: 'btn p' + (A.confirmando ? ' conf' : ''), id: 'x-as-cargar', type: 'button', 'aria-disabled': A.trabajando || c.total < 1 ? 'true' : null,
           onclick: function () { if (c.total < 1) return; cargarAs(); } }, A.trabajando ? 'Cargando…' : A.confirmando ? 'Confirmar la carga' : 'Cargar ' + num(c.total)),
         A.confirmando && !A.trabajando ? h('button', { class: 'btn', id: 'x-as-nocargar', type: 'button', onclick: function () { A.confirmando = false; dibujarFicha(); } }, 'No cargar') : null,
@@ -1327,7 +1308,7 @@
         sigue.length ? h('ul', { class: 'as-sigue' }, sigue.map(function (x) { return h('li', null, x); })) : null,
         destrabo.length ? h('p', null, 'Ya se puede seguir con: ', destrabo.map(function (x, i) { return [i ? ', ' : '', h('b', null, x.nombre || x.codigo)]; }), '.') : null,
         !sigue.length && !destrabo.length ? h('p', { class: 'muted' }, 'No hay nada más para hacer acá.') : null),
-      h('div', { class: 'acc as-bot' }, h('button', { class: 'btn p', id: 'x-as-listo', type: 'button', onclick: function () { cerrarAsistida(t.codigo); } }, 'Listo')));
+      h('p', { class: 'nota' }, 'Para seguir, usá Continuar; Regresar te lleva de vuelta a la ficha.'));
   }
   function panelAs(t, A, d) {
     const cuerpo = esRb(A) ? cuerpoRb(t, A, d) : A.paso === 1 ? paso1As(t, A, d) : A.paso === 2 ? paso2As(t, A) : A.paso === 3 ? paso3As(t, A) : paso4As(t, A);
@@ -1536,8 +1517,7 @@
   function vivoRb(A, p) {
     const e = $('x-rb-' + p.n + '-e'); if (e) { const t = errorFilaRb(p); e.textContent = t; e.hidden = !t; }
     const f = $('x-rb-' + p.n + '-f'); if (f) f.classList.toggle('mal', !!errorFilaRb(p));
-    const pr = problemasRb(A), b = $('x-rb-seguir'), n = $('x-rb-nota');
-    if (b) b.disabled = !pr.ok; if (n) { n.textContent = pr.texto; n.hidden = !pr.texto; }
+    dibujarNav();
   }
 
   // --- pantalla: momento 1
@@ -1577,8 +1557,7 @@
       errorAs(A, null),
       h('div', { class: 'acc as-bot' },
         h('button', { class: 'btn p rb-gr', id: 'x-rb-leer', type: 'button', disabled: !listos || ia.disponible === false, onclick: function () { empezarRb(A); } },
-          listos ? 'Leer ' + pluralRb(listos, 'recibo', 'recibos') : 'Leer los recibos'),
-        h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', onclick: function () { cerrarAsistida(null); } }, 'Cerrar')),
+          listos ? 'Leer ' + pluralRb(listos, 'recibo', 'recibos') : 'Leer los recibos')),
       h('p', { class: 'nota', id: 'x-as-ensayo-nada' }, 'La lectura es un ensayo: no guarda nada.'));
   }
 
@@ -1686,12 +1665,7 @@
         }) : h('p', { class: 'muted' }, 'No hay conceptos con ese filtro.')) : null,
       terminoSinNada ? h('p', { class: 'muted rb-vacio' }, A.items.some(function (x) { return x.estado === 'leido'; })
         ? 'No apareció ningún concepto nuevo: los de estos recibos ya están en el catálogo.' : 'Ningún recibo se pudo leer. Probá con otros o de nuevo.') : null,
-      errorAs(A, null),
-      h('div', { class: 'acc as-bot' },
-        h('button', { class: 'btn', id: 'x-as-volver', type: 'button', onclick: function () { irPasoAs(A, 1, '#x-rb-archivos'); } }, 'Volver'),
-        h('button', { class: 'btn p rb-gr', id: 'x-rb-seguir', type: 'button', disabled: !pr.ok, onclick: function () { A.confirmando = false; irPasoAs(A, 3); } }, 'Seguir con ' + pluralRb(inc.length, 'concepto', 'conceptos')),
-        h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', onclick: function () { cerrarAsistida(null); } }, 'Cerrar'),
-        h('span', { class: 'nota nec', id: 'x-rb-nota', hidden: pr.texto ? null : true }, pr.texto)));
+      errorAs(A, null));
   }
 
   // --- pantalla: momento 3 y carga
@@ -1753,13 +1727,11 @@
       rubros.length ? h('div', { class: 'kpis' }, rubros.map(function (x) { return h('div', { class: 'kpi' }, h('b', null, num(x[1])), h('span', null, x[0])); })) : null,
       rech ? h('p', { class: 'nota' }, pluralRb(rech, 'rechazado no entra', 'rechazados no entran') + '.') : null,
       h('p', { class: 'nota' }, 'Entran ya revisados. Después no se puede deshacer desde acá.'),
-      errorAs(A, re ? h('div', { class: 'acc' }, h('button', { class: 'btn', id: 'x-as-reensayar', type: 'button', onclick: function () { irPasoAs(A, 2); } }, 'Volver a revisar')) : botonReintentar(A)),
+      errorAs(A, re ? h('p', { class: 'nota' }, 'Para volver a revisar, usá Regresar.') : botonReintentar(A)),
       (A.erroresSrv || []).length ? h('div', { class: 'as-err', role: 'alert' }, h('ul', { class: 'rb-erl' }, A.erroresSrv.map(function (x) { return h('li', null, x); })),
-        h('div', { class: 'acc' }, h('button', { class: 'btn', id: 'x-rb-revisar', type: 'button', onclick: function () { irPasoAs(A, 2); } }, 'Volver a revisar'))) : null,
+        h('p', { class: 'nota' }, 'Para volver a revisar, usá Regresar.')) : null,
       A.confirmando && !A.trabajando ? h('p', { class: 'nota nec', role: 'status' }, 'Apretá otra vez para confirmar: se escribe en el sistema.') : null,
       h('div', { class: 'acc as-bot' },
-        h('button', { class: 'btn', id: 'x-as-atras3', type: 'button', disabled: A.trabajando, onclick: function () { irPasoAs(A, 2); } }, 'Volver a revisar'),
-        A.confirmando ? null : h('button', { class: 'btn', id: 'x-as-cerrar', type: 'button', disabled: A.trabajando, onclick: function () { cerrarAsistida(null); } }, 'Cerrar'),
         h('button', { class: 'btn p rb-gr' + (A.confirmando ? ' conf' : ''), id: 'x-as-cargar', type: 'button', 'aria-disabled': A.trabajando || !inc.length ? 'true' : null,
           onclick: function () { if (!inc.length) return; cargarRb(); } }, A.trabajando ? 'Cargando…' : A.confirmando ? 'Confirmar la carga' : 'Cargar ' + num(inc.length)),
         A.confirmando && !A.trabajando ? h('button', { class: 'btn', id: 'x-as-nocargar', type: 'button', onclick: function () { A.confirmando = false; dibujarFicha(); } }, 'No cargar') : null),
@@ -1851,8 +1823,7 @@
       h('input', { id: 'x-ins-nota', type: 'text', maxlength: '500', value: f.nota, oninput: function (e) { f.nota = e.target.value; } }),
       f.error ? h('p', { class: 'err', role: 'alert' }, f.error) : null,
       h('div', { class: 'acc' },
-        h('button', { class: 'btn p ch', type: 'submit', disabled: S.enviando }, 'Marcar como pedido'),
-        h('button', { class: 'btn ch', type: 'button', onclick: function () { S.insForm = null; dibujarFicha(); } }, 'Cancelar')));
+        h('button', { class: 'btn p ch', type: 'submit', disabled: S.enviando }, 'Marcar como pedido')));
   }
   // El detalle de un control (quiénes o cuáles son lo que contaron las cifras): cada grupo con su título y su
   // lista, todo como nodos de texto. Pasadas DET_VISIBLES entradas, el resto va plegado en «Ver todas».
@@ -1905,8 +1876,7 @@
       h('textarea', { id: 'x-motivo', maxlength: '500', 'aria-required': oblig ? 'true' : 'false', oninput: function (e) { f.motivo = e.target.value; } }, f.motivo),
       f.error ? h('p', { class: 'err', role: 'alert' }, f.error) : null,
       h('div', { class: 'acc' },
-        h('button', { class: 'btn p ch', type: 'submit', disabled: S.enviando }, S.enviando ? 'Guardando…' : 'Guardar'),
-        h('button', { class: 'btn ch', type: 'button', onclick: function () { S.form = null; dibujarFicha(); } }, 'Cancelar')));
+        h('button', { class: 'btn p ch', type: 'submit', disabled: S.enviando }, S.enviando ? 'Guardando…' : 'Guardar')));
   }
   // Confirmar una tarea cuyo control pasó CON OBSERVACIONES pide un segundo toque: la regla no
   // cambia (se puede confirmar), pero no se confirma sin haber visto qué observa.
@@ -1972,12 +1942,7 @@
   }
   function botoneraFicha(t) {
     const i = indicePaso(t.codigo), n = S.D.tareas.length;
-    return h('div', { class: 'fnav' },
-      h('button', { class: 'btn ch', type: 'button', onclick: volverGuia }, 'Volver a la guía'),
-      h('div', { class: 'fnav-p', role: 'group', 'aria-label': 'Recorrido de tareas' },
-        h('button', { class: 'btn ch fnav-b', id: 'x-f-atras', type: 'button', disabled: i <= 0, onclick: function () { moverPaso(-1); } }, '‹ Atrás'),
-        h('span', { class: 'nota num' }, textoPaso(i, n)),
-        h('button', { class: 'btn ch fnav-b', id: 'x-f-adelante', type: 'button', disabled: i >= n - 1, onclick: function () { moverPaso(1); } }, 'Adelante ›')));
+    return h('div', { class: 'fnav' }, h('span', { class: 'nota num', id: 'x-f-paso' }, textoPaso(i, n)));
   }
   function ficha(t) {
     const frenos = (t.camino || []).map(function (c) { const x = tarea(c); return x ? x.nombre : c; });
@@ -2338,7 +2303,7 @@
       let sigue;
       if (A.trabajando) sigue = NO(esp, true);
       else if (rb) sigue = A.iniciada ? SI('Ir a la lectura de los recibos', function () { irPasoAs(A, 2, '#x-rb-prog'); }) : NO('Primero leé los recibos: todavía no se leyó ninguno.', true);
-      else if (!A.ens) sigue = NO('Primero hacé el ensayo: todavía no se ensayó la planilla.', true);
+      else if (!A.ens) sigue = NO('Primero hacé el ensayo de la planilla.', true);
       else if (!ensayoVigente(A)) sigue = NO('Cambiaste el archivo o las opciones: volvé a ensayar.', true);
       else sigue = SI('Ir al resultado del ensayo', function () { if (ensayoVigente(A)) irPasoAs(A, 2); });
       return { atras: A.trabajando ? NO(esp) : cerrar, sigue: sigue };
@@ -2360,7 +2325,7 @@
     }
     if (A.paso === 3) {
       return { atras: A.trabajando ? NO(esp) : SI(rb ? 'Volver a revisar los conceptos' : 'Volver al resultado del ensayo', function () { irPasoAs(A, 2); }),
-        sigue: NO('Primero cargá: la carga escribe en el sistema y se hace con el botón «' + (A.confirmando ? 'Confirmar la carga' : 'Cargar') + '».', true) };
+        sigue: NO('Primero tocá «' + (A.confirmando ? 'Confirmar la carga' : 'Cargar') + '»: es lo que escribe en el sistema.', true) };
     }
     return { atras: SI('Volver a la ficha de la tarea', function () { cerrarAsistida(cod); }),
       sigue: SI('Seguir con el paso recomendado', function () { terminarAsistida(cod); }) };
@@ -2378,14 +2343,14 @@
     if (S.abierta && tarea(S.abierta)) {
       const i = indicePaso(S.abierta);
       const sig = i >= n - 1 ? NO('Es la última tarea del recorrido.') : SI('Seguir con la tarea siguiente del recorrido: ' + ts[i + 1].nombre, function () { moverPaso(1); });
-      if (S.rc && S.rc.origen !== 'pano') return { atras: SI('Descartar el pedido y volver a la ficha', function () { S.rc = null; dibujar(); }), sigue: NO('Primero creá el pedido en la Mesa o descartalo.', true) };
+      if (S.rc && S.rc.origen !== 'pano') return { atras: SI('Descartar el pedido y volver a la ficha', function () { S.rc = null; dibujar(); }), sigue: NO('Primero creá el pedido en la Mesa, o usá Regresar para descartarlo.', true) };
       const A = asDe(S.abierta);
       if (A) return navAsistida(A);
       if (S.form || S.insForm) return { atras: SI('Cerrar el formulario y volver a la ficha', function () { S.form = null; S.insForm = null; dibujarFicha(); }), sigue: sig };
       const o = NOM_VISTA[S.origen] ? S.origen : 'guia';
       return { atras: SI('Volver ' + NOM_VISTA[o], function () { if (o === 'guia') volverGuia(); else irVista(o); }), sigue: sig };
     }
-    if (S.rc && S.rc.origen === 'pano') return { atras: SI('Descartar el pedido', function () { S.rc = null; dibujar(); }), sigue: NO('Primero creá el pedido en la Mesa o descartalo.', true) };
+    if (S.rc && S.rc.origen === 'pano') return { atras: SI('Descartar el pedido', function () { S.rc = null; dibujar(); }), sigue: NO('Primero creá el pedido en la Mesa, o usá Regresar para descartarlo.', true) };
     const act = pasoActual();
     if (!act) return { atras: NO('No hay tareas para recorrer.'), sigue: NO('No hay tareas para recorrer.') };
     const i = indicePaso(act.codigo);
@@ -2401,7 +2366,12 @@
       b.title = x.title; b.setAttribute('aria-disabled', x.off ? 'true' : 'false'); b.classList.toggle('off', !!x.off);
       b.onclick = function () { if (!x.off && x.fn) x.fn(); };
     });
-    if (nota) { nota.hidden = !(e.sigue.off && e.sigue.aviso); nota.textContent = nota.hidden ? '' : 'Para continuar: ' + e.sigue.title; }
+    const tn = $('x-nav-nota-t'), ver = !!(e.sigue.off && e.sigue.aviso);
+    if (nota && tn) {
+      if (ver) tn.textContent = 'Para continuar: ' + e.sigue.title;
+      nota.classList.toggle('on', ver);
+      if (!ver) { clearTimeout(S.notaT); S.notaT = setTimeout(function () { if (!nota.classList.contains('on')) tn.textContent = ''; }, 400); }
+    }
   }
 
   // ------------------------------------------------------------ dibujo general
