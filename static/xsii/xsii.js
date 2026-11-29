@@ -1317,6 +1317,7 @@
       h('div', { class: 'as-ctl' }, h('p', { class: 'rot' }, 'Lo que dice el control'),
         h('p', null, h('b', { class: rs[1] }, rs[0]), c.resumen ? ' · ' + c.resumen : ''),
         (c.cifras || []).length ? h('div', { class: 'kpis' }, c.cifras.map(function (x) { return h('div', { class: 'kpi' }, h('b', null, num(x.valor)), h('span', null, x.nombre)); })) : null,
+        detalleControl(c, 'asistida'),
         (c.faltan || []).length ? h('div', null, h('p', { class: 'rot' }, 'Falta'), h('ul', { class: 'faltan' }, c.faltan.map(function (x) { return h('li', null, x); }))) : null),
       h('div', null, h('p', { class: 'rot' }, 'Esto destrabó'),
         destrabo.length ? h('div', { class: 'as-dest' }, destrabo.map(function (x) {
@@ -1853,6 +1854,28 @@
         h('button', { class: 'btn p ch', type: 'submit', disabled: S.enviando }, 'Marcar como pedido'),
         h('button', { class: 'btn ch', type: 'button', onclick: function () { S.insForm = null; dibujarFicha(); } }, 'Cancelar')));
   }
+  // El detalle de un control (quiénes o cuáles son lo que contaron las cifras): cada grupo con su título y su
+  // lista, todo como nodos de texto. Pasadas DET_VISIBLES entradas, el resto va plegado en «Ver todas».
+  const DET_VISIBLES = 8;
+  function detalleControl(c, clave) {
+    const grupos = (c && c.detalle) || [];
+    if (!grupos.length) return null;
+    return h('div', { class: 'det' }, grupos.map(function (g, gi) {
+      const items = g.items || [], total = Math.max(g.total || 0, items.length);
+      const lista = function (xs) { return h('ul', { class: 'det-lista' }, xs.map(function (x) { return h('li', null, x); })); };
+      const k = clave + ':det:' + gi;
+      let resto = null;
+      if (items.length > DET_VISIBLES) {
+        resto = h('details', { class: 'det-mas' }, h('summary', null, 'Ver todas (' + num(items.length) + ')'), lista(items.slice(DET_VISIBLES)));
+        resto.open = !!S.abiertos[k];
+        resto.addEventListener('toggle', function () { S.abiertos[k] = resto.open; });
+      }
+      return h('div', { class: 'det-g' },
+        h('p', { class: 'rot' }, g.titulo + ' (' + num(total) + ')'),
+        lista(items.slice(0, DET_VISIBLES)), resto,
+        total > items.length ? h('p', { class: 'nota' }, 'y ' + num(total - items.length) + ' más (se muestran las primeras ' + num(items.length) + ')') : null);
+    }));
+  }
   function seccionControl(t) {
     const c = t.control;
     if (!c) return null;
@@ -1863,6 +1886,7 @@
     return plegable(t.codigo + ':control', rotulo, h('span', null, h('b', { class: r[1] }, r[0]), c.resumen ? ' · ' + c.resumen : ''),
       [h('p', { class: 'nota' }, 'El control es una revisión automática: mira lo que ya está cargado en el sistema y dice si la tarea se cumple.'),
         (c.cifras || []).length ? h('div', { class: 'kpis' }, c.cifras.map(function (k) { return h('div', { class: 'kpi' }, h('b', null, num(k.valor)), h('span', null, k.nombre)); })) : null,
+        detalleControl(c, t.codigo),
         c.resumen ? h('p', null, c.resumen) : null,
         faltan.length ? h('div', null, h('p', { class: 'rot' }, 'Falta'), h('ul', { class: 'faltan' }, faltan.map(function (x) { return h('li', null, x); }))) : null],
       faltan.length > 0 && !na, na ? 'atenuado' : '');

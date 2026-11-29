@@ -567,16 +567,19 @@ def test_la_pregunta_con_variantes_unicode_de_las_marcas_no_cierra_el_bloque():
 def test_privacidad_nada_del_padron_ni_de_los_recibos_llega_al_modelo():
     sid = _sindicato()
     marcas = {"cuil": "27-31415926-1", "cuil2": "27314159261", "nombre": "Zulema Qwertyuiop", "mail": "zulema.qw@priv.test",
-              "empresa": "Razon Social Secretisima SA", "cuit_emp": "30-12345678-4", "usuario": "Operador Secretisimo",
+              "empresa": "Razon Social Secretisima SA", "cuit_emp": "30-12345678-4",
               "tel": "1144556677", "calle": "Calle Reservadisima"}
     cuil = cuit.corregir("27314159260")
     with db.get_session() as s:
         s.add(db.CuentaTrabajador(cuil=cuil, nombre=marcas["nombre"], mail=marcas["mail"], mail_padron=marcas["mail"],
                                   telefono=marcas["tel"], calle=marcas["calle"], clave_hash="x"))
         s.add(db.Trabajador(sindicato_id=sid, cuil=cuil, registrado=True))
-        s.add(db.Empleador(sindicato_id=sid, cuit=cuit.corregir("30123456780"), razon_social=marcas["empresa"]))
+        # La razón social de un empleador y el nombre de un administrador son estructura del sindicato y desde
+        # 2026-11-29 viajan (detalle del control); lo que sigue prohibido es lo que sale del padrón y de los recibos,
+        # y el usuario de ingreso del operador.
+        s.add(db.Empleador(sindicato_id=sid, cuit=cuit.corregir("30123456780"), razon_social="Empleador Estructural SA"))
         s.add(db.UsuarioSindicato(sindicato_id=sid, usuario="opsecreto", cuil=cuit.corregir("20111111110"),
-                                  nombre=marcas["usuario"], activo=True, es_super_admin=True))
+                                  nombre="Operador Estructural", activo=True, es_super_admin=True))
         s.add(db.ReciboVerificado(sindicato_id=sid, cuil=cuil, periodo="2026-10", estado="OK", enviado_sindicato=True,
                                   detalle={"nombre": marcas["nombre"], "empleador": marcas["empresa"],
                                            "cuil": cuil, "cuit": marcas["cuit_emp"], "totales": {"neto": 987654.32}},

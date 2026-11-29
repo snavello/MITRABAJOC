@@ -37,10 +37,19 @@ from db import (
     TipoTramite, TopeBaseImponible, Tramite, Trabajador, UsuarioSindicato,
     DestinoTipoTramite, ImplProyecto, ImplTarjeta,
 )
-from xsii.motor.estados import Control
+from xsii.motor.estados import Control, grupo_detalle
 
 # Los tres aportes de ley que crea el alta del sindicato (`db.crear_conceptos_universales`).
 CODIGOS_DE_LEY = tuple(c["codigo"] for c in validador.CONCEPTOS_UNIVERSALES)
+
+# Los controles que devuelven `detalle` (QUIÉNES o CUÁLES son lo contado). Solo
+# estructura del sindicato: nada del padrón, de los recibos ni de personas afiliadas.
+# Fail-closed: `test_xsii_detalle.py` compara esta lista con lo que de verdad
+# devuelven los controles; un control nuevo con detalle se suma acá a conciencia.
+CON_DETALLE = frozenset({
+    "BAS-03", "BAS-04", "EST-01", "EST-02", "EST-03", "EST-04", "REC-03", "REC-05", "REC-08",
+    "PAD-04", "PAD-05", "TRA-01", "COM-02", "COM-03", "COM-05", "COM-06",
+})
 
 # «Al menos N» formularios publicados (TRA-01): hoy, uno.
 MINIMO_FORMULARIOS = 1
@@ -53,16 +62,35 @@ def _n(s, consulta) -> int:
     return int(s.exec(consulta).one() or 0)
 
 
-def _completa(resumen, cifras=None) -> Control:
-    return Control("completa", resumen, cifras or {})
+def _grupos(*grupos) -> list:
+    """El detalle de un control: grupos `(titulo, items)` o `(titulo, items, total)`;
+    los vacíos no se dibujan. Solo ESTRUCTURA del sindicato (administradores,
+    seccionales, áreas, módulos, formularios...): nunca afiliados del padrón, ni
+    CUIL, ni nada de recibos. Un control que lo llena se suma a `CON_DETALLE`
+    (test_xsii_detalle.py lo exige)."""
+    salida = []
+    for g in grupos:
+        d = grupo_detalle(*g)
+        if d["items"]:
+            salida.append(d)
+    return salida
 
 
-def _con_avisos(resumen, avisos, cifras=None) -> Control:
-    return Control("observaciones", resumen, cifras or {}, faltan=list(avisos))
+def _completa(resumen, cifras=None, detalle=None) -> Control:
+    return Control("completa", resumen, cifras or {}, detalle=list(detalle or []))
 
 
-def _incompleta(resumen, faltan, cifras=None, en_curso=False) -> Control:
-    return Control("incompleta", resumen, cifras or {}, faltan=list(faltan), en_curso=en_curso)
+def _con_avisos(resumen, avisos, cifras=None, detalle=None) -> Control:
+    return Control("observaciones", resumen, cifras or {}, faltan=list(avisos), detalle=list(detalle or []))
+
+
+def _incompleta(resumen, faltan, cifras=None, en_curso=False, detalle=None) -> Control:
+    return Control("incompleta", resumen, cifras or {}, faltan=list(faltan), en_curso=en_curso,
+                   detalle=list(detalle or []))
+
+
+def _nombre(valor, vacio="(sin nombre cargado)") -> str:
+    return (valor or "").strip() or vacio
 
 
 def _sindicato(s, sid):
@@ -127,9 +155,12 @@ def bas_02(s, sid) -> Control:
 def bas_03(s, sid) -> Control:
     fila = _sindicato(s, sid)
     habilitados = [m for m in ((fila[2] if fila else None) or []) if isinstance(m, str) and m in modulos.MODULOS]
+    sin = [n for m, n in modulos.MODULOS.items() if m not in habilitados]
     return _completa(
         f"Tiene {_plural(len(habilitados), 'módulo habilitado', 'módulos habilitados')}.",
-        {"modulos_habilitados": len(habilitados), "modulos_del_catalogo": len(modulos.MODULOS)})
+        {"modulos_habilitados": len(habilitados), "modulos_del_catalogo": len(modulos.MODULOS)},
+        _grupos(("Módulos contratados", [modulos.MODULOS[m] for m in modulos.MODULOS if m in habilitados]),
+                ("Módulos del catálogo sin contratar", sin)))
 
 
 def bas_04(s, sid) -> Control:
@@ -138,22 +169,29 @@ def bas_04(s, sid) -> Control:
     # administradores y clave inicial». Un Super Admin SIN cuenta no eligió
     # clave: cuenta como pendiente, no desaparece.
     filas = s.execute(
-        select(CuentaPanel.id, CuentaPanel.debe_cambiar_clave)
+        select(CuentaPanel.id, CuentaPanel.debe_cambiar_clave, UsuarioSindicato.nombre)
         .select_from(UsuarioSindicato)
         .join(CuentaPanel, CuentaPanel.cuil == UsuarioSindicato.cuil, isouter=True)
         .where(UsuarioSindicato.sindicato_id == sid,
                UsuarioSindicato.activo == True,           # noqa: E712
                UsuarioSindicato.es_super_admin == True)   # noqa: E712
+        .order_by(UsuarioSindicato.nombre, UsuarioSindicato.id)
     ).all()
     activos = len(filas)
-    con_clave_propia = sum(1 for cuenta_id, debe in filas if cuenta_id is not None and not debe)
+    con_clave_propia = sum(1 for cuenta_id, debe, _n in filas if cuenta_id is not None and not debe)
     cifras = {"super_admins_activos": activos, "con_clave_propia": con_clave_propia,
               "pendientes_de_clave": activos - con_clave_propia}
+    # Nombre y si ya eligió su clave; nunca el CUIL ni el usuario de ingreso.
+    detalle = _grupos(("Administradores principales activos", [
+        _nombre(n) + (" · clave propia" if cuenta_id is not None and not debe
+                      else " · todavía con la clave inicial")
+        for cuenta_id, debe, n in filas]))
     if con_clave_propia:
-        return _completa("Hay un administrador que ya eligió su clave.", cifras)
+        return _completa("Hay un administrador que ya eligió su clave.", cifras, detalle)
     if activos:
         return _incompleta("El administrador todavía no eligió su clave.",
-                           ["Entrar al panel y elegir la clave propia"], cifras, en_curso=True)
+                           ["Entrar al panel y elegir la clave propia"], cifras, en_curso=True,
+                           detalle=detalle)
     return _incompleta("No hay ningún administrador.",
                        ["Crear el primer administrador del sindicato"], cifras)
 
@@ -186,10 +224,13 @@ def bas_06(s, sid) -> Control:
 # ------------------------------------------------------------- Estructura
 
 def est_01(s, sid) -> Control:
-    total = _n(s, select(func.count()).select_from(Seccional).where(Seccional.sindicato_id == sid))
-    sede = _n(s, select(func.count()).select_from(Seccional).where(
-        Seccional.sindicato_id == sid, Seccional.ve_todas == True))   # noqa: E712
+    filas = s.execute(select(Seccional.nombre, Seccional.ve_todas).where(
+        Seccional.sindicato_id == sid).order_by(Seccional.nombre, Seccional.id)).all()
+    total = len(filas)
+    sede = sum(1 for _n_, ve in filas if ve)
     cifras = {"seccionales": total, "con_alcance_total": sede}
+    detalle = _grupos(("Seccionales", [_nombre(n) + (" · ve todo el sindicato" if ve else "")
+                                       for n, ve in filas]))
     if not total:
         return _incompleta("Todavía no hay seccionales.", ["Cargar las seccionales (y Sede Central)"], cifras)
     # Mixto: que la lista coincida con la del sindicato lo confirma una
@@ -198,33 +239,45 @@ def est_01(s, sid) -> Control:
     if not sede:
         avisos.append("Ninguna seccional ve todas las demás (Sede Central)")
     resumen = f"Hay {_plural(total, 'seccional', 'seccionales')}."
-    return _con_avisos(resumen, avisos, cifras) if avisos else _completa(resumen, cifras)
+    return _con_avisos(resumen, avisos, cifras, detalle) if avisos else _completa(resumen, cifras, detalle)
 
 
 def est_02(s, sid) -> Control:
-    filas = s.execute(select(Seccional.precision_geo, Seccional.latitud).where(
-        Seccional.sindicato_id == sid)).all()
+    filas = s.execute(select(Seccional.precision_geo, Seccional.latitud, Seccional.nombre).where(
+        Seccional.sindicato_id == sid).order_by(Seccional.nombre, Seccional.id)).all()
     total = len(filas)
     if not total:
         return _incompleta("No hay seccionales para ubicar.", ["Cargar las seccionales primero"],
                            {"seccionales": 0, "ubicadas": 0})
-    sin_ubicar = sum(1 for p, lat in filas if lat is None or p == "sin_geo")
-    aproximadas = sum(1 for p, lat in filas if lat is not None and p == "aproximada")
+    nombres_sin = [n for p, lat, n in filas if lat is None or p == "sin_geo"]
+    nombres_aprox = [n for p, lat, n in filas if lat is not None and p == "aproximada"]
+    sin_ubicar, aproximadas = len(nombres_sin), len(nombres_aprox)
     cifras = {"seccionales": total, "sin_ubicar": sin_ubicar, "aproximadas": aproximadas,
               "ubicadas": total - sin_ubicar}
+    detalle = _grupos(("Sin ubicar en el mapa", [_nombre(n) for n in nombres_sin]),
+                      ("Con ubicación aproximada", [_nombre(n) for n in nombres_aprox]))
     if sin_ubicar:
         return _incompleta(f"{formato_ar.miles(sin_ubicar)} de {formato_ar.miles(total)} seccionales sin ubicar.",
                            ["Ubicar las seccionales pendientes en el mapa"], cifras,
-                           en_curso=sin_ubicar < total)
+                           en_curso=sin_ubicar < total, detalle=detalle)
     if aproximadas:
         return _con_avisos("Todas ubicadas; algunas de forma aproximada.",
-                           [f"{formato_ar.miles(aproximadas)} con ubicación aproximada (el globo no está en la puerta)"], cifras)
+                           [f"{formato_ar.miles(aproximadas)} con ubicación aproximada (el globo no está en la puerta)"],
+                           cifras, detalle)
     return _completa("Todas las seccionales están ubicadas.", cifras)
 
 
+def _etiqueta_area(nombre, seccional) -> str:
+    return _nombre(nombre) + (f" · {seccional.strip()}" if (seccional or "").strip() else "")
+
+
 def est_03(s, sid) -> Control:
-    areas = s.execute(select(Area.id, Area.nombre).where(
-        Area.sindicato_id == sid, Area.activo == True)).all()    # noqa: E712
+    # El nombre de la seccional viaja en la misma consulta (sin una segunda).
+    areas_c = s.execute(select(Area.id, Area.nombre, Seccional.nombre).select_from(Area).join(
+        Seccional, Seccional.id == Area.seccional_id, isouter=True).where(
+        Area.sindicato_id == sid, Area.activo == True).order_by(Area.nombre, Area.id)).all()   # noqa: E712
+    areas = [(a, n) for a, n, _sec in areas_c]
+    seccional_de = {a: sec for a, _n_, sec in areas_c}
     cifras = {"areas_activas": len(areas)}
     if not areas:
         return _incompleta("Todavía no hay áreas.", ["Crear las áreas con sus permisos"], cifras)
@@ -232,11 +285,15 @@ def est_03(s, sid) -> Control:
         PermisoArea.area_id.in_([a[0] for a in areas])).distinct()).all()}
     sin = [a[1] for a in areas if a[0] not in con_permiso]
     cifras["sin_permisos"] = len(sin)
+    detalle = _grupos(
+        ("Áreas activas", [_etiqueta_area(n, seccional_de.get(a)) for a, n in areas]),
+        ("Áreas sin permisos", [_etiqueta_area(n, seccional_de.get(a)) for a, n in areas
+                                if a not in con_permiso]))
     if sin:
         return _incompleta(f"{_plural(len(sin), 'área sin permisos', 'áreas sin permisos')}.",
                            [f"Dar permisos al área «{n}»" for n in sin[:10]], cifras,
-                           en_curso=len(sin) < len(areas))
-    return _completa("Todas las áreas activas tienen permisos.", cifras)
+                           en_curso=len(sin) < len(areas), detalle=detalle)
+    return _completa("Todas las áreas activas tienen permisos.", cifras, detalle)
 
 
 def est_04(s, sid) -> Control:
@@ -262,19 +319,28 @@ def est_04(s, sid) -> Control:
         UsuarioSindicato.sindicato_id == sid, UsuarioSindicato.activo == True,   # noqa: E712
         UsuarioSindicato.area_id.is_not(None)).distinct()).all()}
     sin = [a[1] for a in exigidas if a[0] not in con_usuario]
-    transitorias = _n(s, select(func.count()).select_from(UsuarioSindicato).join(
-        CuentaPanel, CuentaPanel.cuil == UsuarioSindicato.cuil).where(
-        UsuarioSindicato.sindicato_id == sid, UsuarioSindicato.activo == True,   # noqa: E712
-        UsuarioSindicato.area_id.is_not(None), CuentaPanel.debe_cambiar_clave == True))  # noqa: E712
+    # Nombre y área de quienes siguen con la clave inicial (nunca el CUIL).
+    pendientes = s.execute(
+        select(UsuarioSindicato.nombre, Area.nombre).select_from(UsuarioSindicato).join(
+            CuentaPanel, CuentaPanel.cuil == UsuarioSindicato.cuil).join(
+            Area, Area.id == UsuarioSindicato.area_id, isouter=True).where(
+            UsuarioSindicato.sindicato_id == sid, UsuarioSindicato.activo == True,   # noqa: E712
+            UsuarioSindicato.area_id.is_not(None), CuentaPanel.debe_cambiar_clave == True)   # noqa: E712
+        .order_by(UsuarioSindicato.nombre, UsuarioSindicato.id)).all()
+    transitorias = len(pendientes)
     cifras = {"areas_exigidas": len(exigidas), "areas_sin_usuario": len(sin),
               "usuarios_con_clave_transitoria": transitorias}
+    detalle = _grupos(
+        ("Áreas sin ningún usuario", [_nombre(n) for n in sin]),
+        ("Usuarios con la clave inicial", [f"{_nombre(n)} · {_nombre(a, 'sin área')}" for n, a in pendientes]))
     if sin:
         return _incompleta(f"{_plural(len(sin), 'área sin usuario', 'áreas sin usuario')}.",
                            [f"Dar de alta un usuario en «{n}»" for n in sin[:10]], cifras,
-                           en_curso=len(sin) < len(exigidas))
+                           en_curso=len(sin) < len(exigidas), detalle=detalle)
     if transitorias:
         return _con_avisos("Cada área tiene usuario; algunos no eligieron su clave.",
-                           [f"{formato_ar.miles(transitorias)} usuarios todavía con la clave inicial"], cifras)
+                           [f"{formato_ar.miles(transitorias)} usuarios todavía con la clave inicial"], cifras,
+                           detalle)
     return _completa("Cada área que recibe trámites tiene un usuario activo.", cifras)
 
 
@@ -304,9 +370,10 @@ def rec_02(s, sid) -> Control:
 
 
 def rec_03(s, sid) -> Control:
-    cuotas = s.execute(select(Concepto.codigo).where(
+    cuotas = s.execute(select(Concepto.codigo, Concepto.nombre).where(
         Concepto.sindicato_id == sid, Concepto.tipo == "descuento",
-        Concepto.categoria_sindical == "afiliacion", Concepto.cuit_empleador.is_(None))).all()
+        Concepto.categoria_sindical == "afiliacion", Concepto.cuit_empleador.is_(None))
+        .order_by(Concepto.codigo)).all()
     solidarios = _n(s, select(func.count()).select_from(Concepto).where(
         Concepto.sindicato_id == sid, Concepto.categoria_sindical == "convenio",
         Concepto.cuit_empleador.is_(None)))
@@ -318,13 +385,15 @@ def rec_03(s, sid) -> Control:
             Formula.target.in_(codigos))).all()})
     cifras = {"conceptos_de_afiliacion": len(codigos), "con_regla": con_regla,
               "conceptos_solidarios": solidarios}
+    detalle = _grupos(("Conceptos de cuota sindical", [f"{c[0]} · {_nombre(c[1])}" for c in cuotas]))
     if not codigos:
         return _incompleta("No hay un concepto de cuota sindical.",
                            ["Crear el concepto de afiliación"], cifras)
     if not con_regla:
         return _incompleta("La cuota sindical no tiene regla.",
-                           ["Cargar la regla de control de la cuota"], cifras, en_curso=True)
-    return _completa("La cuota sindical tiene su concepto y su regla.", cifras)
+                           ["Cargar la regla de control de la cuota"], cifras, en_curso=True,
+                           detalle=detalle)
+    return _completa("La cuota sindical tiene su concepto y su regla.", cifras, detalle)
 
 
 def rec_04(s, sid) -> Control:
@@ -345,13 +414,15 @@ def rec_04(s, sid) -> Control:
 
 def rec_05(s, sid) -> Control:
     reglas = s.execute(select(Formula.id, Formula.target, Formula.expr, Formula.tolerancia,
-                              Formula.fecha_desde, Formula.fecha_hasta).where(
-        Formula.sindicato_id == sid, Formula.activa == True)).all()    # noqa: E712
+                              Formula.fecha_desde, Formula.fecha_hasta, Formula.descripcion).where(
+        Formula.sindicato_id == sid, Formula.activa == True).order_by(Formula.target, Formula.id)).all()    # noqa: E712
     propias = [r for r in reglas if r[1] not in CODIGOS_DE_LEY]
     cifras = {"reglas": len(reglas), "reglas_propias": len(propias)}
+    etiqueta = lambda r: f"{r[1]}" + (f" · {r[6].strip()}" if (r[6] or "").strip() else "")   # noqa: E731
     if not propias:
         return _incompleta("Solo están las reglas de los aportes de ley.",
-                           ["Cargar las reglas de control de los conceptos del sindicato"], cifras)
+                           ["Cargar las reglas de control de los conceptos del sindicato"], cifras,
+                           detalle=_grupos(("Reglas de aportes de ley", [etiqueta(r) for r in reglas])))
     rotas = [r for r in reglas if validador.error_de_expresion(r[2])]
     altas = [r for r in reglas if validador.texto_tolerancia_alta(r[3])]
     superpuestas = set()
@@ -365,10 +436,13 @@ def rec_05(s, sid) -> Control:
                     superpuestas.add(a[1])
     cifras.update({"con_error": len(rotas), "tolerancia_alta": len(altas),
                    "con_vigencias_superpuestas": len(superpuestas)})
+    detalle = _grupos(("Reglas propias del sindicato", [etiqueta(r) for r in propias]),
+                      ("Reglas de aportes de ley", [etiqueta(r) for r in reglas if r[1] in CODIGOS_DE_LEY]),
+                      ("Reglas que no se pueden evaluar", [etiqueta(r) for r in rotas]))
     faltan = ([f"La regla de {r[1]} no evalúa" for r in rotas]
               + [f"Vigencias superpuestas en {t}" for t in sorted(superpuestas)])
     if faltan:
-        return _incompleta("Hay reglas con problemas.", faltan, cifras, en_curso=True)
+        return _incompleta("Hay reglas con problemas.", faltan, cifras, en_curso=True, detalle=detalle)
     # Conceptos de descuento ya revisados que ninguna regla vigente controla:
     # no bloquea (puede ser a propósito), pero se ve.
     hoy_mes = fechas.hoy().strftime("%Y-%m")
@@ -385,8 +459,8 @@ def rec_05(s, sid) -> Control:
         avisos.append(f"{_plural(len(sin_regla), 'concepto de descuento revisado sin regla vigente', 'conceptos de descuento revisados sin regla vigente')}: "
                       + ", ".join(sorted(sin_regla)[:10]))
     if avisos:
-        return _con_avisos("Las reglas evalúan; hay cosas para mirar.", avisos, cifras)
-    return _completa("Todas las reglas evalúan y no se pisan.", cifras)
+        return _con_avisos("Las reglas evalúan; hay cosas para mirar.", avisos, cifras, detalle)
+    return _completa("Todas las reglas evalúan y no se pisan.", cifras, detalle)
 
 
 def rec_06(s, sid) -> Control:
@@ -429,13 +503,17 @@ def rec_08(s, sid) -> Control:
     if not convenio:
         return _incompleta("El sindicato no tiene un convenio asignado.",
                            ["Asignar el convenio en la ficha del sindicato"], {"convenio_asignado": 0})
-    publicadas = _n(s, select(func.count()).select_from(GrillaSalarial).where(
-        GrillaSalarial.convenio == convenio, GrillaSalarial.estado == "publicada"))
+    periodos = [r[0] for r in s.execute(select(GrillaSalarial.periodo).where(
+        GrillaSalarial.convenio == convenio, GrillaSalarial.estado == "publicada")
+        .order_by(GrillaSalarial.periodo.desc())).all()]
+    publicadas = len(periodos)
     cifras = {"convenio_asignado": 1, "grillas_publicadas": publicadas}
     if not publicadas:
         return _incompleta("No hay una grilla salarial publicada.",
                            ["Publicar la grilla del convenio"], cifras)
-    return _completa("Convenio asignado y grilla publicada.", cifras)
+    return _completa("Convenio asignado y grilla publicada.", cifras,
+                     _grupos(("Convenio asignado", [convenio]),
+                             ("Períodos con grilla publicada", periodos)))
 
 
 # ----------------------------------------------------------------- Padrón
@@ -486,10 +564,10 @@ def pad_04(s, sid) -> Control:
     # normalizado, contra TODOS los empleadores (también los dados de baja:
     # el botón de importar no los vuelve a crear) y se descartan los CUIT de
     # concepto que no cumplen el módulo 11.
-    todos = {cuit_mod.normalizar(r[0]) for r in s.execute(select(Empleador.cuit).where(
-        Empleador.sindicato_id == sid)).all()}
-    activos = _n(s, select(func.count()).select_from(Empleador).where(
-        Empleador.sindicato_id == sid, Empleador.activo == True))      # noqa: E712
+    emp = s.execute(select(Empleador.cuit, Empleador.razon_social, Empleador.activo).where(
+        Empleador.sindicato_id == sid).order_by(Empleador.razon_social, Empleador.id)).all()
+    todos = {cuit_mod.normalizar(r[0]) for r in emp}
+    activos = sum(1 for r in emp if r[2])
     de_conceptos = {cuit_mod.normalizar(r[0]) for r in s.execute(select(Concepto.cuit_empleador).where(
         Concepto.sindicato_id == sid, Concepto.cuit_empleador.is_not(None)).distinct()).all()}
     de_conceptos.discard("")
@@ -497,13 +575,15 @@ def pad_04(s, sid) -> Control:
     sin_importar = validos - todos
     cifras = {"empleadores": activos, "cuit_de_conceptos_sin_importar": len(sin_importar),
               "cuit_de_conceptos_invalidos": len(de_conceptos) - len(validos)}
+    # Solo la razón social (una empresa, no una persona afiliada).
+    detalle = _grupos(("Empleadores cargados", [_nombre(r[1], "(sin razón social)") for r in emp if r[2]]))
     if not activos:
         return _incompleta("Todavía no hay empleadores.", ["Dar de alta los empleadores"], cifras)
     if sin_importar:
         return _con_avisos("Hay empleadores; faltan algunos de los conceptos.",
                            [f"{_plural(len(sin_importar), 'CUIT de un concepto', 'CUIT de conceptos')} sin dar de alta como empleador"],
-                           cifras)
-    return _completa("Hay empleadores cargados.", cifras)
+                           cifras, detalle)
+    return _completa("Hay empleadores cargados.", cifras, detalle)
 
 
 def _plantillas_pedidas(s, sid) -> set:
@@ -530,26 +610,31 @@ def _plantillas_pedidas(s, sid) -> set:
 
 
 def pad_05(s, sid) -> Control:
-    cargadas = {r[0] for r in s.execute(select(ListaSindicato.plantilla).where(
-        ListaSindicato.sindicato_id == sid)).all()}
+    filas = s.execute(select(ListaSindicato.plantilla, ListaSindicato.nombre).where(
+        ListaSindicato.sindicato_id == sid).order_by(ListaSindicato.nombre, ListaSindicato.id)).all()
+    cargadas = {r[0] for r in filas}
     pedidas = _plantillas_pedidas(s, sid)
     faltan = sorted(pedidas - cargadas)
     cifras = {"listas_cargadas": len(cargadas), "plantillas_pedidas": len(pedidas),
               "plantillas_sin_cargar": len(faltan)}
+    # Los nombres de las listas (no sus filas, que tienen datos de afiliados).
+    detalle = _grupos(("Listas cargadas", [f"{_nombre(n)} ({p})" for p, n in filas]),
+                      ("Listas que piden los formularios y faltan", faltan))
     if faltan:
         return _incompleta("Los formularios piden listas que no están cargadas.",
-                           [f"Cargar la lista «{p}»" for p in faltan], cifras, en_curso=bool(cargadas))
+                           [f"Cargar la lista «{p}»" for p in faltan], cifras, en_curso=bool(cargadas),
+                           detalle=detalle)
     if not cargadas:
         return _incompleta("No hay ninguna lista cargada.", ["Cargar las listas del sindicato"], cifras)
-    return _completa("Las listas que piden los formularios están cargadas.", cifras)
+    return _completa("Las listas que piden los formularios están cargadas.", cifras, detalle)
 
 
 # --------------------------------------------------------------- Trámites
 
 def tra_01(s, sid) -> Control:
     filas = s.execute(select(TipoTramite.id, TipoTramite.activo, TipoTramite.borrador,
-                             TipoTramite.area_destino_default_id).where(
-        TipoTramite.sindicato_id == sid)).all()
+                             TipoTramite.area_destino_default_id, TipoTramite.titulo, TipoTramite.codigo).where(
+        TipoTramite.sindicato_id == sid).order_by(TipoTramite.titulo, TipoTramite.id)).all()
     publicados = [f for f in filas if f[1] and not f[2]]
     borradores = [f for f in filas if f[2]]
     con_campos = set()
@@ -560,10 +645,16 @@ def tra_01(s, sid) -> Control:
             CampoTramite.tipo_dato != "separador").distinct()).all()}
     validos = [f for f in publicados if f[3] is not None and f[0] in con_campos]
     cifras = {"publicados": len(publicados), "validos": len(validos), "borradores": len(borradores)}
+    etiq = lambda f: f"{_nombre(f[4])} ({f[5]})" if (f[5] or "").strip() else _nombre(f[4])   # noqa: E731
+    ids_validos = {f[0] for f in validos}
+    detalle = _grupos(
+        ("Formularios publicados y completos", [etiq(f) for f in validos]),
+        ("Publicados sin área de destino o sin campos", [etiq(f) for f in publicados if f[0] not in ids_validos]),
+        ("Formularios en borrador", [etiq(f) for f in borradores]))
     if len(validos) < MINIMO_FORMULARIOS:
         faltan = ["Publicar al menos un formulario con área de destino y campos"]
         return _incompleta("Todavía no hay formularios publicados.", faltan, cifras,
-                           en_curso=bool(filas))
+                           en_curso=bool(filas), detalle=detalle)
     avisos = []
     if borradores:
         avisos.append(f"{_plural(len(borradores), 'formulario en borrador', 'formularios en borrador')}")
@@ -571,8 +662,9 @@ def tra_01(s, sid) -> Control:
         avisos.append("Hay formularios publicados sin área de destino o sin campos")
     if avisos:
         return _con_avisos(f"Hay {_plural(len(validos), 'formulario publicado', 'formularios publicados')}.",
-                           avisos, cifras)
-    return _completa(f"Hay {_plural(len(validos), 'formulario publicado', 'formularios publicados')}.", cifras)
+                           avisos, cifras, detalle)
+    return _completa(f"Hay {_plural(len(validos), 'formulario publicado', 'formularios publicados')}.", cifras,
+                     detalle)
 
 
 def tra_02(s, sid) -> Control:
@@ -597,19 +689,25 @@ def com_01(s, sid) -> Control:
 
 def com_02(s, sid) -> Control:
     hoy = fechas.hoy_texto()
-    n = _n(s, select(func.count()).select_from(Noticia).where(
-        Noticia.sindicato_id == sid, Noticia.fecha_desde <= hoy, Noticia.fecha_hasta >= hoy))
+    titulos = [r[0] for r in s.execute(select(Noticia.titulo).where(
+        Noticia.sindicato_id == sid, Noticia.fecha_desde <= hoy, Noticia.fecha_hasta >= hoy)
+        .order_by(Noticia.id.desc())).all()]
+    n = len(titulos)
     if n:
-        return _completa(f"Hay {_plural(n, 'noticia vigente', 'noticias vigentes')}.", {"vigentes": n})
+        return _completa(f"Hay {_plural(n, 'noticia vigente', 'noticias vigentes')}.", {"vigentes": n},
+                         _grupos(("Noticias vigentes", [_nombre(t) for t in titulos])))
     return _incompleta("No hay noticias vigentes.", ["Cargar al menos una noticia"], {"vigentes": 0})
 
 
 def com_03(s, sid) -> Control:
     hoy = fechas.hoy_texto()
-    n = _n(s, select(func.count()).select_from(Beneficio).where(
-        Beneficio.sindicato_id == sid, Beneficio.fecha_desde <= hoy, Beneficio.fecha_hasta >= hoy))
+    rubros = [r[0] for r in s.execute(select(Beneficio.rubro).where(
+        Beneficio.sindicato_id == sid, Beneficio.fecha_desde <= hoy, Beneficio.fecha_hasta >= hoy)
+        .order_by(Beneficio.id.desc())).all()]
+    n = len(rubros)
     if n:
-        return _completa(f"Hay {_plural(n, 'beneficio vigente', 'beneficios vigentes')}.", {"vigentes": n})
+        return _completa(f"Hay {_plural(n, 'beneficio vigente', 'beneficios vigentes')}.", {"vigentes": n},
+                         _grupos(("Beneficios vigentes (por rubro)", [_nombre(t) for t in rubros])))
     return _incompleta("No hay beneficios vigentes.", ["Cargar al menos un beneficio"], {"vigentes": 0})
 
 
@@ -624,25 +722,31 @@ def com_04(s, sid) -> Control:
 
 
 def com_05(s, sid) -> Control:
-    vigentes = _n(s, select(func.count()).select_from(DocumentoConvenio).where(
-        DocumentoConvenio.sindicato_id == sid, DocumentoConvenio.vigente == True))   # noqa: E712
-    listos = _n(s, select(func.count()).select_from(DocumentoConvenio).where(
-        DocumentoConvenio.sindicato_id == sid, DocumentoConvenio.vigente == True,    # noqa: E712
-        DocumentoConvenio.estado == "listo"))
+    docs = s.execute(select(DocumentoConvenio.titulo, DocumentoConvenio.tipo, DocumentoConvenio.estado).where(
+        DocumentoConvenio.sindicato_id == sid, DocumentoConvenio.vigente == True)   # noqa: E712
+        .order_by(DocumentoConvenio.id)).all()
+    vigentes = len(docs)
+    listos = sum(1 for d in docs if d[2] == "listo")
     cifras = {"documentos_vigentes": vigentes, "indexados": listos}
+    detalle = _grupos(("Documentos vigentes", [
+        f"{_nombre(t)} ({'acta' if tp == 'acta' else 'convenio'}, {'listo' if e == 'listo' else e or 'pendiente'})"
+        for t, tp, e in docs]))
     if listos:
-        return _completa("Hay un convenio vigente e indexado.", cifras)
+        return _completa("Hay un convenio vigente e indexado.", cifras, detalle)
     if vigentes:
         return _incompleta("El convenio todavía no terminó de indexarse.",
-                           ["Esperar la indexación o reintentarla"], cifras, en_curso=True)
+                           ["Esperar la indexación o reintentarla"], cifras, en_curso=True, detalle=detalle)
     return _incompleta("No hay un convenio cargado.", ["Cargar el convenio en PDF"], cifras)
 
 
 def com_06(s, sid) -> Control:
-    n = _n(s, select(func.count()).select_from(Encuesta).where(
-        Encuesta.sindicato_id == sid, Encuesta.publicada == True))    # noqa: E712
+    titulos = [r[0] for r in s.execute(select(Encuesta.titulo).where(
+        Encuesta.sindicato_id == sid, Encuesta.publicada == True)     # noqa: E712
+        .order_by(Encuesta.id.desc())).all()]
+    n = len(titulos)
     if n:
-        return _completa(f"Hay {_plural(n, 'encuesta publicada', 'encuestas publicadas')}.", {"publicadas": n})
+        return _completa(f"Hay {_plural(n, 'encuesta publicada', 'encuestas publicadas')}.", {"publicadas": n},
+                         _grupos(("Encuestas publicadas", [_nombre(t) for t in titulos])))
     return _incompleta("Todavía no se publicó ninguna encuesta.", ["Armar y publicar una encuesta"],
                        {"publicadas": 0})
 

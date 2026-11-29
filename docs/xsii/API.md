@@ -1196,3 +1196,26 @@ Solo pantalla: el servidor no cambia ni agrega campos al JSON. Todo se arma en `
 - **Mini mapa** (`miniMapa()`): mismas columnas y orden que el Mapa (`columnasMapa()`, compartida), una bolita por tarea con el
   color de su estado, «Usted está aquí» sobre la tarea actual y «Paso recomendado» donde no hay tarea actual. En la Guía va
   debajo de Panorama; en Tablero y Hitos, en una franja plegable arriba; en el Mapa no se repite.
+
+## Detalle del control (2026-11-29)
+
+Un control puede decir, además de cifras, QUIÉNES o CUÁLES son lo que contó. Es estructura del sindicato que el equipo ya
+ve en Plataforma o en el panel; nunca afiliados del padrón, ni CUIL, ni nada de recibos.
+
+- `tarea.control.detalle`: lista de grupos `{titulo, items: [texto], total}` (vacía si el control no lo trae). `items` trae
+  como mucho 50 por grupo (`estados.DETALLE_ITEMS_MAX`), cada uno recortado a 120 caracteres y sin invisibles
+  (`estados.grupo_detalle`, que la vista vuelve a aplicar en el borde); `total` es cuántos hay en realidad, para decir «y N más».
+- El motor (`xsii/motor/estados.py`) solo conoce el campo `Control.detalle` y `grupo_detalle`; qué controles lo llenan es del
+  proyecto: `controles.CON_DETALLE` (BAS-03 módulos, BAS-04 administradores con «clave propia» o «todavía con la clave
+  inicial», EST-01 seccionales y cuáles ven todo el sindicato, EST-02 las sin ubicar, EST-03 áreas con su seccional, EST-04
+  áreas sin usuario y usuarios con la clave inicial, REC-03 conceptos de cuota, REC-05 reglas, REC-08 convenio y períodos
+  publicados, PAD-04 empleadores por razón social, PAD-05 listas por nombre, TRA-01 formularios, COM-02/03/05/06 noticias,
+  rubros de beneficios, documentos del convenio y encuestas). Es fail-closed: `test_xsii_detalle.py` falla si un control
+  devuelve detalle sin estar en esa lista, o si uno de padrón, recibos o trámites de personas lo devuelve.
+- Cada control suma como mucho una consulta más, siempre por `sindicato_id` y sin columnas de bytes.
+- Pantalla: dentro de «Lo que dice el control», debajo de las cifras, cada grupo con su título y su lista en columnas; pasadas
+  8 entradas, el resto va plegado en «Ver todas (N)», y si `total` supera lo que trae dice «y N más». Todo como nodos de texto.
+- «Preguntame»: `ver_tarea` devuelve el detalle dentro de `control`; el prompt (regla 9) pide nombrarlo cuando preguntan
+  quiénes o cuáles, decir el `total` si hay más de lo que se trae y, si la tarea no trae detalle, indicar dónde se ve. Las
+  cifras de un nombre («Seccional 25 de Mayo») pasan la validación porque salen de lo que devolvió la herramienta. Nada del
+  padrón ni de los recibos viaja al modelo; los nombres de la estructura sí.

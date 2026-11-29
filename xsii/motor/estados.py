@@ -15,11 +15,41 @@ demás; las otras tres son las que pueden resolver la tarea.
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass, field
 
 CONTROLES = ("completa", "observaciones", "incompleta")
 ESTADOS = ("no_aplica", "hecha", "bloqueada", "esperando", "en_curso", "lista")
 DECISIONES = ("completada_a_mano", "no_aplica", "pospuesta", "confirmada")
+
+
+DETALLE_ITEMS_MAX = 50       # items por grupo del detalle de un control
+DETALLE_LARGO_MAX = 120      # caracteres por item
+
+
+def _texto_detalle(valor, largo: int = DETALLE_LARGO_MAX) -> str:
+    """Un item o un título: NFKC, sin caracteres de control ni invisibles, espacios
+    colapsados y recortado a `largo` (con «…»)."""
+    t = unicodedata.normalize("NFKC", str(valor if valor is not None else ""))
+    t = "".join(" " if c.isspace() else ("" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn") else c)
+                for c in t)
+    t = " ".join(t.split())
+    return t if len(t) <= largo else t[:largo - 1].rstrip() + "…"
+
+
+def grupo_detalle(titulo, items, total=None) -> dict:
+    """Un grupo del detalle de un control: `{titulo, items, total}`.
+
+    `items` se sanea (texto llano, sin vacíos), se acota a `DETALLE_ITEMS_MAX` y
+    cada uno a `DETALLE_LARGO_MAX`. `total` dice cuántos hay EN REALIDAD (si el
+    control trajo solo una parte): nunca baja de lo que se muestra. Idempotente."""
+    limpios = [x for x in (_texto_detalle(i) for i in (items or [])) if x]
+    mostrados = limpios[:DETALLE_ITEMS_MAX]
+    try:
+        total = int(total) if total is not None else len(limpios)
+    except (TypeError, ValueError):
+        total = len(limpios)
+    return {"titulo": _texto_detalle(titulo), "items": mostrados, "total": max(total, len(mostrados))}
 
 
 @dataclass(frozen=True)
@@ -28,12 +58,15 @@ class Control:
 
     `estado`: completa / observaciones (pasa, con avisos) / incompleta.
     `resumen`: una frase para la persona. `cifras`: nombre → número.
-    `faltan`: textos de lo que falta. `en_curso`: hay avance parcial."""
+    `faltan`: textos de lo que falta. `en_curso`: hay avance parcial.
+    `detalle`: opcional, lista de grupos `{titulo, items, total}` (ver
+    `grupo_detalle`) con QUIÉNES o CUÁLES son lo que contaron las cifras."""
     estado: str
     resumen: str = ""
     cifras: dict = field(default_factory=dict)
     faltan: list = field(default_factory=list)
     en_curso: bool = False
+    detalle: list = field(default_factory=list)
 
     def __post_init__(self):
         if self.estado not in CONTROLES:
