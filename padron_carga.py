@@ -39,6 +39,8 @@ CAMPOS_FILA = ("cuil", "nombre", "calle", "numero", "piso_depto", "localidad", "
                "telefono", "mail", "codigo_postal", "seccional", "fecha_afiliacion", "fecha_nacimiento")
 # El orden de las columnas de la línea con comas de «Alta masiva».
 ORDEN_LISTA = CAMPOS_FILA
+MOTIVO_FALTA_DOMICILIO = "Falta domicilio: sin provincia o localidad entra igual y no se le guarda el domicilio."
+MOTIVO_FALTA_MAIL = "Falta mail: entra igual, para completar después."
 _LOTE = 5000                  # cuántos CUIL se consultan juntos (IN de la consulta)
 
 
@@ -65,7 +67,7 @@ def _de_a_lotes(valores):
 
 def procesar(s, sid: int, filas, alcance=None, ensayo: bool = False, *,
              repetidas: str = "legado", seccional_desconocida: str = "ignorar",
-             lineas_afuera=(), cuil_mal=None) -> dict:
+             lineas_afuera=(), cuil_mal=None, domicilio_obligatorio: bool = True) -> dict:
     """Recorre las filas con las reglas de siempre y, salvo en el ensayo,
     escribe. Devuelve los contadores de la masiva y el detalle por fila:
 
@@ -78,7 +80,15 @@ def procesar(s, sid: int, filas, alcance=None, ensayo: bool = False, *,
 
     `cuil_mal(numero) -> bool` es el verificador del CUIL; sin él se usa el
     módulo 11 de persona de `cuit.py` (la ruta del panel pasa `main._cuil_mal`,
-    que es la misma regla y la que vigila `test_cuit_puertas.py`)."""
+    que es la misma regla y la que vigila `test_cuit_puertas.py`).
+
+    `domicilio_obligatorio=True` (el panel, siempre): sin provincia o sin
+    localidad la línea queda afuera. Con False (la asistida de XSII, X25
+    revisada el 2026-11-29) la persona ENTRA igual: sin domicilio (el bloque se
+    guarda entero o no se guarda, nunca una calle suelta) y la fila queda
+    marcada «falta_domicilio»; si no trae mail se marca «falta_mail». Son avisos
+    (entran como dudas); `marcas` los lista por fila y el resultado los cuenta
+    en `sin_domicilio` y `sin_mail`."""
     if cuil_mal is None:
         def cuil_mal(numero):
             return not cuit.es_valido(numero, cuit.PERSONA)
@@ -115,6 +125,7 @@ def procesar(s, sid: int, filas, alcance=None, ensayo: bool = False, *,
     altas = lineas_actualizan = 0
     mails_actualizados = fechas_actualizadas = datos_ajenos = fuera_de_alcance = elegidas_afuera = 0
     omitidas, cuil_invalidos, afuera, detalle = [], [], [], []
+    sin_domicilio = sin_mail = 0
 
     for n_linea, texto, c in filas:
         cuil_crudo = (c.get("cuil") or "").strip()
@@ -122,7 +133,7 @@ def procesar(s, sid: int, filas, alcance=None, ensayo: bool = False, *,
         nombre = (c.get("nombre") or "").strip()
         campo = lambda k: (c.get(k) or "").strip()       # noqa: E731
         det = {"linea": n_linea, "cuil": cuil, "nombre": nombre, "resultado": "afuera", "tipo": "",
-               "motivo": "", "dudas": [], "seccional": campo("seccional"), "cambia": False}
+               "motivo": "", "dudas": [], "marcas": [], "seccional": campo("seccional"), "cambia": False}
         detalle.append(det)
 
         def queda_afuera(tipo, motivo, omitir=True):
@@ -189,7 +200,8 @@ def procesar(s, sid: int, filas, alcance=None, ensayo: bool = False, *,
             cuil_invalidos.append(cuil_crudo[:20])
             queda_afuera("cuil_invalido", "El CUIL no es válido: revisá los 11 números.", omitir=False)
             continue
-        if geo.faltan_campos({"localidad": campo("localidad"), "provincia": campo("provincia")}):
+        domicilio_falta = bool(geo.faltan_campos({"localidad": campo("localidad"), "provincia": campo("provincia")}))
+        if domicilio_falta and domicilio_obligatorio:
             queda_afuera("domicilio", "Falta la localidad o la provincia.")
             continue
         sec_texto = campo("seccional")
@@ -214,11 +226,19 @@ def procesar(s, sid: int, filas, alcance=None, ensayo: bool = False, *,
             det["dudas"].append("Sin seccional: entra sin asignar.")
         if cuil in con_clave:
             det["dudas"].append("La persona ya tiene cuenta por otro sindicato: entra al padrón y no se le tocan los datos.")
+        elif not domicilio_obligatorio:
+            if domicilio_falta:
+                det["marcas"].append("falta_domicilio")
+                det["dudas"].append(MOTIVO_FALTA_DOMICILIO)
+            if not campo("mail"):
+                det["marcas"].append("falta_mail")
+                det["dudas"].append(MOTIVO_FALTA_MAIL)
         if det["dudas"] and n_linea in lineas_afuera:
             elegidas_afuera += 1
             det.update(tipo="elegida", motivo="La dejaste afuera.")
             continue
-        domicilio = geo.campos_para_guardar({
+        # El domicilio es un bloque: sin provincia o sin localidad no se guarda nada de él.
+        domicilio = None if domicilio_falta else geo.campos_para_guardar({
             "calle": campo("calle"), "numero": campo("numero"), "piso_depto": campo("piso_depto"),
             "localidad": campo("localidad"), "provincia": campo("provincia"),
             "codigo_postal": campo("codigo_postal")}, precision="sin_geo")
@@ -238,9 +258,11 @@ def procesar(s, sid: int, filas, alcance=None, ensayo: bool = False, *,
         existentes.add(cuil)
         vistos.add(cuil)
         altas += 1
+        sin_domicilio += "falta_domicilio" in det["marcas"]
+        sin_mail += "falta_mail" in det["marcas"]
         det.update(resultado="alta", seccional_id=sec_linea)
     return {"lineas": len(filas), "altas": altas, "actualizaciones": lineas_actualizan,
             "mails_actualizados": mails_actualizados, "fechas_actualizadas": fechas_actualizadas,
             "datos_ajenos": datos_ajenos, "omitidas": omitidas, "cuil_invalidos": cuil_invalidos,
             "fuera_de_alcance": fuera_de_alcance, "afuera": afuera, "filas": detalle,
-            "elegidas_afuera": elegidas_afuera}
+            "elegidas_afuera": elegidas_afuera, "sin_domicilio": sin_domicilio, "sin_mail": sin_mail}

@@ -319,6 +319,8 @@ ETIQUETAS_CIFRA = {
     "grillas_publicadas": "Grillas salariales publicadas",
     "afiliados_activos": "Afiliados activos",
     "sin_seccional": "Afiliados sin seccional",
+    "sin_domicilio": "Sin domicilio (provincia o localidad)",
+    "sin_mail": "Sin mail",
     "pendientes_de_ubicar": "Domicilios pendientes de ubicar",
     "empleadores": "Empleadores cargados",
     "cuit_de_conceptos_sin_importar": "CUIT de los recibos que no están dados de alta como empleador",

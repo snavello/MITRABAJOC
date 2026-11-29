@@ -530,10 +530,21 @@ def pad_02(s, sid) -> Control:
         Trabajador.seccional_id.is_(None)))
     hay_seccionales = _n(s, select(func.count()).select_from(Seccional).where(
         Seccional.sindicato_id == sid)) > 0
-    cifras = {"afiliados_activos": activos, "sin_seccional": sin_seccional}
+    # Una sola consulta agrupada, por sindicato. Solo cantidades: nunca quiénes son.
+    sin_domicilio, sin_mail = (int(x or 0) for x in s.execute(text(
+        "SELECT count(*) FILTER (WHERE coalesce(c.provincia, '') = '' OR coalesce(c.localidad, '') = ''), "
+        "count(*) FILTER (WHERE coalesce(c.mail, '') = '' AND coalesce(c.mail_padron, '') = '') "
+        "FROM trabajador t JOIN cuentatrabajador c ON c.cuil = t.cuil "
+        "WHERE t.sindicato_id = :sid AND t.activo"), {"sid": sid}).one())
+    cifras = {"afiliados_activos": activos, "sin_seccional": sin_seccional,
+              "sin_domicilio": sin_domicilio, "sin_mail": sin_mail}
     if not activos:
         return _incompleta("El padrón está vacío.", ["Cargar el padrón"], cifras)
     avisos = []
+    if sin_domicilio:
+        avisos.append(f"{_plural(sin_domicilio, 'afiliado sin domicilio completo', 'afiliados sin domicilio completo')} (provincia o localidad)")
+    if sin_mail:
+        avisos.append(f"{_plural(sin_mail, 'afiliado sin mail', 'afiliados sin mail')}")
     if hay_seccionales and sin_seccional:
         avisos.append(f"{_plural(sin_seccional, 'afiliado sin seccional', 'afiliados sin seccional')}")
     resumen = f"Hay {_plural(activos, 'afiliado cargado', 'afiliados cargados')}."

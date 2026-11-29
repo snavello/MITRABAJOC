@@ -54,12 +54,12 @@ CAMPOS = (
      "La calle; una columna «Domicilio» con calle y número juntos también va acá."),
     ("numero", "Altura", False, "1234", "Número de la calle."),
     ("piso_depto", "Piso o depto", False, "3° B", "Piso o departamento, si tiene."),
-    ("localidad", "Localidad", False, "Rosario", "Obligatoria para que la persona entre al padrón."),
-    ("provincia", "Provincia", False, "Santa Fe", "Obligatoria para que la persona entre al padrón."),
+    ("localidad", "Localidad", False, "Rosario", "Si falta, la persona entra igual sin domicilio y queda marcada para completar."),
+    ("provincia", "Provincia", False, "Santa Fe", "Si falta, la persona entra igual sin domicilio y queda marcada para completar."),
     ("codigo_postal", "Código postal", False, "2000", "Código postal, si lo tienen."),
     ("telefono", "Teléfono", False, "341 555-0100", "Teléfono de contacto."),
     ("mail", "Mail", False, "juan@ejemplo.org",
-     "Mail de la persona: queda como el mail del padrón, el que se usa para confirmar el registro."),
+     "Mail de la persona: queda como el mail del padrón, el que se usa para confirmar el registro. Si falta, entra igual y queda marcada."),
     ("seccional", "Seccional", False, "Seccional Rosario",
      "Por nombre, sin importar mayúsculas ni tildes. Una que no existe deja a la persona sin seccional."),
     ("fecha_afiliacion", "Fecha de afiliación", False, "2018-03-01", "AAAA-MM-DD o DD/MM/AAAA."),
@@ -146,6 +146,7 @@ def describir() -> dict:
     return {
         "titulo": "Padrón de afiliados desde una planilla",
         "que_voy_a_hacer": [
+            "Alcanzan el CUIL y el nombre. Si falta la provincia, la localidad o el mail, la persona entra igual y queda marcada para completar.",
             "Leo la planilla, detecto qué es cada columna y te muestro, persona por persona, qué cargaría y qué no: "
             "en el ensayo no se guarda nada.",
             "Si estás de acuerdo, cargo el padrón de una vez, lo comparo con el total que declaró el sindicato "
@@ -301,7 +302,7 @@ def _padron_actual(s, sid: int) -> int:
 
 def _opciones_de_carga(opciones: dict) -> dict:
     return {"seccional_desconocida": "dejar_afuera" if opciones["sin_seccional_desconocida"] else "ignorar",
-            "repetidas": "rechazar"}
+            "repetidas": "rechazar", "domicilio_obligatorio": False}      # X25 revisada (2026-11-29)
 
 
 def ensayar(s, sid: int, contenido: bytes, opciones: dict | None = None) -> dict:
@@ -309,6 +310,7 @@ def ensayar(s, sid: int, contenido: bytes, opciones: dict | None = None) -> dict
     ley = leer(contenido, opciones)
     opciones = ley["opciones"]
     salida = {"total": 0, "validas": 0, "dudosas": 0, "rechazadas": 0, "ya_existen": 0, "a_escribir": 0,
+              "sin_domicilio": 0, "sin_mail": 0,
               "filas": [], "filas_truncadas": False, "motivos": [], "avisos": ley["avisos"], "muestra": [],
               "mapeo": ley["mapeo"], "opciones": opciones, "huella": huella(contenido, opciones),
               "padron_actual": _padron_actual(s, sid)}
@@ -343,7 +345,8 @@ def ensayar(s, sid: int, contenido: bytes, opciones: dict | None = None) -> dict
     orden = {"dudosa": 0, "rechazada": 1, "ya_existe": 2}
     salida["motivos"] = sorted(motivos.values(), key=lambda g: (orden[g["estado"]], -g["cantidad"], g["motivo"]))
     salida.update(total=ley["total"], validas=cuenta["valida"], dudosas=cuenta["dudosa"],
-                  rechazadas=cuenta["rechazada"], ya_existen=cuenta["ya_existe"], a_escribir=a_escribir)
+                  rechazadas=cuenta["rechazada"], ya_existen=cuenta["ya_existe"], a_escribir=a_escribir,
+                  sin_domicilio=r["sin_domicilio"], sin_mail=r["sin_mail"])
     if opciones["total_declarado"] is not None:
         previsto = salida["padron_actual"] + r["altas"]
         salida["avisos"].append(
@@ -365,7 +368,7 @@ def cargar(s, sid: int, contenido: bytes, opciones: dict | None = None, dejar_af
                             + " y ".join(f"«{ROTULO[c]}»" for c in ley["mapeo"]["faltan"]) + ".")
     r = padron_carga.procesar(s, sid, ley["filas"], None, ensayo=False,
                               lineas_afuera={int(x) for x in dejar_afuera}, **_opciones_de_carga(opciones))
-    res = {"creadas": r["altas"], "actualizadas": 0, "sin_tocar": 0, "afuera": r["elegidas_afuera"],
+    res = {"creadas": r["altas"], "sin_domicilio": r["sin_domicilio"], "sin_mail": r["sin_mail"], "actualizadas": 0, "sin_tocar": 0, "afuera": r["elegidas_afuera"],
            "rechazadas": 0, "detalle": [], "detalle_truncado": False, "avisos": ley["avisos"]}
 
     def anotar(d, accion):
@@ -400,7 +403,8 @@ def movimiento(carga: dict) -> tuple:
     nunca una identificación ni un nombre de la planilla."""
     texto = (f"Cargó {base.plural(carga['creadas'], 'afiliado', 'afiliados')} al padrón desde planilla "
              f"({base.plural(carga['actualizadas'], 'actualizado', 'actualizados')}, {carga['afuera']} afuera)")
-    cantidades = {k: carga[k] for k in ("creadas", "actualizadas", "sin_tocar", "afuera", "rechazadas")}
+    cantidades = {k: carga[k] for k in ("creadas", "actualizadas", "sin_tocar", "afuera", "rechazadas",
+                                        "sin_domicilio", "sin_mail")}
     if carga.get("comparacion"):
         cantidades.update(carga["comparacion"])
     return texto, cantidades
