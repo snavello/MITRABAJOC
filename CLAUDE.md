@@ -2086,6 +2086,16 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     suyas), `tarea.aclaracion` avisa cuando una tarea hecha tiene una previa
     sin resolver, y confirmar una tarea con observaciones pide un segundo
     toque (la regla de confirmar no cambió).
+    **Navegación y mini mapa** (2026-11-29, Plataforma 0.86.01, pedido de
+    SDN al revisar el tutorial): toda pantalla y todo estado de XSII tiene al
+    pie la misma barra, «Regresar», «Continuar» y «Salir» (ya no «Volver a
+    Entornos»). **Continuar solo navega, nunca guarda**: donde el paso
+    siguiente escribe (cargar) queda deshabilitado y dice qué falta («Para
+    continuar: …»). Un estado nuevo de la pantalla tiene que resolver sus dos
+    botones en `navEstado()` de `static/xsii/xsii.js`. Debajo de Panorama va
+    un **mini mapa** de bolitas con el color de cada tarea y «Usted está
+    aquí» (en Tablero e Hitos, una franja plegable con «Paso recomendado»);
+    comparte `columnasMapa()` con la vista Mapa.
     **Sigue**: el bloque 7, cerrar el tutorial con el recorrido completo, y
     un tutorial aparte para La Bancaria pensado para un funcional
     (`docs/xsii/tutorial-bancaria/`, en revisión con SDN). Queda reclamar
