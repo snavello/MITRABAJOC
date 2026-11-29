@@ -65,6 +65,19 @@ TIPOS = {
 # y migrations/); su miniatura es una captura de la portada.
 SEMILLA = [
     {
+        "clave": "xsii-tutorial-bancaria",
+        "titulo": "XSII para implementar La Bancaria",
+        "descripcion": "Guía de uso de XSII para el equipo que implementa La Bancaria: 15 páginas con capturas reales "
+                       "y datos inventados. La Guía y la barra de navegación, los estados, la ficha de una tarea, "
+                       "pedir un dato por la Mesa, la carga asistida de seccionales, padrón y conceptos, "
+                       "«Preguntame», el Tablero, el Mapa, los hitos y qué hacer cuando algo no sale como se espera. "
+                       "Se regenera con docs/xsii/tutorial-bancaria/armar.py --recursos.",
+        "fecha": date(2026, 11, 29),
+        "archivo": "xsii-tutorial-bancaria.html",
+        "miniatura": "xsii-tutorial-bancaria.jpg",
+        "fragmento": "",
+    },
+    {
         "clave": "xsii-tutorial",
         "titulo": "XSII: tutorial paso a paso",
         "descripcion": "Cómo se sigue una implementación con XSII, con las pantallas reales y datos simulados de la "

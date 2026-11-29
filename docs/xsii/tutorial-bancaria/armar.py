@@ -4,17 +4,29 @@ Lee `paginas.json` y escribe una sola página (un `.html` más las imágenes de
 `img/` al lado). Cada hoja del tutorial termina con una caja para dejar una
 opinión; las opiniones se guardan en la base del artefacto publicado.
 
-    python docs/xsii/tutorial-bancaria/armar.py <carpeta_de_salida>
+    python docs/xsii/tutorial-bancaria/armar.py <carpeta_de_salida>      # artefacto: con cajas de opinión e img/ al lado
+    python docs/xsii/tutorial-bancaria/armar.py --recursos               # recursos/xsii-tutorial-bancaria.html
+
+El modo `--recursos` escribe UN solo archivo autocontenido para Recursos de /entornos: imágenes embebidas
+(JPEG reducido, en data URI), sin cajas de opinión, sin JavaScript, sin tipografías ni recursos externos
+(la CSP de la app no los deja cargar) y en claro, listo para imprimir.
 """
 from __future__ import annotations
 
+import base64
 import html
+import io
 import json
 import shutil
 import sys
 from pathlib import Path
 
 AQUI = Path(__file__).parent
+RAIZ = AQUI.resolve().parents[2]
+SALIDA_RECURSOS = RAIZ / "recursos" / "xsii-tutorial-bancaria.html"
+# Lo que se embebe en el modo Recursos: ancho máximo y calidad del JPEG (el original queda en img/).
+ANCHO_RECURSOS = 1000
+CALIDAD_RECURSOS = 62
 
 
 def e(texto) -> str:
@@ -223,7 +235,7 @@ GUION = r"""
 """
 
 
-def hoja(p: dict, n: int, total: int) -> str:
+def hoja(p: dict, n: int, total: int, recursos: bool = False) -> str:
     partes = [f'<section class="hoja" id="{e(p["id"])}">',
               f'<div class="folio">Página {n} de {total}</div>',
               f'<h2>{e(p["titulo"])}</h2>']
@@ -235,7 +247,7 @@ def hoja(p: dict, n: int, total: int) -> str:
         partes.append('<p class="rotulo">Paso a paso</p><ol class="pasos">'
                       + "".join(f"<li><span>{e(x)}</span></li>" for x in p["pasos"]) + "</ol>")
     for f in p.get("figuras") or []:
-        partes.append(f'<figure><img src="{e(f["archivo"])}" alt="{e(f.get("pie"))}" loading="lazy">'
+        partes.append(f'<figure><img src="{imagen_src(f["archivo"], recursos)}" alt="{e(f.get("pie"))}" loading="lazy">'
                       f'<figcaption>{e(f.get("pie"))}</figcaption></figure>')
     if p.get("tips"):
         partes.append('<ul class="tips">' + "".join(f"<li>{e(x)}</li>" for x in p["tips"]) + "</ul>")
@@ -243,10 +255,29 @@ def hoja(p: dict, n: int, total: int) -> str:
         partes.append('<p class="rotulo">Palabras de esta página</p><dl class="palabras">'
                       + "".join(f'<dt>{e(w["termino"])}</dt><dd>{e(w["significa"])}</dd>' for w in p["palabras"])
                       + "</dl>")
-    partes.append(caja(p["id"], p["titulo"], "Comentarios sobre esta página",
-                       "¿Se entiende? ¿Sobra o falta algo? ¿Hay alguna palabra poco clara? ¿La captura ayuda?"))
+    if not recursos:
+        partes.append(caja(p["id"], p["titulo"], "Comentarios sobre esta página",
+                           "¿Se entiende? ¿Sobra o falta algo? ¿Hay alguna palabra poco clara? ¿La captura ayuda?"))
     partes.append("</section>")
     return "\n".join(partes)
+
+
+_CACHE_IMG: dict = {}
+
+
+def imagen_src(archivo: str, recursos: bool) -> str:
+    """La ruta relativa de la captura (artefacto) o la captura reducida embebida (Recursos)."""
+    if not recursos:
+        return e(archivo)
+    if archivo not in _CACHE_IMG:
+        from PIL import Image
+        im = Image.open(AQUI / archivo).convert("RGB")
+        if im.width > ANCHO_RECURSOS:
+            im = im.resize((ANCHO_RECURSOS, round(im.height * ANCHO_RECURSOS / im.width)), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=CALIDAD_RECURSOS, optimize=True, progressive=True)
+        _CACHE_IMG[archivo] = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    return _CACHE_IMG[archivo]
 
 
 def caja(ident: str, titulo: str, pregunta: str, ayuda: str) -> str:
@@ -257,10 +288,37 @@ def caja(ident: str, titulo: str, pregunta: str, ayuda: str) -> str:
             f'<span class="estado" role="status"></span></div></div>')
 
 
-def armar(paginas: list) -> str:
+def armar(paginas: list, recursos: bool = False) -> str:
     total = len(paginas)
     indice = "".join(f'<li><a href="#{e(p["id"])}"><span>{e(p["titulo"])}</span></a></li>' for p in paginas)
-    hojas = "\n".join(hoja(p, i + 1, total) for i, p in enumerate(paginas))
+    hojas = "\n".join(hoja(p, i + 1, total, recursos) for i, p in enumerate(paginas))
+    if recursos:
+        # Un solo archivo: nada externo (la CSP de la app no deja cargar fuentes ni scripts de afuera) y sin JavaScript.
+        return f"""<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XSII para implementar La Bancaria</title>
+<style>{ESTILO}</style>
+</head>
+<body>
+<div class="marco">
+<nav class="indice" aria-label="Páginas del tutorial">
+<div class="sello">XS<b>II</b><small>Tutorial para implementar La Bancaria</small></div>
+<ol>{indice}</ol>
+</nav>
+<main>
+<header class="tapa">
+<h1>XSII, paso a paso, para implementar La Bancaria</h1>
+<p>Guía de uso de XSII para la implementación de La Bancaria. Son {total} páginas; cada una se lee en dos minutos. Las capturas usan datos inventados.</p>
+</header>
+{hojas}
+</main>
+</div>
+</body>
+</html>
+"""
     return f"""<title>XSII para La Bancaria</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;700&display=swap">
@@ -291,15 +349,20 @@ def armar(paginas: list) -> str:
 
 
 def main() -> None:
-    salida = Path(sys.argv[1]) if len(sys.argv) > 1 else AQUI / "salida"
     paginas = json.loads((AQUI / "paginas.json").read_text(encoding="utf-8"))
+    figuras = sum(len(p.get("figuras") or []) for p in paginas)
+    if "--recursos" in sys.argv:
+        SALIDA_RECURSOS.write_text(armar(paginas, recursos=True), encoding="utf-8")
+        kb = SALIDA_RECURSOS.stat().st_size / 1024
+        print(f"{len(paginas)} hojas, {figuras} figuras -> {SALIDA_RECURSOS} ({kb:,.0f} KB)")
+        return
+    salida = Path(sys.argv[1]) if len(sys.argv) > 1 else AQUI / "salida"
     salida.mkdir(parents=True, exist_ok=True)
     (salida / "xsii-bancaria.html").write_text(armar(paginas), encoding="utf-8")
     destino = salida / "img"
     if destino.exists():
         shutil.rmtree(destino)
     shutil.copytree(AQUI / "img", destino)
-    figuras = sum(len(p.get("figuras") or []) for p in paginas)
     print(f"{len(paginas)} hojas, {figuras} figuras -> {salida / 'xsii-bancaria.html'}")
 
 

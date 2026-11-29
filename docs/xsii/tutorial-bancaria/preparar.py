@@ -28,6 +28,19 @@ if len(sys.argv) > 1 and sys.argv[1] == "subir":
         print(a.codigo)
     sys.exit(0)
 
+if len(sys.argv) > 1 and sys.argv[1] == "admin":
+    # Suma dos administradores principales INVENTADOS al sindicato: uno ya con clave propia y otro todavía con la inicial.
+    import cuit  # noqa: E402
+    sid = int(sys.argv[2])
+    with db.get_session() as s:
+        for nombre, base, propia in (("Marcela Ejemplo", "27900000010", True), ("Gustavo Ejemplo", "20900000020", False)):
+            n = cuit.corregir(base)
+            s.add(db.UsuarioSindicato(sindicato_id=sid, usuario=n, nombre=nombre, cuil=n,
+                                      clave_hash=auth.hashear_clave("tutorial-1234"), debe_cambiar_clave=not propia,
+                                      es_super_admin=True))
+        s.commit()
+    sys.exit(0)
+
 import cargar_bancaria  # noqa: E402  (no carga nada al importarse)
 
 sid = cargar_bancaria.crear_sindicato()

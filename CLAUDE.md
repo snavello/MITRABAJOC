@@ -2126,10 +2126,14 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     como estaban. (4) El detalle de «Cuota sindical» (código y nombre del
     concepto) se queda.
     **Sigue**: el bloque 7, cerrar el tutorial con el recorrido completo, y
-    publicar en Recursos el tutorial de La Bancaria
-    (`docs/xsii/tutorial-bancaria/`, 15 páginas, aprobado por SDN el
-    2026-11-29; hoy vive como artefacto, ver `docs/INDICE.md`; se rehace con
-    `capturar.js` y `armar.py` cuando cambia la pantalla). Queda reclamar
+    rehacer las capturas del tutorial interno (`docs/xsii/tutorial/`, son
+    anteriores a la navegación única). **El tutorial de La Bancaria está en
+    Recursos** desde el 2026-11-29 (Plataforma 0.88.02,
+    `recursos/xsii-tutorial-bancaria.html`, 15 páginas y 28 capturas en un
+    solo archivo sin script; fuentes en `docs/xsii/tutorial-bancaria/`): se
+    rehace con `capturar.js` y `armar.py --recursos` cuando cambia la
+    pantalla; `armar.py <carpeta>` arma la versión con cajas de opinión del
+    artefacto (ver `docs/INDICE.md`). Queda reclamar
     desde un proyecto sin
     sindicato (el servidor lo admite, la pantalla no lo ofrece) y la primera
     consulta con la API real, que hay que mirarla en Pruebas.

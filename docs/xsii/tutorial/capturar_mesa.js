@@ -103,8 +103,8 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await page.click('button:has-text("Cargar desde la planilla")'); await sleep(1000);
   // Para que entre en una figura se esconde (solo en la captura) lo que está entre el aviso de la Mesa y los botones: la tabla de columnas y las opciones.
   await page.evaluate(() => { const p = document.querySelector('.as-mesa').parentElement; [...p.children].forEach(c => { if (c.matches('.as-mesa, .as-bot, .as-pasos') || c.querySelector('.as-mesa, .as-bot, .as-pasos') || c.contains(document.querySelector('.as-mesa'))) return; if (c.tagName === 'DIV' && c.textContent.includes('Obligatoria') || c.classList.contains('as-opc') || c.querySelector('table')) c.style.display = 'none'; }); });
-  await foto(page, '60-mesa-usar-archivo', { sel: '#x-as', pad: 14, maxAlto: 1500, marcas: [{ css: '.as-mesa', n: 1 }, { css: '#x-as-ensayar', n: 2 }, { css: '#x-as-cerrar', n: 3 }] });
-  await page.click('#x-as-cerrar'); await sleep(800);
+  await foto(page, '60-mesa-usar-archivo', { sel: '#x-as', pad: 14, maxAlto: 1500, marcas: [{ css: '.as-mesa', n: 1 }, { css: '#x-as-ensayar', n: 2 }, { css: '#x-nav-atras', n: 3 }] });
+  await page.click('#x-nav-atras'); await sleep(800);
   await ir('?tarea=REC-01');
   await page.click('button:has-text("Marcar recibido")'); await sleep(1100);
   await page.click('button.btn.p:text-is("Confirmar")'); await sleep(1100);
