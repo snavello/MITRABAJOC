@@ -2110,8 +2110,10 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     un control nuevo con detalle se suma ahí a conciencia
     (`test_xsii_detalle.py` falla si no).
     **Sigue**: el bloque 7, cerrar el tutorial con el recorrido completo, y
-    un tutorial aparte para La Bancaria pensado para un funcional
-    (`docs/xsii/tutorial-bancaria/`, en revisión con SDN). Queda reclamar
+    publicar en Recursos el tutorial de La Bancaria
+    (`docs/xsii/tutorial-bancaria/`, 15 páginas, aprobado por SDN el
+    2026-11-29; hoy vive como artefacto, ver `docs/INDICE.md`; se rehace con
+    `capturar.js` y `armar.py` cuando cambia la pantalla). Queda reclamar
     desde un proyecto sin
     sindicato (el servidor lo admite, la pantalla no lo ofrece) y la primera
     consulta con la API real, que hay que mirarla en Pruebas.
