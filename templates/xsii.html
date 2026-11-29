@@ -41,8 +41,17 @@
       </div>
     </header>
     <main id="x-vista" class="vista" aria-live="polite"></main>
+    {#- Navegación única de toda la pantalla (2026-11-29): xsii.js solo cambia el rótulo, el title y
+        la acción de Regresar y Continuar según dónde estás. Salir lleva a /entornos. -#}
+    <nav class="navpie" id="x-nav" aria-label="Navegación de XSII">
+      <p class="navpie-nota nota" id="x-nav-nota" role="status" hidden></p>
+      <div class="navpie-f">
+        <button type="button" class="btn nv" id="x-nav-atras" aria-disabled="true">‹ Regresar</button>
+        <button type="button" class="btn p nv" id="x-nav-sigue" aria-disabled="true">Continuar ›</button>
+        <a class="btn nv nv-salir" id="x-nav-salir" href="/entornos">Salir</a>
+      </div>
+    </nav>
   </div>
-  <p class="nota"><a href="/entornos">Volver a Entornos</a></p>
 {% else %}
   <div class="app">
     <div class="vista">

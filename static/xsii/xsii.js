@@ -16,7 +16,7 @@
   const S = {
     D: null, cargando: true, error: '', vista: 'guia', abierta: null, sel: null, filtro: '',
     det: {}, form: null, insForm: null, anim: false, enfocar: null, enviando: false, abiertos: {},
-    pm: {}, rc: null, exito: null, paso: null, as: null, asinfo: {},
+    pm: {}, rc: null, exito: null, paso: null, as: null, asinfo: {}, origen: 'guia',
     hi: { cargando: false, d: null, error: '', abiertas: {}, armado: null, enviando: false, err: {}, aviso: '', fallo: '', enl: null, timer: null }, arch: {}, archAb: {}
   };
 
@@ -151,6 +151,7 @@
   function abrirFicha(codigo) {
     if (S.as && S.as.codigo !== codigo && !puedeSalirRb(function () { abrirFicha(codigo); })) return;
     S.hi.fallo = ''; S.hi.aviso = '';
+    if (!S.abierta) S.origen = S.vista;
     desarmarConfirmar(); S.abierta = codigo; S.paso = codigo; S.vista = 'guia'; S.form = null; S.insForm = null; S.rc = null; S.anim = true; S.errorAccion = '';
     sincronizarUrl(); dibujar(); window.scrollTo({ top: 0 });
     cargarHistorial(codigo);
@@ -643,6 +644,7 @@
       H.error ? h('p', { class: 'err', role: 'alert' }, H.error) : null,
       avisoFallo(),
       H.aviso ? h('div', { class: 'aviso exito', role: 'status' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '✓'), h('div', null, H.aviso)) : null,
+      franjaMiniMapa(),
       h('p', { class: 'nota hit-ayuda' }, 'Los hitos son los del plan de la Mesa. Cuando todas las tareas asociadas a un hito están resueltas, XSII propone marcarlo como hecho; la decisión la toma una persona del equipo.'),
       h('div', { class: 'hit-cab' },
         h('div', { class: 'hit-k' },
@@ -828,6 +830,7 @@
         grupo('esperando', 'Esperando un dato', ['esperando']), grupo('bloqueada', 'Bloqueadas', ['bloqueada']),
         grupo('hecha', 'Hechas', ['hecha'])),
       h('button', { class: 'btn ch', type: 'button', style: 'align-self:flex-start', onclick: function () { irVista('tablero'); } }, 'Ver todo en el tablero'),
+      miniMapa(),
       h('div', null, h('p', { class: 'rot', style: 'margin-bottom:6px' }, 'Últimos movimientos'),
         (D.movimientos || []).length
           ? h('div', { class: 'log' }, D.movimientos.slice(0, 5).map(function (m) { return h('span', null, h('b', null, cuando(m.cuando)), ' · ', m.texto, m.quien ? ' (' + m.quien + ')' : ''); }))
@@ -2002,7 +2005,7 @@
     const a = document.activeElement, id = a && a.id;
     let ini = null, fin = null;
     try { ini = a.selectionStart; fin = a.selectionEnd; } catch (e) { ini = null; }
-    fn();
+    fn(); dibujarNav();
     if (id && !S.enfocar) {
       const e = document.getElementById(id);
       if (e && e !== document.activeElement) {
@@ -2054,7 +2057,7 @@
           h('td', { class: 'c-det ' + (t.estado === 'bloqueada' ? 'fr' : t.estado === 'esperando' ? 'es' : '') }, t.detalle)));
       });
     });
-    return h('div', null, filtros,
+    return h('div', null, franjaMiniMapa(), filtros,
       filas.length
         ? h('div', { class: 'tabla' }, h('table', null,
           h('thead', null, h('tr', null, h('th', null, 'Código'), h('th', null, 'Tarea'), h('th', null, 'Estado'), h('th', { class: 'col-modo' }, 'Cómo se hace'), h('th', null, 'Detalle'))),
@@ -2077,20 +2080,29 @@
     };
     return f;
   }
-  function mapa() {
-    const D = S.D, ts = D.tareas;
-    const por = {}; ts.forEach(function (t) { por[t.codigo] = t; });
-    const asc = cierre(ts, 'asc'), desc = cierre(ts, 'desc');
-    const cols = [];
+  // Columnas por etapa (nivel) y orden de cada tarea dentro de la suya: lo comparten el Mapa y el mini mapa.
+  function columnasMapa(ts) {
+    const cols = [], ord = {};
     ts.forEach(function (t) { (cols[t.nivel] = cols[t.nivel] || []).push(t); });
-    const W = 204, H = 54, GX = 84, GY = 18, top = 46, pos = {}, ord = {};
     cols.forEach(function (c, i) {
       if (!c) return;
       if (i) c.sort(function (a, b) {
         const m = function (t) { return t.necesita.length ? t.necesita.reduce(function (s, d) { return s + (ord[d] || 0); }, 0) / t.necesita.length : 0; };
         return m(a) - m(b);
       });
-      c.forEach(function (t, j) { ord[t.codigo] = j; pos[t.codigo] = { x: 16 + i * (W + GX), y: top + j * (H + GY) }; });
+      c.forEach(function (t, j) { ord[t.codigo] = j; });
+    });
+    return { cols: cols, ord: ord };
+  }
+  function mapa() {
+    const D = S.D, ts = D.tareas;
+    const por = {}; ts.forEach(function (t) { por[t.codigo] = t; });
+    const asc = cierre(ts, 'asc'), desc = cierre(ts, 'desc');
+    const cm = columnasMapa(ts), cols = cm.cols, ord = cm.ord;
+    const W = 204, H = 54, GX = 84, GY = 18, top = 46, pos = {};
+    cols.forEach(function (c, i) {
+      if (!c) return;
+      c.forEach(function (t, j) { pos[t.codigo] = { x: 16 + i * (W + GX), y: top + j * (H + GY) }; });
     });
     const ncols = cols.length;
     const alto = top + Math.max.apply(null, cols.map(function (c) { return c ? c.length : 0; })) * (H + GY) + 6;
@@ -2205,6 +2217,167 @@
         h('div', null, h('div', { class: 'lienzo', tabindex: '-1' }, svg),
           h('p', { class: 'nota', style: 'margin-top:8px' }, 'Cada flecha va de una tarea a la que la necesita. Al tocar una tarea se ilumina su camino: qué necesita antes y qué destraba. Línea roja cortada: la tarea previa todavía no está resuelta y frena a la siguiente.')),
         lateral));
+  }
+
+
+  // ------------------------------------------------------------ Mini mapa «Usted está aquí»
+  // Las mismas columnas y el mismo orden que la vista Mapa (columnasMapa), una bolita por tarea con el color
+  // de su estado. Sin texto: el nombre va en el title y en el aria-label; al tocar una, se abre su ficha.
+  const ESTADOS_MM = ['hecha', 'lista', 'en_curso', 'esperando', 'bloqueada', 'no_aplica'];
+  function tareaAqui() {
+    if (!S.D || !S.D.disponible) return null;
+    if (S.vista !== 'guia') return null;
+    if (S.abierta) return tarea(S.abierta) || null;
+    const rec = S.D.recomendada;
+    return (S.paso && tarea(S.paso)) || (rec && tarea(rec.codigo)) || null;
+  }
+  function miniMapa() {
+    const D = S.D, ts = D && D.tareas || [];
+    if (!ts.length) return null;
+    const aqui = tareaAqui(), rec = D.recomendada && tarea(D.recomendada.codigo);
+    const marcada = aqui || rec || null;
+    const cm = columnasMapa(ts), cols = cm.cols, ord = cm.ord;
+    const CX = 40, CY = 21, PAD = 14;
+    const nf = Math.max.apply(null, cols.map(function (c) { return c ? c.length : 0; }));
+    const ancho = PAD * 2 + (cols.length - 1) * CX, alto = PAD * 2 + (nf - 1) * CY;
+    const pos = {}; ts.forEach(function (t) { pos[t.codigo] = { x: PAD + t.nivel * CX, y: PAD + (ord[t.codigo] || 0) * CY }; });
+    const svg = sv('svg', { viewBox: '0 0 ' + ancho + ' ' + alto, width: ancho, height: alto, role: 'group', 'aria-label': 'Mini mapa de las tareas: una bolita por tarea' });
+    ts.forEach(function (t) {
+      t.necesita.forEach(function (c) {
+        const a = pos[c], b = pos[t.codigo]; if (!a) return;
+        svg.appendChild(sv('line', { class: 'arco', x1: a.x, y1: a.y, x2: b.x, y2: b.y }));
+      });
+    });
+    const orden = ts.filter(function (t) { return !marcada || t.codigo !== marcada.codigo; });
+    if (marcada) orden.push(marcada);
+    orden.forEach(function (t) {
+      const p = pos[t.codigo], esAqui = !!marcada && t.codigo === marcada.codigo;
+      const txt = t.codigo + ' · ' + t.nombre + ' · ' + nomEstado(t.estado) + (esAqui ? (aqui ? ' · Usted está aquí' : ' · Paso recomendado') : '');
+      const g = sv('g', { class: 'b ' + t.estado, tabindex: '0', role: 'button', 'aria-label': txt, 'data-n': t.codigo });
+      g.appendChild(sv('title', null, txt));
+      if (esAqui) g.appendChild(sv('circle', { class: 'halo', cx: p.x, cy: p.y, r: 11.5 }));
+      g.appendChild(sv('circle', { class: 'p', cx: p.x, cy: p.y, r: esAqui ? 7 : 5.5 }));
+      g.appendChild(sv('circle', { cx: p.x, cy: p.y, r: 10, fill: 'transparent' }));
+      const ir = function () { abrirFicha(t.codigo); };
+      g.addEventListener('click', ir);
+      g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } });
+      svg.appendChild(g);
+    });
+    return h('div', { class: 'mm', id: 'x-minimapa' },
+      svg,
+      h('div', { class: 'mm-ley', 'aria-label': 'Colores' }, ESTADOS_MM.map(function (e) { return h('span', null, h('i', { class: 'mm-pt ' + e }), nomEstado(e)); })),
+      marcada ? h('p', { class: 'mm-cap', id: 'x-mm-aqui' }, h('i', { class: 'mm-aro', 'aria-hidden': 'true' }),
+        h('b', null, aqui ? 'Usted está aquí' : 'Paso recomendado'), h('span', { class: 'num' }, marcada.codigo), marcada.nombre) : null);
+  }
+  // En Tablero y Hitos no hay columna lateral: va en una franja plegable arriba. En el Mapa no se repite (es el mapa).
+  function franjaMiniMapa() {
+    const m = miniMapa();
+    if (!m) return null;
+    const det = h('details', { class: 'mm-franja', id: 'x-mm-franja' }, h('summary', null, 'Panorama del recorrido'), m);
+    det.open = S.abiertos.mm !== false;
+    det.addEventListener('toggle', function () { S.abiertos.mm = det.open; });
+    return det;
+  }
+
+  // ------------------------------------------------------------ Navegación única al pie
+  // Una sola barra: Regresar, Continuar y Salir (el enlace vive en la plantilla). Esta función solo dice qué
+  // hace cada botón según dónde estás; Continuar nunca guarda datos. Un botón sin salida queda con
+  // aria-disabled y un title que dice por qué (no `disabled`, para que el motivo se pueda leer y enfocar).
+  const NOM_VISTA = { guia: 'a la Guía', tablero: 'al Tablero', mapa: 'al Mapa', hitos: 'a los Hitos' };
+  function recomendadaT() {
+    const r = S.D && S.D.recomendada;
+    return (r && tarea(r.codigo)) || (S.D && pasoActual()) || null;
+  }
+  function seguirConRecomendada() {
+    const t = recomendadaT(); if (!t) return;
+    S.paso = t.codigo; S.abierta = null; S.form = null; S.insForm = null;
+    if (S.vista === 'guia') { S.anim = true; sincronizarUrl(); dibujar(); window.scrollTo({ top: 0 }); } else irVista('guia');
+  }
+  function terminarAsistida(codigo) {
+    pararReloj(S.as); S.as = null; delete S.det[codigo];
+    S.abierta = null; S.form = null; S.insForm = null; S.anim = true;
+    cargar(true).then(function () {
+      const t = recomendadaT(); if (t) S.paso = t.codigo;
+      sincronizarUrl(); dibujar(); window.scrollTo({ top: 0 });
+    });
+  }
+  function ensayoVigente(A) {
+    return !!(A.ens && A.snap && A.snap.archivo === A.archivo && A.snap.texto === A.texto && (A.snap.mesa || null) === (A.mesa ? idMesa(A) : null)
+      && JSON.stringify(A.snap.opciones) === JSON.stringify(opcionesEnvio(A)));
+  }
+  const NO = function (title, aviso) { return { off: true, title: title, aviso: !!aviso }; };
+  const SI = function (title, fn) { return { off: false, title: title, fn: fn }; };
+  function navAsistida(A) {
+    const rb = esRb(A), cod = A.codigo, esp = 'Esperá a que termine lo que se está haciendo.';
+    const cerrar = SI('Cerrar la carga y volver a la ficha de la tarea', function () { cerrarAsistida(null); });
+    if (A.paso === 1) {
+      let sigue;
+      if (A.trabajando) sigue = NO(esp, true);
+      else if (rb) sigue = A.iniciada ? SI('Ir a la lectura de los recibos', function () { irPasoAs(A, 2, '#x-rb-prog'); }) : NO('Primero leé los recibos: todavía no se leyó ninguno.', true);
+      else if (!A.ens) sigue = NO('Primero hacé el ensayo: todavía no se ensayó la planilla.', true);
+      else if (!ensayoVigente(A)) sigue = NO('Cambiaste el archivo o las opciones: volvé a ensayar.', true);
+      else sigue = SI('Ir al resultado del ensayo', function () { if (ensayoVigente(A)) irPasoAs(A, 2); });
+      return { atras: A.trabajando ? NO(esp) : cerrar, sigue: sigue };
+    }
+    if (A.paso === 2) {
+      let sigue;
+      if (rb) {
+        const pr = problemasRb(A);
+        sigue = pr.ok ? SI('Ir a la carga: todavía no se guarda nada', function () { A.confirmando = false; irPasoAs(A, 3); }) : NO(pr.texto, true);
+      } else {
+        const e = A.ens || {}, faltan = (e.mapeo && e.mapeo.faltan) || [], c = cuentasAs(A);
+        if (A.trabajando) sigue = NO(esp, true);
+        else if (faltan.length) sigue = NO('Falta elegir qué columna de la planilla corresponde a ' + faltan.map(function (k) { return campoRot((S.asinfo[cod] || {}).d || {}, k); }).join(', ') + '. Elegila y volvé a ensayar.', true);
+        else if (mapaPendiente(A)) sigue = NO('Cambiaste las columnas: volvé a ensayar para ver el resultado.', true);
+        else if (c.total < 1) sigue = NO('No queda ninguna fila para cargar. Corregí la planilla y volvé a ensayar.', true);
+        else sigue = SI('Ir a la carga: todavía no se guarda nada', function () { irPasoAs(A, 3); });
+      }
+      return { atras: A.trabajando ? NO(esp) : SI(rb ? 'Volver a elegir los recibos' : 'Volver al paso 1: se conservan el archivo y las opciones', function () { irPasoAs(A, 1, rb ? '#x-rb-archivos' : '#x-as-ensayar'); }), sigue: sigue };
+    }
+    if (A.paso === 3) {
+      return { atras: A.trabajando ? NO(esp) : SI(rb ? 'Volver a revisar los conceptos' : 'Volver al resultado del ensayo', function () { irPasoAs(A, 2); }),
+        sigue: NO('Primero cargá: la carga escribe en el sistema y se hace con el botón «' + (A.confirmando ? 'Confirmar la carga' : 'Cargar') + '».', true) };
+    }
+    return { atras: SI('Volver a la ficha de la tarea', function () { cerrarAsistida(cod); }),
+      sigue: SI('Seguir con el paso recomendado', function () { terminarAsistida(cod); }) };
+  }
+  function navEstado() {
+    const D = S.D;
+    if (S.cargando || S.error || !D) return { atras: NO('Todavía no hay una pantalla anterior.'), sigue: NO('Todavía no hay un paso para seguir.') };
+    if (!D.disponible) return { atras: NO('No hay una pantalla anterior.'), sigue: NO('Este proyecto todavía no tiene tablero.') };
+    if (S.vista !== 'guia') {
+      const t = recomendadaT();
+      return { atras: SI('Volver a la Guía', function () { irVista('guia'); }),
+        sigue: t ? SI('Continuar con el paso recomendado: ' + t.nombre, seguirConRecomendada) : NO('No hay un paso recomendado ahora: todo lo que aplica está resuelto o espera un dato.') };
+    }
+    const ts = D.tareas, n = ts.length;
+    if (S.abierta && tarea(S.abierta)) {
+      const i = indicePaso(S.abierta);
+      const sig = i >= n - 1 ? NO('Es la última tarea del recorrido.') : SI('Seguir con la tarea siguiente del recorrido: ' + ts[i + 1].nombre, function () { moverPaso(1); });
+      if (S.rc && S.rc.origen !== 'pano') return { atras: SI('Descartar el pedido y volver a la ficha', function () { S.rc = null; dibujar(); }), sigue: NO('Primero creá el pedido en la Mesa o descartalo.', true) };
+      const A = asDe(S.abierta);
+      if (A) return navAsistida(A);
+      if (S.form || S.insForm) return { atras: SI('Cerrar el formulario y volver a la ficha', function () { S.form = null; S.insForm = null; dibujarFicha(); }), sigue: sig };
+      const o = NOM_VISTA[S.origen] ? S.origen : 'guia';
+      return { atras: SI('Volver ' + NOM_VISTA[o], function () { if (o === 'guia') volverGuia(); else irVista(o); }), sigue: sig };
+    }
+    if (S.rc && S.rc.origen === 'pano') return { atras: SI('Descartar el pedido', function () { S.rc = null; dibujar(); }), sigue: NO('Primero creá el pedido en la Mesa o descartalo.', true) };
+    const act = pasoActual();
+    if (!act) return { atras: NO('No hay tareas para recorrer.'), sigue: NO('No hay tareas para recorrer.') };
+    const i = indicePaso(act.codigo);
+    return { atras: i <= 0 ? NO('Es la primera tarea del recorrido.') : SI('Volver a la tarea anterior del recorrido: ' + ts[i - 1].nombre, function () { moverPaso(-1); }),
+      sigue: i >= n - 1 ? NO('Es la última tarea del recorrido.') : SI('Seguir con la tarea siguiente del recorrido: ' + ts[i + 1].nombre, function () { moverPaso(1); }) };
+  }
+  function dibujarNav() {
+    const a = $('x-nav-atras'), c = $('x-nav-sigue'), nota = $('x-nav-nota');
+    if (!a || !c) return;
+    const e = navEstado();
+    [[a, e.atras], [c, e.sigue]].forEach(function (p) {
+      const b = p[0], x = p[1];
+      b.title = x.title; b.setAttribute('aria-disabled', x.off ? 'true' : 'false'); b.classList.toggle('off', !!x.off);
+      b.onclick = function () { if (!x.off && x.fn) x.fn(); };
+    });
+    if (nota) { nota.hidden = !(e.sigue.off && e.sigue.aviso); nota.textContent = nota.hidden ? '' : 'Para continuar: ' + e.sigue.title; }
   }
 
   // ------------------------------------------------------------ dibujo general
