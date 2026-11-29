@@ -31,14 +31,8 @@ ESTILO = """
   --texto:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
 }
-@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
-  --fondo:#0e1320; --hoja:#171e30; --tinta:#eef1f8; --tenue:#a3adc4; --linea:#2b3550;
-  --azul:#8fa3ff; --azul-suave:#1f2a55; --miel:#f4b23f; --miel-suave:#3a2c0c; --miel-tinta:#ffd88a;
-  --verde:#5fd0aa; --verde-suave:#11362b; --rojo:#ff8a80; color-scheme:dark } }
-:root[data-theme="dark"]{
-  --fondo:#0e1320; --hoja:#171e30; --tinta:#eef1f8; --tenue:#a3adc4; --linea:#2b3550;
-  --azul:#8fa3ff; --azul-suave:#1f2a55; --miel:#f4b23f; --miel-suave:#3a2c0c; --miel-tinta:#ffd88a;
-  --verde:#5fd0aa; --verde-suave:#11362b; --rojo:#ff8a80; color-scheme:dark }
+/* Siempre en claro (pedido de SDN): se lee igual en pantalla y en papel. */
+:root{color-scheme:light}
 *{box-sizing:border-box}
 body{background:var(--fondo);color:var(--tinta);font-family:var(--texto);font-size:16px;line-height:1.55}
 .marco{max-width:1180px;margin:0 auto;padding-block:28px 64px;
@@ -97,6 +91,22 @@ figcaption{font-size:13.5px;color:var(--tenue);max-width:70ch}
   .palabras dd{margin-bottom:6px}
 }
 @media (prefers-reduced-motion:no-preference){ html{scroll-behavior:smooth} }
+/* Impresión: cada página del tutorial en una hoja, sin índice ni cajas de opinión. */
+@page{margin:14mm}
+@media print{
+  body{background:#fff;font-size:12.5px}
+  .marco{display:block;max-width:none;padding:0}
+  .indice,.opinion,.aviso,button{display:none!important}
+  main{display:block}
+  .hoja{break-before:page;page-break-before:always;border:0;border-radius:0;padding:0;background:#fff;gap:12px}
+  .tapa + .hoja{break-before:auto;page-break-before:auto}
+  .hoja h2,.rotulo,.folio{break-after:avoid}
+  figure{break-inside:avoid;page-break-inside:avoid}
+  figure img{max-width:100%;height:auto;break-inside:avoid;page-break-inside:avoid;border-color:#bbb}
+  .pasos li,.tips,.palabras{break-inside:avoid}
+  .tips{border:1px solid #e0c58a}
+  a{color:inherit;text-decoration:none}
+}
 """
 
 GUION = r"""
@@ -159,11 +169,11 @@ GUION = r"""
         guardado[id] = texto;
         borrador(id, '');
         marcar(id, !!texto);
-        decir(caja, texto ? 'Guardado. Ya lo puedo leer.' : 'Opinión borrada.', 'ok');
+        decir(caja, texto ? 'Guardado.' : 'Opinión borrada.', 'ok');
         refrescarBoton(caja);
       }).catch(function (err) {
         if (err && err.code === 'invalid_argument') { puedeEscribir = false; }
-        decir(caja, 'No se pudo guardar. Tu texto sigue acá; probá de nuevo en un momento.', 'mal');
+        decir(caja, 'No se pudo guardar. El texto sigue acá; probar de nuevo en un momento.', 'mal');
         refrescarBoton(caja);
       });
     });
@@ -172,7 +182,7 @@ GUION = r"""
 
   function sinBase() {
     cajas.forEach(function (caja) {
-      if (!caja.querySelector('.estado').textContent) decir(caja, 'Las opiniones se guardan abriendo esta página con tu sesión de Claude.');
+      if (!caja.querySelector('.estado').textContent) decir(caja, 'Las opiniones se guardan al abrir esta página con una sesión de Claude.');
     });
   }
 
@@ -181,7 +191,7 @@ GUION = r"""
     if (!base) { sinBase(); return; }
     db = base;
     var reloj = setTimeout(function () {
-      cajas.forEach(function (caja) { if (!caja.querySelector('.estado').textContent) decir(caja, 'Todavía no pude traer lo guardado. Podés escribir igual.'); });
+      cajas.forEach(function (caja) { if (!caja.querySelector('.estado').textContent) decir(caja, 'Todavía no se pudo traer lo guardado. Se puede escribir igual.'); });
     }, 10000);
     db.collection('opiniones').onSnapshot(function (foto) {
       if (!foto.metadata.fromCache) clearTimeout(reloj);
@@ -206,7 +216,7 @@ GUION = r"""
       });
     }, function () {
       clearTimeout(reloj);
-      cajas.forEach(function (caja) { decir(caja, 'No pude conectar con lo guardado. Tu texto queda como borrador en este navegador.', 'mal'); });
+      cajas.forEach(function (caja) { decir(caja, 'No se pudo conectar con lo guardado. El texto queda como borrador en este navegador.', 'mal'); });
     });
   });
 })();
@@ -233,8 +243,8 @@ def hoja(p: dict, n: int, total: int) -> str:
         partes.append('<p class="rotulo">Palabras de esta página</p><dl class="palabras">'
                       + "".join(f'<dt>{e(w["termino"])}</dt><dd>{e(w["significa"])}</dd>' for w in p["palabras"])
                       + "</dl>")
-    partes.append(caja(p["id"], p["titulo"], "¿Qué te parece esta página?",
-                       "¿Se entiende? ¿Sobra o falta algo? ¿Alguna palabra rara? ¿La captura ayuda?"))
+    partes.append(caja(p["id"], p["titulo"], "Comentarios sobre esta página",
+                       "¿Se entiende? ¿Sobra o falta algo? ¿Hay alguna palabra poco clara? ¿La captura ayuda?"))
     partes.append("</section>")
     return "\n".join(partes)
 
@@ -264,15 +274,15 @@ def armar(paginas: list) -> str:
 <main>
 <header class="tapa">
 <h1>XSII, paso a paso, para implementar La Bancaria</h1>
-<p>Una guía corta para quien se suma al equipo y todavía no conoce las palabras del proyecto. Son {total} páginas; cada una se lee en dos minutos.</p>
-<div class="aviso">Borrador para revisar. Al pie de cada página hay una caja: escribí qué cambiarías y tocá «Guardar opinión». Las capturas usan datos inventados.</div>
+<p>Guía de uso de XSII para la implementación de La Bancaria. Son {total} páginas; cada una se lee en dos minutos.</p>
+<div class="aviso">Borrador para revisar. Al pie de cada página hay una caja para dejar comentarios: escribir qué se cambiaría y tocar «Guardar opinión». Las capturas usan datos inventados.</div>
 </header>
 {hojas}
 <section class="hoja" id="general">
 <div class="folio">Para cerrar</div>
 <h2>Opinión general</h2>
-<p>Lo que no entra en una página puntual: el orden, el largo, el tono, qué tema falta o cuál sobra.</p>
-{caja("general", "Opinión general", "¿Qué cambiarías del tutorial entero?", "Orden de las páginas, temas que faltan, nivel de detalle…")}
+<p>Comentarios que no corresponden a una página puntual: el orden, el largo, el tono, qué tema falta o cuál sobra.</p>
+{caja("general", "Opinión general", "Comentarios sobre el tutorial entero", "Orden de las páginas, temas que faltan, nivel de detalle…")}
 </section>
 </main>
 </div>

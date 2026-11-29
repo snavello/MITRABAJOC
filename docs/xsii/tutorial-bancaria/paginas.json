@@ -1,22 +1,23 @@
 [
  {
   "id": "p01",
-  "titulo": "Qué es XSII y para qué te sirve",
-  "bajada": "XSII es la pantalla que te dice, paso a paso, qué hacer para dejar a un sindicato funcionando en Colm3na.",
+  "titulo": "Qué es XSII y para qué sirve",
+  "bajada": "XSII es la pantalla que indica, paso a paso, qué hacer para dejar a un sindicato funcionando en Colm3na.",
   "parrafos": [
-   "Poner en marcha un sindicato son decenas de tareas: cargar sus seccionales, su padrón de afiliados, los conceptos de sus recibos, y más. XSII las tiene todas en una lista y te contesta tres preguntas: qué conviene hacer ahora, qué le falta mandar al sindicato y cómo vamos.",
+   "Poner en marcha un sindicato son decenas de tareas: cargar sus seccionales, su padrón de afiliados, los conceptos de sus recibos, y más. XSII las reúne todas en una lista y responde tres preguntas: qué conviene hacer ahora, qué falta recibir del sindicato y cómo va el avance.",
    "Para La Bancaria son 34 tareas. Cuatro no corresponden a este sindicato y XSII ya las marca como «No aplica». Quedan 30 para resolver.",
-   "XSII no depende de que alguien tilde una casilla: mira el sistema y calcula solo si cada tarea está hecha. Y en tres tareas (seccionales, padrón y conceptos de los recibos) hace la carga con vos: leés una planilla o unos recibos, revisás lo que entendió y recién ahí se guarda.",
-   "Es una herramienta del equipo que implementa. El sindicato no la ve: ve la Mesa, donde le llegan los pedidos."
+   "XSII no depende de que alguien tilde una casilla: mira el sistema y calcula solo si cada tarea está hecha. En tres tareas (seccionales, padrón y conceptos de los recibos) además asiste la carga: se lee una planilla o unos recibos, se revisa lo que entendió y recién ahí se guarda.",
+   "Este tutorial no explica las 34 tareas una por una. Muestra en detalle tres, a modo de ejemplo (Seccionales, Padrón y Conceptos), y recorre las pantallas comunes a todas. Las demás se hacen de la misma manera, siguiendo el bloque «Qué tenés que hacer» de la ficha de cada tarea.",
+   "XSII es una herramienta del equipo de implementación. El sindicato no la ve: ve la Mesa, donde le llegan los pedidos."
   ],
   "pasos": [
-   "Abrí XSII desde Entornos (página 2).",
-   "Mirá la Guía (página 3): te muestra la tarea que conviene hacer ahora.",
-   "Hacé esa tarea con la ficha (página 5) y volvé a mirar: XSII se actualiza solo con lo que cargaste."
+   "Abrir XSII desde Entornos (véase «Cómo entrar a XSII»).",
+   "Mirar la Guía (véase «La Guía: el próximo paso»): muestra la tarea que conviene hacer ahora.",
+   "Hacer esa tarea con su ficha y volver a mirar: XSII se actualiza solo con lo que se cargó."
   ],
   "tips": [
-   "Mirar no cambia nada. Solo guardan los botones que dicen una acción, como «Crear en la Mesa», «Confirmar la carga» o «Marcar como hecho en la Mesa». Cada página de esta guía te avisa cuáles son.",
-   "Si algo no se entiende, la última página tiene un glosario."
+   "Mirar no cambia nada. Solo guardan los botones que dicen una acción, como «Crear en la Mesa», «Confirmar la carga» o «Marcar como hecho en la Mesa». Cada página de esta guía indica cuáles son.",
+   "Al final hay un glosario con las palabras del proyecto."
   ],
   "figuras": [],
   "palabras": [
@@ -39,27 +40,67 @@
   ]
  },
  {
+  "id": "pm1",
+  "titulo": "La Mesa de implementación",
+  "bajada": "La Mesa es el lugar donde el equipo y el sindicato se piden cosas, se entregan archivos y dejan registro.",
+  "parrafos": [
+   "La Mesa de implementación (en corto, XS TIK) es una pantalla aparte de XSII. En ella el equipo y el sindicato intercambian pedidos, consultas y archivos, aprueban cosas y dejan constancia de todo. El sindicato entra con su propio usuario; el equipo entra desde Entornos.",
+   "Cada cosa que se crea en la Mesa es una «tarjeta» con un código: PE0001 para un pedido, AR000001 para un archivo, HI0001 para un hito del plan. Con el código se la nombra en cualquier lugar y se la encuentra con el buscador.",
+   "XSII y la Mesa trabajan juntas: XSII crea en la Mesa los pedidos al sindicato, toma de ahí los archivos que llegan y propone marcar los hitos del plan.",
+   "Un ejemplo: la tarea «Seccionales» necesita la lista de seccionales. Desde XSII se crea el pedido PE0001 en la Mesa. El sindicato lo ve en «Mis pendientes», responde con la planilla adjunta (AR000001) y XSII la toma desde ahí para cargarla."
+  ],
+  "pasos": [
+   "Tocar una tarjeta de «Mis pendientes» para abrirla y ver el planteo, el historial y la caja de respuesta.",
+   "Responder escribiendo en «Tu respuesta» y, si hace falta, adjuntando archivos.",
+   "Elegir a qué estado pasa la tarjeta al enviar (por ejemplo «Respondida»): responder y cambiar el estado es un solo acto."
+  ],
+  "figuras": [
+   {
+    "archivo": "img/pm1-mesa.jpg",
+    "pie": "La Mesa del sindicato, en «Mis pendientes». (1) Una tarjeta de pedido, PE0001, con su código y quién debe responder. (2) «Nueva tarjeta». (3) Los contadores de lo que espera respuesta."
+   }
+  ],
+  "tips": [
+   "La Mesa no es parte de XSII: se abre desde «Abrir la Mesa» en Entornos. Lo que se pide desde XSII aparece allí.",
+   "Una aprobación solo puede resolverla el lado que no la pidió."
+  ],
+  "palabras": [
+   {
+    "termino": "Mesa",
+    "significa": "Herramienta donde el equipo y el sindicato se mandan pedidos, consultas, archivos y aprobaciones."
+   },
+   {
+    "termino": "Tarjeta",
+    "significa": "Cada pedido, consulta, entrega, aprobación, error o aviso dentro de la Mesa."
+   },
+   {
+    "termino": "Código",
+    "significa": "Nombre corto de cada cosa de la Mesa: PE0001 (pedido), AR000001 (archivo), HI0001 (hito)."
+   }
+  ]
+ },
+ {
   "id": "p02",
   "titulo": "Cómo entrar a XSII",
   "bajada": "XSII se abre desde «Entornos», dentro del proyecto de La Bancaria.",
   "parrafos": [
-   "Hay un proyecto por sindicato. El de La Bancaria se llama «La Bancaria», y desde ahí se abre su XSII. Entornos es una pantalla interna del equipo: está en Pruebas y no en la Demo. Si te dice que la página no existe, fijate que estés en Pruebas."
+   "Hay un proyecto por sindicato. El de La Bancaria se llama «La Bancaria» y desde ahí se abre su XSII. Entornos es una pantalla interna del equipo: existe en Pruebas y no en la Demo. Si indica que la página no existe, conviene verificar que se esté en Pruebas."
   ],
   "pasos": [
-   "Entrá a la pantalla «Entornos» con tu usuario de plataforma.",
-   "Tocá la pestaña «Implementación».",
-   "En la lista «Proyectos», buscá «La Bancaria».",
-   "Tocá «Abrir XSII». No lo confundas con «Abrir la Mesa», que abre el chat con el sindicato.",
-   "Se abre la Guía. Arriba ves el nombre del proyecto, «La Bancaria», y una barra con el avance."
+   "Entrar a la pantalla «Entornos» con un usuario de plataforma.",
+   "Tocar la pestaña «Implementación».",
+   "En la lista «Proyectos», buscar «La Bancaria».",
+   "Tocar «Abrir XSII». No confundir con «Abrir la Mesa», que abre el chat con el sindicato.",
+   "Se abre la Guía. Arriba figuran el nombre del proyecto, «La Bancaria», y una barra con el avance."
   ],
   "tips": [
-   "Si no ves el proyecto, no existe todavía: pedile al equipo que lo cree.",
-   "Para volver, abajo de todo hay un enlace «Volver a Entornos»."
+   "Si el proyecto no aparece, todavía no existe: pedir al equipo que lo cree.",
+   "Para salir de XSII, la barra del pie tiene el botón «Salir», que lleva a Entornos."
   ],
   "figuras": [
    {
     "archivo": "img/p02-entornos.jpg",
-    "pie": "La pestaña «Implementación» de Entornos. Mirá (1): el botón «Abrir XSII» de La Bancaria. El botón blanco de al lado es «Abrir la Mesa»."
+    "pie": "La pestaña «Implementación» de Entornos. (1) El botón «Abrir XSII» de La Bancaria. El botón blanco de al lado es «Abrir la Mesa»."
    }
   ],
   "palabras": [
@@ -75,28 +116,32 @@
  },
  {
   "id": "p03",
-  "titulo": "La Guía: tu próximo paso",
-  "bajada": "La Guía te propone una sola tarea por vez y te explica por qué.",
+  "titulo": "La Guía: el próximo paso",
+  "bajada": "La Guía propone una sola tarea por vez y explica por qué.",
   "parrafos": [
-   "Es la primera pantalla de XSII. En vez de mostrarte las 34 tareas juntas, te marca una: el «Siguiente paso recomendado». Si hay una ya empezada, te propone terminarla. Si no, la próxima que se pueda hacer.",
-   "Debajo del título, una línea dice para qué sirve esa tarea. Arriba, una barra cuenta cuántas tareas van resueltas."
+   "Es la primera pantalla de XSII. En vez de mostrar las 34 tareas juntas, marca una: el «Siguiente paso recomendado». Si hay una ya empezada, se propone terminarla. Si no, la próxima que se pueda hacer.",
+   "Debajo del título, una línea dice para qué sirve esa tarea. Arriba, una barra cuenta cuántas tareas van resueltas.",
+   "Al pie de toda pantalla de XSII hay una barra con tres botones: «‹ Regresar», «Continuar ›» y «Salir». «Continuar» solo navega: nunca guarda nada. En Tablero, Mapa y Hitos, «Regresar» es «Volver a la Guía» y «Continuar» abre el paso recomendado. En la ficha de una tarea, «Regresar» vuelve a la vista de la que se vino y «Continuar» pasa a la tarea siguiente del recorrido. «Salir» lleva a Entornos.",
+   "A veces, sobre la barra, aparece la línea «Para continuar: …» con el motivo por el que «Continuar» está apagado. Dentro de una carga asistida, «Continuar» no pasa del momento «Carga»: esa carga se hace con su propio botón.",
+   "Debajo de «Panorama» hay un mini mapa: una bolita por tarea, con el color de su estado. «Usted está aquí» marca la tarea que se está mirando y «Paso recomendado» la que XSII propone cuando no hay ninguna abierta. Tocar una bolita abre su ficha. En Tablero y Hitos el mini mapa va en una franja plegable, «Panorama del recorrido»."
   ],
   "pasos": [
-   "Mirá la barra de arriba (1). Dice, por ejemplo, «3 de 30 tareas resueltas (otras 4 no aplican a este sindicato)».",
-   "Leé el recuadro grande (2): el título de la tarea, para qué sirve y «Qué tenés que hacer», con los pasos numerados.",
-   "Tocá el botón redondo «Empezar» para abrir la ficha de esa tarea.",
-   "Si querés ver otra, usá «Atrás» y «Adelante»: pasan las tareas de a una. Aparece el enlace «Volver al recomendado» para regresar.",
-   "Más abajo, «O seguí con otra que ya se puede hacer» (3) te ofrece otras tareas.",
-   "A la derecha, «Panorama» (4) cuenta cuántas tareas hay en cada estado y «Últimos movimientos» muestra lo último que se hizo. «Ver todo en el tablero» abre la lista completa."
+   "Mirar la barra de arriba (1). Dice, por ejemplo, «3 de 30 tareas resueltas (otras 4 no aplican a este sindicato)».",
+   "Leer el recuadro grande (2): el título de la tarea, para qué sirve y «Qué tenés que hacer», con los pasos numerados.",
+   "Tocar el botón redondo «Empezar» para abrir la ficha de esa tarea.",
+   "Para ver otra, usar «Atrás» y «Adelante»: pasan las tareas de a una. Aparece el enlace «Volver al recomendado» para regresar.",
+   "Más abajo, «O seguí con otra que ya se puede hacer» (3) ofrece otras tareas.",
+   "A la derecha, «Panorama» (4) cuenta cuántas tareas hay en cada estado, el mini mapa (5) las muestra a todas y «Últimos movimientos» detalla lo último que se hizo. «Ver todo en el tablero» abre la lista completa.",
+   "Al pie, la barra (6) permite regresar, continuar o salir."
   ],
   "tips": [
-   "Moverte con «Atrás» y «Adelante» no guarda nada.",
+   "Moverse con «Atrás» y «Adelante», o con «Regresar» y «Continuar», no guarda nada.",
    "Un proyecto recién abierto dice «Todavía no hay movimientos». Es normal."
   ],
   "figuras": [
    {
     "archivo": "img/p03-guia.jpg",
-    "pie": "La Guía de un proyecto recién abierto. (1) La barra de avance, (2) el paso recomendado, (3) «O seguí con otra que ya se puede hacer», (4) «Panorama»."
+    "pie": "La Guía de un proyecto recién abierto. (1) La barra de avance, (2) el paso recomendado, (3) «O seguí con otra que ya se puede hacer», (4) «Panorama», (5) el mini mapa, con «Usted está aquí» sobre la tarea actual, y (6) la barra del pie con «Regresar», «Continuar» y «Salir»."
    },
    {
     "archivo": "img/p03-atras-adelante.jpg",
@@ -106,11 +151,15 @@
   "palabras": [
    {
     "termino": "Paso recomendado",
-    "significa": "La tarea que XSII elige para vos en este momento."
+    "significa": "La tarea que XSII elige para este momento."
    },
    {
     "termino": "Panorama",
-    "significa": "El cuadro de la derecha con la cuenta de tareas por estado."
+    "significa": "El cuadro de la derecha con la cuenta de tareas por estado y el mini mapa."
+   },
+   {
+    "termino": "Mini mapa",
+    "significa": "Dibujo con una bolita por tarea, del color de su estado. Marca dónde se está."
    }
   ]
  },
@@ -119,26 +168,28 @@
   "titulo": "Los estados de una tarea",
   "bajada": "Cada tarea tiene un color que dice en qué punto está.",
   "parrafos": [
-   "El estado no lo escribe nadie: XSII lo calcula mirando el sistema y lo que ya se cargó. Si cargás las seccionales, la tarea pasa sola a «Hecha» o te pide que la confirmes.",
+   "El estado no lo escribe nadie: XSII lo calcula mirando el sistema y lo que ya se cargó. Al cargar las seccionales, la tarea pasa sola a «Hecha» o pide que se la confirme.",
    "Los seis estados, con su color:",
-   "«Se puede hacer» (azul claro): nada la frena, podés empezar hoy. «En curso» (azul fuerte): ya se empezó y falta terminar. «Esperando un dato» (ámbar): falta que el sindicato mande algo. «Bloqueada» (rojo): primero hay que terminar otra tarea; el detalle dice «Espera a…». «Hecha» (verde): listo. «No aplica» (gris): no corresponde a este sindicato.",
-   "Hay otra etiqueta ámbar: «Lista: falta que alguien la confirme». Quiere decir que el control ya dio que está cumplida y solo falta que una persona le dé el visto bueno. También pueden aparecer etiquetas chicas junto al estado: «Falta confirmar», «Con observaciones», «Pospuesta» o «A mano»."
+   "«Se puede hacer» (azul claro): nada la frena y se puede empezar hoy. «En curso» (azul fuerte): ya se empezó y falta terminar. «Esperando un dato» (ámbar): falta que el sindicato mande algo. «Bloqueada» (rojo): primero hay que terminar otra tarea; el detalle dice «Espera a…». «Hecha» (verde): lista. «No aplica» (gris): no corresponde a este sindicato.",
+   "Hay otra etiqueta ámbar: «Lista: falta que alguien la confirme». Quiere decir que el control ya dio la tarea por cumplida y solo falta que una persona le dé el visto bueno. También pueden aparecer etiquetas chicas junto al estado: «Falta confirmar», «Con observaciones», «Pospuesta» o «A mano».",
+   "Arriba del Tablero está la franja plegable «Panorama del recorrido», con el mini mapa."
   ],
   "pasos": [
-   "Tocá «Tablero», arriba a la derecha.",
-   "Mirá la columna «Estado»: cada fila tiene su color.",
-   "Tocá un filtro (1), por ejemplo «Bloqueada». Al lado de cada nombre está la cantidad de tareas.",
-   "Leé la columna «Detalle»: dice qué falta o a quién espera.",
-   "Tocá «Todas» para volver a ver la lista entera."
+   "Tocar «Tablero», arriba a la derecha.",
+   "Mirar la columna «Estado»: cada fila tiene su color.",
+   "Tocar un filtro (1), por ejemplo «Bloqueada». Al lado de cada nombre está la cantidad de tareas.",
+   "Leer la columna «Detalle»: dice qué falta o a quién espera.",
+   "Tocar «Todas» para volver a ver la lista entera.",
+   "Para volver a la Guía, usar «Regresar» en la barra del pie."
   ],
   "tips": [
    "Filtrar no guarda nada.",
-   "Una tarea «Bloqueada» no es un error: solo quiere decir que hay un orden."
+   "Una tarea «Bloqueada» no es un error: solo indica que hay un orden."
   ],
   "figuras": [
    {
     "archivo": "img/p04-tablero.jpg",
-    "pie": "El Tablero de La Bancaria mientras se avanzaba. (1) Los filtros por estado, con la cantidad al lado de cada uno. (2) El primer grupo de tareas (Base), con el estado y el detalle de cada una."
+    "pie": "El Tablero de La Bancaria mientras se avanzaba. (1) Los filtros por estado, con la cantidad al lado de cada uno. (2) El primer grupo de tareas (Base), con el estado y el detalle de cada una. (3) La franja «Panorama del recorrido», con el mini mapa."
    }
   ],
   "palabras": [
@@ -155,19 +206,20 @@
  {
   "id": "p05",
   "titulo": "La ficha de una tarea",
-  "bajada": "La ficha tiene todo lo que necesitás saber y hacer para una tarea.",
+  "bajada": "La ficha reúne todo lo necesario para entender y hacer una tarea.",
   "parrafos": [
-   "Se abre al tocar «Empezar» en la Guía o una fila del Tablero. Arriba figura el código y el nombre, por ejemplo «EST-01 · Seccionales», su estado y el botón amarillo «Preguntame».",
-   "Lo más importante es «Qué tenés que hacer»: pasos cortos, en orden. El último dice cuándo queda hecha la tarea. Debajo de los pasos hay botones: uno azul que hace la carga con vos (si esa tarea la tiene) e «Ir a la pantalla», que te lleva al lugar del sistema donde se hace a mano.",
-   "Más abajo siguen otros bloques. Los últimos están plegados: tocá el «+» para abrirlos."
+   "Se abre al tocar «Empezar» en la Guía o una fila del Tablero. Arriba figuran el código y el nombre, por ejemplo «EST-01 · Seccionales», su estado y el botón amarillo «Preguntame».",
+   "Lo más importante es «Qué tenés que hacer»: pasos cortos, en orden. El último dice cuándo queda hecha la tarea. Debajo de los pasos hay botones: uno azul que asiste la carga (si esa tarea la tiene) e «Ir a la pantalla», que lleva al lugar del sistema donde se hace a mano.",
+   "Más abajo siguen otros bloques. Los últimos están plegados: tocar el «+» para abrirlos.",
+   "En la barra del pie, «Regresar» vuelve a la vista de la que se vino (Guía, Tablero, Mapa o Hitos) y «Continuar» pasa a la tarea siguiente del recorrido."
   ],
   "pasos": [
-   "Abrí la ficha de «Seccionales» desde la Guía o el Tablero.",
-   "Leé «Qué tenés que hacer» (1) y seguilo en orden.",
-   "Mirá los botones de abajo: «Cargar desde la planilla» hace la carga asistida; «Ir a la pantalla» (2) abre el panel del sindicato.",
-   "Mirá «Se espera del sindicato» (3): dice qué dato o archivo hace falta y si ya se pidió.",
-   "Revisá «Lo que hay que confirmar», «Qué se puede hacer» y «Lo que dice el control»: ahí ves qué falta para terminar.",
-   "Abrí «Necesita y destraba» para saber qué tareas deben estar antes y cuáles se habilitan después."
+   "Abrir la ficha de «Seccionales» desde la Guía o el Tablero.",
+   "Leer «Qué tenés que hacer» (1) y seguirlo en orden.",
+   "Mirar los botones de abajo: «Cargar desde la planilla» hace la carga asistida; «Ir a la pantalla» (2) abre el panel del sindicato.",
+   "Mirar «Se espera del sindicato» (3): dice qué dato o archivo hace falta y si ya se pidió.",
+   "Revisar «Lo que hay que confirmar», «Qué se puede hacer» y «Lo que dice el control»: ahí se ve qué falta para terminar.",
+   "Abrir «Necesita y destraba» para saber qué tareas deben estar antes y cuáles se habilitan después."
   ],
   "tips": [
    "Abrir una ficha no guarda nada.",
@@ -196,28 +248,28 @@
  },
  {
   "id": "p06",
-  "titulo": "Pedirle un dato al sindicato",
-  "bajada": "Si falta un archivo del sindicato, XSII te ayuda a pedirlo por la Mesa y a usarlo cuando llega.",
+  "titulo": "Pedir un dato al sindicato",
+  "bajada": "Si falta un archivo del sindicato, XSII ayuda a pedirlo por la Mesa y a usarlo cuando llega.",
   "parrafos": [
-   "Varias tareas dependen de algo que solo el sindicato tiene: la lista de seccionales, la planilla del padrón, los recibos. En «Se espera del sindicato» ves qué hace falta y cómo va el pedido: «Todavía no se pidió», «Pedido hoy» (o «Pedido ayer», «Pedido hace N días») o «Recibido».",
-   "El pedido se hace en la Mesa. Cada pedido allá es una «tarjeta» con un código (PE0001). El sindicato entra con su propio usuario, lo ve en «Mis pendientes» y responde con el archivo adjunto.",
-   "Todo lo que hacés acá queda registrado: quién lo pidió y cuándo."
+   "Varias tareas dependen de algo que solo el sindicato tiene: la lista de seccionales, la planilla del padrón, los recibos. En «Se espera del sindicato» se ve qué hace falta y cómo va el pedido: «Todavía no se pidió», «Pedido hoy» (o «Pedido ayer», «Pedido hace N días») o «Recibido».",
+   "El pedido se hace en la Mesa. Cada pedido allá es una «tarjeta» con un código (PE0001). El sindicato entra con su propio usuario, la ve en «Mis pendientes» y responde con el archivo adjunto.",
+   "Todo lo que se hace desde XSII queda registrado: quién lo pidió y cuándo."
   ],
   "pasos": [
-   "En la ficha de la tarea, bajá a «Se espera del sindicato» y tocá «Pedirlo en la Mesa». Debajo de los botones hay una línea que explica qué hace cada uno.",
-   "Se abre un borrador con título y texto ya escritos. Podés cambiarlos.",
-   "Tocá «Crear en la Mesa» (guarda el pedido) o «Descartar» (no pasa nada). Si lo creaste, aparece «Listo: el pedido se creó en la Mesa.»",
+   "En la ficha de la tarea, bajar a «Se espera del sindicato» y tocar «Pedirlo en la Mesa». Debajo de los botones hay una línea que explica qué hace cada uno.",
+   "Se abre un borrador con título y texto ya escritos. Se pueden cambiar.",
+   "Tocar «Crear en la Mesa» (guarda el pedido) o «Descartar» (no pasa nada). Si se creó, aparece «Listo: el pedido se creó en la Mesa.»",
    "El sindicato lo ve en su Mesa y contesta adjuntando el archivo (la Mesa le da a cada archivo un código AR…).",
-   "Cuando llega, XSII avisa «Llegó un archivo en PE0001». Tocá «Usar este archivo»: queda anotado como recibido y listo para cargar."
+   "Cuando llega, XSII avisa «Llegó un archivo en PE0001». Tocar «Usar este archivo»: queda anotado como recibido y listo para cargar."
   ],
   "tips": [
-   "Si el sindicato te lo mandó por otro medio, tocá «Ya llegó». Si ya se lo pediste por tu cuenta, tocá «Ya lo pedí». Si te equivocás, «Borrar la marca» vuelve a «Todavía no se pidió».",
+   "Si el sindicato envió el dato por otro medio, tocar «Ya llegó». Si el pedido ya se hizo por cuenta propia, tocar «Ya lo pedí». Ante un error, «Borrar la marca» vuelve a «Todavía no se pidió».",
    "Cuando el pedido ya figura como hecho, el botón pasa a llamarse «Reclamar en la Mesa»."
   ],
   "figuras": [
    {
     "archivo": "img/p06-reclamo.jpg",
-    "pie": "El borrador del pedido. (1) El texto, que podés editar. (2) «Crear en la Mesa» guarda el pedido."
+    "pie": "El borrador del pedido. (1) El texto, que se puede editar. (2) «Crear en la Mesa» guarda el pedido."
    },
    {
     "archivo": "img/p06-mesa-sindicato.jpg",
@@ -246,23 +298,24 @@
  {
   "id": "p07",
   "titulo": "Cargar las seccionales desde una planilla",
-  "bajada": "Con XSII cargás todas las seccionales juntas desde la planilla que mandó el sindicato.",
+  "bajada": "Con XSII se cargan todas las seccionales juntas desde la planilla que mandó el sindicato.",
   "parrafos": [
-   "La carga tiene cuatro momentos, siempre iguales: «Qué voy a hacer», «Ensayo», «Carga» y «Control». El ensayo lee la planilla y te muestra fila por fila qué haría, pero no guarda nada. Recién en «Carga», y con dos toques de confirmación, se escribe en el sistema.",
-   "No hace falta que las columnas de la planilla vengan en un orden o con un nombre fijo: XSII las reconoce solo. Si se equivoca, lo corregís en «Columnas de la planilla»."
+   "La carga tiene cuatro momentos, siempre iguales: «Qué voy a hacer», «Ensayo», «Carga» y «Control». El ensayo lee la planilla y muestra fila por fila qué haría, pero no guarda nada. Recién en «Carga», y con dos toques de confirmación, se escribe en el sistema.",
+   "No hace falta que las columnas de la planilla vengan en un orden o con un nombre fijo: XSII las reconoce solo. Si se equivoca, se corrige en «Columnas de la planilla».",
+   "Seccionales es una de las tres tareas que este tutorial detalla a modo de ejemplo; las otras 31 se resuelven con la misma lógica de ficha."
   ],
   "pasos": [
-   "En la ficha de «Seccionales» tocá «Cargar desde la planilla».",
-   "Elegí el archivo: el que mandó el sindicato por la Mesa o uno que subas vos. «Descargar el modelo» baja una planilla de ejemplo.",
-   "Tocá el botón de ensayo. Si el archivo viene de la Mesa dice «Ensayar con el archivo de la Mesa (AR… · nombre)»; si no, «Ensayar (no guarda nada)». Aparece el cartel «Nada se guardó todavía».",
-   "Mirá las cuatro cuentas (2): «Válidas», «Dudosas», «Rechazadas» y «Ya existen». Tocá una para ver solo esas filas.",
-   "En las dudosas, tildá «Dejar afuera» en las que no quieras cargar. Después tocá «Seguir».",
-   "Tocá «Cargar 9» (el número cambia según la planilla). El botón pasa a «Confirmar la carga»: tocalo otra vez. Con «No cargar» te arrepentís.",
-   "En el último paso, leé «La carga se hizo y el control ya corrió» y tocá «Listo». Cerrá el panel y, en «Qué se puede hacer», tocá «Confirmar»."
+   "En la ficha de «Seccionales», tocar «Cargar desde la planilla».",
+   "Elegir el archivo: el que mandó el sindicato por la Mesa o uno subido a mano. «Descargar el modelo» baja una planilla de ejemplo.",
+   "Tocar el botón de ensayo. Si el archivo viene de la Mesa dice «Ensayar con el archivo de la Mesa (AR… · nombre)»; si no, «Ensayar (no guarda nada)». Aparece el cartel «Nada se guardó todavía».",
+   "Mirar las cuatro cuentas (2): «Válidas», «Dudosas», «Rechazadas» y «Ya existen». Tocar una para ver solo esas filas.",
+   "En las dudosas, tildar «Dejar afuera» en las que no deban cargarse. Después tocar «Seguir».",
+   "En el momento «Carga», tocar «Cargar 9» (el número cambia según la planilla). El botón pasa a «Confirmar la carga»: tocarlo otra vez. Con «No cargar» se desiste. Mientras tanto, «Continuar» queda apagado y la línea «Para continuar: …» explica por qué.",
+   "En el último paso, leer «La carga se hizo y el control ya corrió» y tocar «Listo». Cerrar el panel y, en «Qué se puede hacer», tocar «Confirmar»."
   ],
   "tips": [
    "Una seccional sin coordenadas entra como «sin ubicar»: la tarea «Seccionales ubicadas en el mapa» queda pendiente hasta que se ubique en el panel del sindicato.",
-   "En la fila de Sede Central, poné «sí» en la columna «Es Sede Central»: sus usuarios ven todas las seccionales."
+   "En la fila de Sede Central, poner «sí» en la columna «Es Sede Central»: sus usuarios ven todas las seccionales."
   ],
   "figuras": [
    {
@@ -272,6 +325,10 @@
    {
     "archivo": "img/p07-dudosas.jpg",
     "pie": "Las dudosas. (1) Se toca «Dudosas» para filtrarlas. (2) La fila de la Delegación Ruta 40 está tildada para dejar afuera: aparece tachada."
+   },
+   {
+    "archivo": "img/p07-carga.jpg",
+    "pie": "El momento «Carga». (1) «Cargar 9» escribe en el sistema. (2) La línea «Para continuar: …» explica por qué «Continuar» está apagado. (3) «Continuar», apagado hasta que la carga se haga con su botón."
    },
    {
     "archivo": "img/p07-control.jpg",
@@ -299,19 +356,19 @@
   "bajada": "Es la misma carga en cuatro pasos, con una cuenta final contra el total que dijo el sindicato.",
   "parrafos": [
    "El padrón es la lista de afiliados del sindicato. Para cargarlo tienen que estar hechas «Seccionales» y «Padrón recibido»; si no, la tarea figura «Bloqueada». Cada afiliado se identifica por su CUIL, el número de 11 dígitos. El DNI solo no alcanza.",
-   "El padrón tiene un chequeo extra: anotás el total que dice el sindicato y, al terminar, XSII lo compara con lo que quedó cargado. Si no coinciden, no des la tarea por hecha."
+   "El padrón tiene un chequeo extra: se anota el total que dice el sindicato y, al terminar, XSII lo compara con lo que quedó cargado. Si no coinciden, no se da la tarea por hecha."
   ],
   "pasos": [
-   "En «Padrón recibido» tocá «Ya llegó» cuando llegue la planilla, y después «Confirmar».",
-   "En «Padrón cargado» tocá «Cargar desde la planilla» y elegí el archivo. Revisá «Columnas de la planilla».",
-   "En «Opciones», escribí el «Total declarado por el sindicato».",
-   "Tocá el botón de ensayo. Leé «Por qué quedaron así»: una «Dudosa» es, por ejemplo, una seccional que no existe (la persona entra sin seccional); una «Rechazada» no entra (por ejemplo, falta la localidad).",
-   "Decidí qué hacer con las dudosas, tocá «Seguir» y después «Confirmar la carga».",
-   "En el último paso, mirá «Declarado», «En el sistema» y «Diferencia». Si no coinciden, XSII avisa: «No coincide: revisá antes de dar la tarea por hecha»."
+   "En «Padrón recibido», tocar «Ya llegó» cuando llegue la planilla, y después «Confirmar».",
+   "En «Padrón cargado», tocar «Cargar desde la planilla» y elegir el archivo. Revisar «Columnas de la planilla».",
+   "En «Opciones», escribir el «Total declarado por el sindicato».",
+   "Tocar el botón de ensayo. Leer «Por qué quedaron así»: una «Dudosa» es, por ejemplo, una seccional que no existe (la persona entra sin seccional); una «Rechazada» no entra (por ejemplo, falta la localidad).",
+   "Decidir qué hacer con las dudosas, tocar «Seguir» y después «Confirmar la carga».",
+   "En el último paso, mirar «Declarado», «En el sistema» y «Diferencia». Si no coinciden, XSII avisa: «No coincide: revisá antes de dar la tarea por hecha»."
   ],
   "tips": [
    "El ensayo no guarda nada. La carga sí.",
-   "Con una diferencia, pedile al sindicato las filas rechazadas corregidas y volvé a cargar: las personas que ya estaban figuran como «Ya existen»."
+   "Ante una diferencia, pedir al sindicato las filas rechazadas corregidas y volver a cargar: las personas que ya estaban figuran como «Ya existen»."
   ],
   "figuras": [
    {
@@ -341,23 +398,23 @@
  {
   "id": "p09",
   "titulo": "Armar el catálogo de conceptos con recibos de muestra",
-  "bajada": "XSII lee recibos de ejemplo, te propone los conceptos que aparecen y vos decidís cuáles quedan.",
+  "bajada": "XSII lee recibos de ejemplo, propone los conceptos que aparecen y una persona decide cuáles quedan.",
   "parrafos": [
    "Un concepto es cada renglón de un recibo: sueldo básico, jubilación, cuota sindical. Para controlar un recibo, el sistema necesita saber cómo se llama cada concepto y si suma o resta.",
-   "Acá la lectura la hace una IA y vos revisás. Primero se leen los recibos de a uno y no se guarda nada. En pantalla ves solo conceptos, sin nombres ni importes de personas. Recién al confirmar se cargan, ya revisados.",
+   "La lectura la hace una IA y una persona revisa. Primero se leen los recibos de a uno y no se guarda nada. En pantalla se ven solo conceptos, sin nombres ni importes de personas. Recién al confirmar se cargan, ya revisados.",
    "Las capturas de esta página usan una lectura simulada y recibos inventados. Con recibos reales los conceptos cambian, pero los botones son los mismos."
   ],
   "pasos": [
-   "Primero, en «Recibos de muestra», tocá «Ya llegó» y confirmá la tarea.",
-   "En «Catálogo de conceptos» tocá «Leer los recibos» y después «Elegir los recibos». Usá recibos de varios empleadores.",
-   "Tocá «Leer 5 recibos» (el número cambia según los que elegiste). La barra avanza («5 de 5»). Un recibo que no se pudo leer sale en rojo, con «Probar de nuevo».",
-   "Revisá cada concepto, agrupados por empleador. «Dudosa» avisa que se parece a uno que ya existe.",
-   "Corregí lo que haga falta, por ejemplo el «Rubro» (para pasarlo a «Haber remunerativo»).",
-   "Tocá «Descartar» en lo que no corresponda. Se puede volver atrás con «Volver a incluir».",
-   "Tocá «Seguir con N conceptos» y después «Confirmar la carga». El último paso dice «Ningún concepto está pendiente de revisión»."
+   "Primero, en «Recibos de muestra», tocar «Ya llegó» y confirmar la tarea.",
+   "En «Catálogo de conceptos», tocar «Leer los recibos» y después «Elegir los recibos». Conviene usar recibos de varios empleadores.",
+   "Tocar «Leer 5 recibos» (el número cambia según los elegidos). La barra avanza («5 de 5»). Un recibo que no se pudo leer sale en rojo, con «Probar de nuevo».",
+   "Revisar cada concepto, agrupados por empleador. «Dudosa» avisa que se parece a uno que ya existe.",
+   "Corregir lo que haga falta, por ejemplo el «Rubro» (para pasarlo a «Haber remunerativo»).",
+   "Tocar «Descartar» en lo que no corresponda. Se puede volver atrás con «Volver a incluir».",
+   "Tocar «Seguir con N conceptos» y después «Confirmar la carga». El último paso dice «Ningún concepto está pendiente de revisión»."
   ],
   "tips": [
-   "Podés repetir otro día con más recibos: los conceptos que ya están no se vuelven a proponer.",
+   "Se puede repetir otro día con más recibos: los conceptos que ya están no se vuelven a proponer.",
    "Antes de «Confirmar la carga» no se guardó nada."
   ],
   "figuras": [
@@ -392,17 +449,17 @@
  {
   "id": "p10",
   "titulo": "«Preguntame»: un asistente para dudas puntuales",
-  "bajada": "El botón amarillo contesta una pregunta por vez sobre lo que estás mirando.",
+  "bajada": "El botón amarillo contesta una pregunta por vez sobre lo que se está mirando.",
   "parrafos": [
    "Está en la Guía, en cada ficha y en el Mapa. Responde con lo que sabe el tablero: qué tareas hay, en qué estado están, qué las frena. No es un chat: cada pregunta es nueva y no recuerda las anteriores.",
    "Buenas preguntas: «¿Por qué este paso y no otro?», «¿Qué pasa si lo salteo?», «¿Qué la frena hoy?», «¿Cómo estamos en general?».",
-   "No carga ni cambia nada, y no mira el padrón ni los recibos. Si tu pregunta pide algo que no puede contestar con seguridad, te lo dice. Si propone pedirle un dato al sindicato, te muestra el texto y vos decidís si tocás «Crear en la Mesa»."
+   "No carga ni cambia nada, y no mira el padrón ni los recibos. Si la pregunta pide algo que no puede contestar con seguridad, lo dice. Si propone pedir un dato al sindicato, muestra el texto y una persona decide si toca «Crear en la Mesa»."
   ],
   "pasos": [
-   "Tocá el botón amarillo «Preguntame».",
-   "Elegí una pregunta sugerida, como «¿Por qué este paso y no otro?», o escribí la tuya (hasta 300 caracteres).",
-   "Tocá «Preguntar».",
-   "Leé la respuesta. Los códigos azules, como EST-02, se pueden tocar para ir a esa tarea."
+   "Tocar el botón amarillo «Preguntame».",
+   "Elegir una pregunta sugerida, como «¿Por qué este paso y no otro?», o escribir otra (hasta 300 caracteres).",
+   "Tocar «Preguntar».",
+   "Leer la respuesta. Los códigos azules, como EST-02, se pueden tocar para ir a esa tarea."
   ],
   "tips": [
    "Preguntar no guarda nada.",
@@ -427,18 +484,19 @@
   "bajada": "El Tablero es la lista completa; el Mapa muestra qué depende de qué.",
   "parrafos": [
    "En el Tablero están las 34 tareas, agrupadas en Base, Estructura, Recibos, Padrón, Trámites, Comunicación y Cierre. Los filtros de arriba cuentan cuántas hay de cada estado.",
-   "El Mapa dibuja cada tarea como una caja. Las columnas van de izquierda a derecha: «Sin tareas previas», «Después de 1 tarea previa», «Después de 2 tareas previas». Cada columna es una etapa: las de la derecha necesitan que se haga algo de la columna anterior. La flecha va de lo que hay que hacer antes a lo que depende de eso. Al tocar una caja se ilumina su camino; una línea roja cortada quiere decir que esa dependencia todavía frena. Arriba hay una leyenda con el significado de cada color."
+   "El Mapa dibuja cada tarea como una caja. Las columnas van de izquierda a derecha: «Sin tareas previas», «Después de 1 tarea previa», «Después de 2 tareas previas». Cada columna es una etapa: las de la derecha necesitan que se haga algo de la columna anterior. La flecha va de lo que hay que hacer antes a lo que depende de eso. Al tocar una caja se ilumina su camino; una línea roja cortada quiere decir que esa dependencia todavía frena. Arriba hay una leyenda con el significado de cada color.",
+   "En el Tablero, el Mapa y los Hitos, la barra del pie ofrece «Regresar» (vuelve a la Guía) y «Continuar» (abre el paso recomendado)."
   ],
   "pasos": [
-   "Tocá «Tablero» y después el filtro «Esperando un dato»: ahí ves qué tenés que pedirle al sindicato.",
-   "Tocá una fila para abrir su ficha. Volvé con «Volver a la guía».",
-   "Tocá «Mapa».",
-   "Tocá una caja: por ejemplo «Padrón cargado».",
-   "Leé la ficha de la derecha: «Necesita» y «Destraba». Tocá «Abrir la ficha» para entrar."
+   "Tocar «Tablero» y después el filtro «Esperando un dato»: muestra qué falta pedir al sindicato.",
+   "Tocar una fila para abrir su ficha. Volver con «Regresar».",
+   "Tocar «Mapa».",
+   "Tocar una caja: por ejemplo «Padrón cargado».",
+   "Leer la ficha de la derecha: «Necesita» y «Destraba». Tocar «Abrir la ficha» para entrar."
   ],
   "tips": [
    "Ni el Tablero ni el Mapa guardan nada.",
-   "El Mapa sirve para decidir el orden: lo que «Destraba» muchas tareas conviene hacerlo antes."
+   "El Mapa sirve para decidir el orden: conviene hacer antes lo que «Destraba» muchas tareas."
   ],
   "figuras": [
    {
@@ -464,22 +522,23 @@
  {
   "id": "p12",
   "titulo": "Los hitos de la Mesa",
-  "bajada": "Los hitos son los puntos de control del plan; XSII te avisa cuándo uno está listo para marcar.",
+  "bajada": "Los hitos son los puntos de control del plan; XSII avisa cuándo uno está listo para marcar.",
   "parrafos": [
    "El plan de implementación de La Bancaria tiene 45 hitos en seis fases (Preparar, Acordar, Relevar, Configurar, Piloto e Implementación total). El sindicato los ve en su Mesa.",
    "XSII sugiere qué tareas corresponden a cada hito. Cuando todas las tareas asociadas a un hito están hechas, el hito pasa a la lista «hitos listos para marcar como hechos en la Mesa». Una tarea que «no aplica» no frena al hito.",
    "XSII propone, pero nunca marca solo: lo marca una persona del equipo, porque el sindicato lo va a ver."
   ],
   "pasos": [
-   "Tocá «Hitos». Arriba figura un resumen, por ejemplo «1 listo para marcar como hecho · 1 de 45 hitos hechos · 10 tienen tareas asociadas».",
-   "Tocá «Asociar todas las tareas sugeridas»: acepta de una vez lo que propone XSII. También podés usar «Asociar tareas» en cada hito.",
-   "Mirá la lista «2 hitos listos para marcar como hechos en la Mesa». Cada uno tiene la etiqueta «Listo para marcar» y una frase como «REC-01 (Recibos de muestra) está hecha.»",
-   "Tocá «Marcar como hecho en la Mesa». El botón pasa a «Tocá otra vez: queda hecho en la Mesa». Con «No marcar» te arrepentís.",
-   "Tocá otra vez. Aparece el aviso verde «Quedó hecho en la Mesa: HI0021.»"
+   "Tocar «Hitos». Arriba figura un resumen, por ejemplo «1 listo para marcar como hecho · 1 de 45 hitos hechos · 10 tienen tareas asociadas».",
+   "Tocar «Asociar todas las tareas sugeridas»: acepta de una vez lo que propone XSII. También se puede usar «Asociar tareas» en cada hito.",
+   "Mirar la lista «2 hitos listos para marcar como hechos en la Mesa». Cada uno tiene la etiqueta «Listo para marcar» y una frase como «REC-01 (Recibos de muestra) está hecha.»",
+   "Tocar «Marcar como hecho en la Mesa». El botón pasa a «Tocá otra vez: queda hecho en la Mesa». Con «No marcar» se desiste.",
+   "Tocar otra vez. Aparece el aviso verde «Quedó hecho en la Mesa: HI0021.»"
   ],
   "tips": [
    "Marcar un hito guarda y lo ve el sindicato. Asociar tareas se puede deshacer; marcar, en cambio, es una decisión del equipo.",
-   "Un hito sin tareas asociadas no se propone: se marca a mano en la Mesa."
+   "Un hito sin tareas asociadas no se propone: se marca a mano en la Mesa.",
+   "Arriba de los Hitos está la franja plegable «Panorama del recorrido» con el mini mapa, y en la barra del pie «Regresar» vuelve a la Guía."
   ],
   "figuras": [
    {
@@ -511,17 +570,17 @@
    "«Completar a mano»: la tarea sale como hecha aunque el sistema no lo vea, con la etiqueta «A mano». Se deshace con «Deshacer: completada a mano». «No aplica»: no corresponde en este sindicato; se vuelve atrás con «Volver a aplicar». «Posponer»: la saca de las propuestas sin cambiarle el estado; se vuelve con «Retomar». Nada se borra nunca."
   ],
   "pasos": [
-   "Abrí la ficha de la tarea y buscá «Qué se puede hacer».",
-   "Tocá el botón que corresponda, por ejemplo «Completar a mano».",
-   "Escribí el motivo. Si lo dejás vacío, aparece un error y no guarda.",
-   "Tocá «Guardar» (o «Cancelar»).",
-   "Mirá la etiqueta nueva junto al estado y abrí «Historial de la tarea» para ver el registro.",
-   "Para volver atrás, tocá «Deshacer: completada a mano», «Volver a aplicar» o «Retomar»."
+   "Abrir la ficha de la tarea y buscar «Qué se puede hacer».",
+   "Tocar el botón que corresponda, por ejemplo «Completar a mano».",
+   "Escribir el motivo. Si se deja vacío, aparece un error y no guarda.",
+   "Tocar «Guardar» (o «Cancelar»).",
+   "Mirar la etiqueta nueva junto al estado y abrir «Historial de la tarea» para ver el registro.",
+   "Para volver atrás, tocar «Deshacer: completada a mano», «Volver a aplicar» o «Retomar»."
   ],
   "tips": [
-   "Si ni así se destraba, avisale a la persona del equipo que coordina la implementación de La Bancaria. Pasale el código de la tarea (por ejemplo EST-01) y qué dice «Lo que dice el control».",
-   "Si «Confirmar» te dice «Primero marcá que llegó el dato o archivo del sindicato», tocá antes «Ya llegó» en «Se espera del sindicato».",
-   "Si el control pasa pero con avisos, al tocar «Confirmar» XSII te muestra «Esta tarea tiene observaciones… ¿Confirmás igual?». Podés tocar «Sí, confirmar igual» o «Revisar antes».",
+   "Si ni así se destraba, avisar a quien coordina la implementación de La Bancaria, con el código de la tarea (por ejemplo EST-01) y lo que dice «Lo que dice el control».",
+   "Si «Confirmar» responde «Primero marcá que llegó el dato o archivo del sindicato», tocar antes «Ya llegó» en «Se espera del sindicato».",
+   "Si el control pasa pero con avisos, al tocar «Confirmar» XSII muestra «Esta tarea tiene observaciones… ¿Confirmás igual?». Se puede tocar «Sí, confirmar igual» o «Revisar antes».",
    "Una tarea hecha puede mostrar «Vale para lo cargado hasta ahora…»: quiere decir que una tarea previa sigue sin resolver y esta puede volver a quedar pendiente."
   ],
   "figuras": [
@@ -547,22 +606,22 @@
  },
  {
   "id": "p14",
-  "titulo": "Tu primera semana con La Bancaria",
+  "titulo": "Primera semana con La Bancaria",
   "bajada": "Por dónde empezar, según lo que XSII muestra en un proyecto recién abierto.",
   "parrafos": [
-   "Cuando abrís el proyecto, 3 tareas ya están hechas solas (Ficha del sindicato, Aportes de ley y Topes vigentes), 4 no aplican, 7 se pueden hacer ya y 4 esperan un dato del sindicato. Lo que más tarda es lo que depende del sindicato: por eso se pide primero.",
-   "Día 1: pedí los cuatro datos que faltan. Después, con lo que depende solo de vos, avanzá en plataforma. Cuando lleguen los archivos, cargalos con XSII en este orden: seccionales, padrón y conceptos."
+   "Al abrir el proyecto, 3 tareas ya están hechas solas (Ficha del sindicato, Aportes de ley y Topes vigentes), 4 no aplican, 7 se pueden hacer ya y 4 esperan un dato del sindicato. Lo que más tarda es lo que depende del sindicato: por eso se pide primero.",
+   "Día 1: pedir los cuatro datos que faltan. Después, con lo que depende solo del equipo, avanzar en plataforma. Cuando lleguen los archivos, cargarlos con XSII en este orden: seccionales, padrón y conceptos."
   ],
   "pasos": [
-   "Día 1, pedidos: en «Seccionales», «Padrón recibido», «Recibos de muestra» y «Cuota sindical y aporte solidario» tocá «Pedirlo en la Mesa». Son las cuatro que están en «Esperando un dato».",
-   "Día 1, plataforma: confirmá «Módulos contratados» (junto con «Seccionales», habilita «Áreas con permisos»), creá el «Primer administrador con clave propia» y completá «Marca: logo, colores y prueba de lectura» y «Política de registro y canal de mail».",
+   "Día 1, pedidos: en «Seccionales», «Padrón recibido», «Recibos de muestra» y «Cuota sindical y aporte solidario», tocar «Pedirlo en la Mesa». Son las cuatro que están en «Esperando un dato».",
+   "Día 1, plataforma: confirmar «Módulos contratados» (junto con «Seccionales», habilita «Áreas con permisos»), crear el «Primer administrador con clave propia» y completar «Marca: logo, colores y prueba de lectura» y «Política de registro y canal de mail».",
    "Cuando llegue el contrato firmado: «Cláusula de confidencialidad y contrato».",
-   "Al llegar la lista de seccionales: cargá «Seccionales». Eso destraba «Seccionales ubicadas en el mapa», «Áreas con permisos», «Padrón cargado» y «Listas del sindicato».",
+   "Al llegar la lista de seccionales: cargar «Seccionales». Eso destraba «Seccionales ubicadas en el mapa», «Áreas con permisos», «Padrón cargado» y «Listas del sindicato».",
    "Al llegar los recibos: «Recibos de muestra» y luego «Catálogo de conceptos». Con la cuota y el catálogo se habilitan «Reglas de control».",
    "Al llegar el padrón: «Padrón recibido» y «Padrón cargado»."
   ],
   "tips": [
-   "«Noticias iniciales» y «Beneficios» se pueden hacer desde el primer día, pero no destraban nada: dejalas para cuando haya tiempo.",
+   "«Noticias iniciales» y «Beneficios» se pueden hacer desde el primer día, pero no destraban nada: conviene dejarlas para cuando haya tiempo.",
    "Las cuatro que no aplican (escala salarial, empleadores, convenio para consultas y encuestas) corresponden a funciones que La Bancaria no contrató."
   ],
   "figuras": [

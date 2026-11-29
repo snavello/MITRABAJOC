@@ -1,7 +1,7 @@
 # Tutorial «XSII para implementar La Bancaria» (contenido)
 
-- `paginas.json`: 14 páginas (`id`, `titulo`, `bajada`, `parrafos`, `pasos`, `tips`, `figuras` con `archivo` y `pie`, `palabras`).
-- `img/`: 24 capturas reales (1280 px de ancho, escala 1, JPEG calidad 70; las de pantalla larga van recortadas). Los
+- `paginas.json`: 15 páginas (la Mesa, `pm1`, va después de `p01`; el orden lo da el archivo, los `id` son la clave de las opiniones) (`id`, `titulo`, `bajada`, `parrafos`, `pasos`, `tips`, `figuras` con `archivo` y `pie`, `palabras`).
+- `img/`: 26 capturas reales (con la barra Regresar / Continuar / Salir y el mini mapa de la pantalla; la barra, que es sticky, se deja en su lugar natural al pie salvo en `p07-carga`) (1280 px de ancho, escala 1, JPEG calidad 70; las de pantalla larga van recortadas). Los
   círculos numerados de las capturas son los `(1)`, `(2)` de los pies.
 - `capturar.js`: filma todo contra un servidor local. Llama a `preparar.py` y ejecuta las acciones de verdad.
 - `preparar.py`: arma, sobre la base DESCARTABLE, el sindicato «La Bancaria» (alta y conceptos de `cargar_bancaria.py`, sin
@@ -36,3 +36,6 @@ La corrida imprime `AVISOS: []` si todas las marcas se encontraron. Todo es sint
 ## Armar la página
 
 `python docs/xsii/tutorial-bancaria/armar.py <carpeta>` escribe `xsii-bancaria.html` y copia `img/`. Se publica como artefacto con la base de datos prendida: cada página termina con una caja de opinión que se guarda en la colección `opiniones` (un documento por página, más `general`).
+
+- Tono: impersonal y neutral (infinitivo o «se»), sin referencias internas. `armar.py` trae un bloque `@media print` (una hoja por página, sin índice ni cajas de opinión).
+- Las capturas nuevas de esta versión son `pm1-mesa.jpg` (la Mesa del sindicato) y `p07-carga.jpg` (momento «Carga» con «Para continuar: …»).

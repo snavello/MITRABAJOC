@@ -56,6 +56,16 @@ async function abrirBloque(page, titulo) {
 }
 
 const avisos = [];
+// Captura de la ventana tal cual se ve (barra sticky incluida), con la pantalla desplazada hasta `ver`.
+async function vista(page, nombre, { ver, marcas = [] } = {}) {
+  await page.evaluate(() => { const st = document.getElementById('tut-nav'); if (st) st.remove(); });
+  if (ver) await page.evaluate(sel => document.querySelector(sel).scrollIntoView({ block: 'center' }), ver);
+  await sleep(600);
+  await marcar(page, marcas);
+  await page.screenshot({ path: `${OUT}/${nombre}.jpg`, type: 'jpeg', quality: 70 });
+  await page.evaluate(() => { window.__quitarMarcas && window.__quitarMarcas(); const st = document.createElement('style'); st.id = 'tut-nav'; st.textContent = '#x-nav{position:static!important}'; document.head.appendChild(st); });
+  console.log('captura', nombre);
+}
 async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, desde = 0, clipH3 = '' } = {}) {
   await sleep(700);
   if (clipH3) {
@@ -81,6 +91,9 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
   await ctx.addCookies([{ name: cfg.cookie_name, value: cfg.cookie, url: BASE }]);
+  // La barra de navegación del pie es sticky: en una captura de página larga caería a mitad de imagen y taparía lo
+  // que se quiere mostrar. Se la deja en su lugar natural (al final de la pantalla) salvo en las capturas que la muestran.
+  await ctx.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.id = 'tut-nav'; st.textContent = '#x-nav{position:static!important}'; document.head.appendChild(st); }); });
   const page = await ctx.newPage();
   page.on('console', m => { if (m.type() === 'error') avisos.push(m.text()); if (m.text().startsWith('SIN MARCA')) avisos.push(m.text()); });
   page.on('pageerror', e => avisos.push('pageerror ' + e.message));
@@ -98,7 +111,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
 
   // ---- La Guía en un proyecto recién abierto
   await ir();
-  await foto(page, 'p03-guia', { sel: '.app', maxAlto: 980, marcas: [{ css: '.av', n: 1 }, { css: '.heroe', n: 2 }, { css: '.otras', n: 3 }, { css: '.pano', n: 4 }] });
+  await foto(page, 'p03-guia', { sel: '.app', maxAlto: 980, marcas: [{ css: '.av', n: 1 }, { css: '.heroe', n: 2 }, { css: '.otras', n: 3 }, { css: '.pano', n: 4 }, { css: '#x-minimapa', n: 5, dx: 8, dy: 8 }, { css: '#x-nav-atras', n: 6 }] });
   await page.click('#x-adelante'); await sleep(900);
   await foto(page, 'p03-atras-adelante', { sel: '.heroe', pad: 12, maxAlto: 430, marcas: [{ css: '#x-atras', n: 1 }, { css: '.heroe .play', n: 2 }, { css: '#x-adelante', n: 3 }] });
   // Tablero con lo que ya se puede hacer (primera semana)
@@ -123,6 +136,8 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
   await mesa.fill('#im-mail', 'carla.demo@ejemplo.org.ar'); await mesa.fill('#im-clave', 'tutorial-1234');
   await mesa.click('button.enviar'); await sleep(2200);
   console.log('mesa url', mesa.url());
+  await mesa.waitForSelector('.tile'); await sleep(900);
+  await foto(mesa, 'pm1-mesa', { pad: 0, marcas: [{ css: '.tile', n: 1 }, { btn: 'Nueva tarjeta', n: 2, dx: 6, dy: 6 }, { css: '.kpis', n: 3 }] });
   await mesa.click('text=Necesitamos: Lista de seccionales'); await sleep(1500);
   await mesa.screenshot({ path: `${OUT}/p06-mesa-sindicato.jpg`, type: 'jpeg', quality: 70 });
   console.log('captura p06-mesa-sindicato');
@@ -143,6 +158,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
   await foto(page, 'p07-dudosas', { sel: '#x-as', pad: 14, maxAlto: 1100, marcas: [{ css: '#x-as-k-dudosa', n: 1 }, { css: '.as-f.dudosa', n: 2 }] });
   await page.click('#x-as-k-dudosa').catch(() => {}); await sleep(300);
   await page.click('#x-as-seguir'); await sleep(900);
+  await vista(page, 'p07-carga', { ver: '#x-as-cargar', marcas: [{ css: '#x-as-cargar', n: 1 }, { css: '#x-nav-nota', n: 2 }, { css: '#x-nav-sigue', n: 3 }] });
   await page.click('#x-as-cargar'); await sleep(700);
   await page.click('#x-as-cargar'); await page.waitForSelector('#x-as-listo'); await sleep(1100);
   await foto(page, 'p07-control', { sel: '#x-as', pad: 14, maxAlto: 1000, marcas: [{ css: '.as-ok', n: 1 }, { css: '.as-ctl', n: 2 }, { css: '#x-as-listo', n: 3 }] });
@@ -223,7 +239,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 22, maxAlto = 0, des
 
   // ---- Tablero (estados) y Mapa
   await ir('?vista=tablero');
-  await foto(page, 'p04-tablero', { sel: '.app', maxAlto: 1000, marcas: [{ css: '.filtros', n: 1 }, { css: 'tbody tr.grp', n: 2 }] });
+  await foto(page, 'p04-tablero', { sel: '.app', maxAlto: 1000, marcas: [{ css: '.filtros', n: 1 }, { css: 'tbody tr.grp', n: 2 }, { css: '#x-mm-franja', n: 3 }] });
   await page.click('.filtros button:has-text("Esperando un dato")'); await sleep(500);
   await foto(page, 'p11-tablero-esperando', { sel: '.app', maxAlto: 520, marcas: [{ css: '.filtros button[aria-pressed="true"]', n: 1 }] });
   await ir('?vista=mapa');
