@@ -15,7 +15,11 @@ import auth  # noqa: E402
 import db  # noqa: E402
 import implementacion as im  # noqa: E402
 
+import cuit  # noqa: E402
+
 USUARIO, NOMBRE = "sofia.demo", "Sofía Demo"
+# Dos administradores INVENTADOS que el tutorial suma al sindicato para mostrar el detalle del control (`preparar.py admin SID`).
+ADMINS_TUTORIAL = (("Marcela Ejemplo", cuit.corregir("27900000010"), True), ("Gustavo Ejemplo", cuit.corregir("20900000020"), False))
 PROYECTO = "UOM · Primera versión"
 NUEVAS_DEL_TUTORIAL = ["Seccional Bahía Blanca", "Seccional Resistencia", "Seccional San Luis", "Seccional Neuquén", "Seccional Río Gallegos"]
 PLANILLA_PADRON = os.path.join(os.path.dirname(__file__), "padron-tutorial.csv")
@@ -25,7 +29,20 @@ TARJETAS = [
     ("Recibos de muestra", "Necesitamos tres recibos de muestra, de distintos puestos."),
 ]
 
+if len(sys.argv) > 1 and sys.argv[1] == "admin":
+    with db.get_session() as s:
+        for nombre, n, propia in ADMINS_TUTORIAL:
+            s.add(db.UsuarioSindicato(sindicato_id=int(sys.argv[2]), usuario=n, nombre=nombre, cuil=n,
+                                      clave_hash=auth.hashear_clave("tutorial-1234"), debe_cambiar_clave=not propia,
+                                      es_super_admin=True))
+        s.commit()
+    sys.exit(0)
+
 with db.get_session() as s:
+    for _n, c, _p in ADMINS_TUTORIAL:  # restos de una filmación anterior
+        s.exec(text("DELETE FROM usuariosindicato WHERE cuil = :c"), params={"c": c})
+        s.exec(text("DELETE FROM cuentapanel WHERE cuil = :c"), params={"c": c})
+    s.commit()
     # Restos de pruebas: XSII y los proyectos de QA (SQL directo: el registro es inmutable por ORM).
     for t in ("xsiimovimiento", "xsiiinsumo", "xsiidecision"):
         s.exec(text(f"DELETE FROM {t}"))

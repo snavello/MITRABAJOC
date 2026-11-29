@@ -11862,3 +11862,29 @@ había mandado todas juntas en una lista).
 
 Queda: los `capturar.js` de los dos tutoriales usan los botones que se
 sacaron; se actualizan al rehacer las capturas.
+
+## XSII: el tutorial interno, con el recorrido completo (2026-11-29, Plataforma 0.88.03)
+
+Cierre del bloque 7 de `PLAN_XSII.md`. El tutorial paso a paso
+(`recursos/xsii-tutorial.html`) tenía capturas y textos anteriores a la
+navegación única. Se refilmó entero sobre una base descartable
+(`cargar_demo.py` + `cargar_lote_uom.py`) y se reescribió `pasos.json`:
+27 pasos y 68 figuras, 5,5 MB.
+
+- Paso nuevo «Lo que dice el control: quiénes o cuáles» (los administradores
+  nombrados en la ficha y «Preguntame» nombrándolos, simulado).
+- «Moverse entre los pasos» muestra la barra Regresar / Continuar / Salir,
+  «Paso N de 34» y «Volver al recomendado»; se sumaron el mini mapa y la
+  banda ámbar «Para continuar: …».
+- El padrón muestra las reglas flexibles: una fila sin localidad entra con
+  «Falta domicilio» y una sin mail con «Falta mail»; la planilla de ejemplo
+  da 9 válidas, 3 dudosas y 1 rechazada por CUIL inválido.
+- El caso de «posponer» pasó a «Política de registro y canal de mail»
+  (en esta base «Noticias iniciales» ya está hecha).
+- Tono impersonal, sin «insumo» ni referencias a bloques o archivos; aclara
+  que no todas las tareas tienen carga asistida.
+- `preparar.py admin SID` suma dos administradores inventados para la
+  captura del detalle. Las cifras que dependen de la base están en
+  `docs/xsii/tutorial/LEEME.md`.
+
+Queda fuera del plan: mirar «Preguntame» con el modelo real en Pruebas.

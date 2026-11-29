@@ -26,9 +26,10 @@ async function marcar(page, marcas) {
       if (m.css) el = document.querySelector(m.css);
       else if (m.h3) el = [...document.querySelectorAll('h3')].find(x => x.textContent.includes(m.h3));
       if (el && m.h3) el = el.closest('.bloque') || el.parentElement;
+      if (m.aviso) el = [...document.querySelectorAll('.aviso')].find(x => x.textContent.includes(m.aviso));
       if (m.btn) el = [...document.querySelectorAll('button,a')].find(x => x.textContent.trim() === m.btn);
       if (m.txt) el = [...document.querySelectorAll(m.en || '*')].filter(x => x.children.length === 0 && x.textContent.includes(m.txt))[0];
-      if (!el) return;
+      if (!el) { console.warn('SIN MARCA', JSON.stringify(m)); return; }
       const r = el.getBoundingClientRect();
       const ox = el.style.outline, oo = el.style.outlineOffset;
       el.style.outline = '3px solid ' + color; el.style.outlineOffset = '2px';
@@ -56,7 +57,20 @@ async function abrirBloque(page, titulo) {
   await sleep(400);
 }
 
-async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, clipH3 = '' } = {}) {
+const avisos = [];
+// Captura de la ventana tal cual se ve (barra sticky incluida), con la pantalla desplazada hasta `ver`.
+async function vista(page, nombre, { ver, marcas = [] } = {}) {
+  await page.evaluate(() => { const st = document.getElementById('tut-nav'); if (st) st.remove(); });
+  if (ver) await page.evaluate(sel => document.querySelector(sel).scrollIntoView({ block: 'center' }), ver);
+  else await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(600);
+  await marcar(page, marcas);
+  await page.screenshot({ path: `${OUT}/${nombre}.jpg`, type: 'jpeg', quality: 80 });
+  await page.evaluate(() => { window.__quitarMarcas && window.__quitarMarcas(); const st = document.createElement('style'); st.id = 'tut-nav'; st.textContent = '#x-nav{position:static!important}'; document.head.appendChild(st); });
+  console.log('captura', nombre);
+}
+
+async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, clipH3 = '', conNav = false } = {}) {
   await sleep(700);
   if (clipH3) {
     await page.evaluate(t => { const h = [...document.querySelectorAll('h3')].find(x => x.textContent.includes(t)); (h.closest('.bloque') || h.parentElement).setAttribute('data-tut-clip', '1'); }, clipH3);
@@ -69,7 +83,10 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
     const x = Math.max(0, r.left + scrollX - pad), y = Math.max(0, r.top + scrollY - pad);
     return { x, y, width: Math.min(r.width + pad * 2, document.documentElement.scrollWidth - x), height: r.height + pad * 2 };
   }, [sel, pad]);
-  if (maxAlto && caja.height > maxAlto) caja.height = maxAlto;
+  if (conNav) {
+    const fin = await page.evaluate(() => { const r = document.getElementById('x-nav').getBoundingClientRect(); return r.bottom + scrollY; });
+    caja.height = fin - caja.y + 8;
+  } else if (maxAlto && caja.height > maxAlto) caja.height = maxAlto;
   await page.screenshot({ path: `${OUT}/${nombre}.jpg`, type: 'jpeg', quality: 80, fullPage: true, clip: caja });
   await page.evaluate(() => { window.__quitarMarcas && window.__quitarMarcas(); const c = document.querySelector('[data-tut-clip]'); if (c) c.removeAttribute('data-tut-clip'); });
   console.log('captura', nombre);
@@ -79,9 +96,12 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
   await ctx.addCookies([{ name: cfg.cookie_name, value: cfg.cookie, url: BASE }]);
+  // La barra de navegación del pie es sticky: en una captura de página larga caería a mitad de imagen y taparía lo
+  // que se quiere mostrar. Se la deja en su lugar natural (al final de la pantalla) salvo en las capturas que la muestran.
+  await ctx.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.id = 'tut-nav'; st.textContent = '#x-nav{position:static!important}'; document.head.appendChild(st); }); });
   const page = await ctx.newPage();
-  const errs = [];
-  page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  const errs = avisos;
+  page.on('console', m => { if (m.type() === 'error' || m.text().startsWith('SIN MARCA')) errs.push(m.text()); });
   page.on('pageerror', e => errs.push('pageerror ' + e.message));
   const ir = async (q) => { await page.goto(`${BASE}/entornos/xsii/${PID}${q || ''}`); await sleep(1300); };
   const form = async () => { await page.click('form.form button[type=submit]'); await sleep(900); };
@@ -93,10 +113,10 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
 
   // 2. La Guía
   await ir();
-  await foto(page, '02-guia', { sel: '.app', marcas: [{ css: '#x-avance', n: 1 }, { css: '.heroe', n: 2 }, { css: '.otras', n: 3 }, { css: '.pano', n: 4 }] });
+  await foto(page, '02-guia', { sel: '.app', conNav: true, marcas: [{ css: '.av', n: 1 }, { css: '.heroe', n: 2 }, { css: '.otras', n: 3 }, { css: '.pano', n: 4 }, { css: '#x-minimapa', n: 5, dx: 8, dy: 8 }, { css: '.navpie-f', n: 6 }] });
   // 2b. Moverse entre los pasos: Atrás y Adelante (un paso que no es el recomendado)
   await page.click('#x-nav-sigue'); await sleep(900);
-  await foto(page, '36-guia-atras-adelante', { sel: '.heroe', pad: 14, marcas: [{ css: '#x-nav-atras', n: 1 }, { css: '#x-nav-sigue', n: 2 }, { css: '.heroe .rot-f .rot', n: 3, dx: -22 }, { css: '.heroe .rot-f .enlace', n: 4, dx: -14 }] });
+  await vista(page, '36-guia-atras-adelante', { marcas: [{ css: '#x-nav-atras', n: 1 }, { css: '#x-nav-sigue', n: 2 }, { css: '#x-nav-salir', n: 3 }, { css: '.heroe .rot-f .rot', n: 4, dx: -22 }, { css: '.heroe .rot-f .enlace', n: 5, dx: -14 }] });
 
   // 3. La ficha de una tarea (EST-01)
   await ir('?tarea=EST-01');
@@ -122,18 +142,19 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await foto(page, '40-as-dudosas', { sel: '#x-as', pad: 14, marcas: [{ css: '#x-as-k-dudosa', n: 1 }, { css: '.as-f.dudosa.fuera', n: 2 }, { css: '.as-f.dudosa:not(.fuera)', n: 3 }] });
   await page.click('#x-as-k-dudosa'); await sleep(300);
   await page.click('#x-nav-sigue'); await sleep(900);
+  await vista(page, '66-nav-nota', { ver: '#x-as-cargar', marcas: [{ css: '#x-as-cargar', n: 1 }, { css: '#x-nav-nota', n: 2 }, { css: '#x-nav-sigue', n: 3 }] });
   await page.click('#x-as-cargar'); await sleep(700);
   await foto(page, '41-as-confirmar', { sel: '#x-as', pad: 14, marcas: [{ css: '.as-res', n: 1 }, { css: '#x-as-cargar', n: 2 }, { css: '#x-as-nocargar', n: 3 }] });
   await page.click('#x-as-cargar'); await page.waitForSelector('.as-ctl'); await sleep(1100);
   await foto(page, '42-as-control', { sel: '#x-as', pad: 14, marcas: [{ css: '.as-ok', n: 1 }, { css: '.as-ctl', n: 2 }, { css: '.as-sigue', n: 3 }, { css: '#x-nav-atras', n: 4 }] });
   await page.click('#x-nav-atras'); await sleep(1500);
   await abrirBloque(page, 'Historial de la tarea');
-  await foto(page, '43-as-ficha-despues', { sel: '.app', maxAlto: 1700, marcas: [{ h3: 'Insumos', n: 1 }, { btn: 'Confirmar', n: 2 }, { h3: 'Historial de la tarea', n: 3 }] });
+  await foto(page, '43-as-ficha-despues', { sel: '.app', maxAlto: 1700, marcas: [{ h3: 'Lo que llegó del sindicato', n: 1 }, { btn: 'Confirmar', n: 2 }, { h3: 'Historial de la tarea', n: 3 }] });
 
   // 4. Pedir un dato al sindicato, a mano (REC-01, «Recibos de muestra»)
   await ir('?tarea=REC-01');
-  await foto(page, '04-rec01-falta', { sel: '.ficha', marcas: [{ h3: 'Se espera del sindicato', n: 1 }, { btn: 'Marcar pedido', n: 2 }] });
-  await page.click('button:has-text("Marcar pedido")'); await sleep(300);
+  await foto(page, '04-rec01-falta', { sel: '.ficha', marcas: [{ h3: 'Se espera del sindicato', n: 1 }, { btn: 'Ya lo pedí', n: 2 }] });
+  await page.click('button:has-text("Ya lo pedí")'); await sleep(300);
   await page.fill('#x-ins-tarjeta', cfg.tarjetas[2]);
   await page.fill('#x-ins-nota', 'Se lo pedimos a Marcela, de Afiliaciones.');
   await foto(page, '06-rec01-form-pedido', { sel: '.ficha', marcas: [{ css: '#x-ins-tarjeta', n: 1 }] });
@@ -171,7 +192,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
 
   // 4e. El asistente propone un reclamo (PAD-01, «Padrón recibido»)
   await ir('?tarea=PAD-01');
-  await foto(page, '04-pad01-falta', { sel: '.ficha', marcas: [{ h3: 'Se espera del sindicato', n: 1 }, { btn: 'Reclamar en la Mesa', n: 2 }] });
+  await foto(page, '04-pad01-falta', { sel: '.ficha', marcas: [{ h3: 'Se espera del sindicato', n: 1 }, { btn: 'Pedirlo en la Mesa', n: 2 }] });
   await abrirPm('tarea');
   await page.click('.pm[data-punto="tarea"] .pm-sug >> nth=0');
   await esperaResp('tarea');
@@ -190,7 +211,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
 
   // 5a. Confirmar antes de que llegue el insumo
   await ir('?tarea=PAD-01');
-  await foto(page, '05-pad01-confirmar-error', { clipH3: 'Lo que hay que confirmar', marcas: [{ txt: 'Primero registrá', n: 1 }] });
+  await foto(page, '05-pad01-confirmar-error', { clipH3: 'Lo que hay que confirmar', marcas: [{ txt: 'Primero marcá', n: 1 }] });
   // El aviso de demorado: atrasamos el pedido tres días
   sql("UPDATE xsiiinsumo SET cuando = to_char(now() - interval '3 days','YYYY-MM-DD HH24:MI:SS') WHERE clave='planilla_padron' AND activa");
   await ir();
@@ -210,8 +231,8 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   console.log('captura 34-mesa-tarjeta-respondida');
   // 4f. Llegó: marcar recibido
   await ir('?tarea=PAD-01');
-  await page.click('button:has-text("Marcar recibido")'); await sleep(1100);
-  await foto(page, '09-pad01-recibido', { sel: '.ficha', marcas: [{ css: '.ficha .pil', n: 1 }, { h3: 'Insumos', n: 2 }] });
+  await page.click('button:has-text("Ya llegó")'); await sleep(1100);
+  await foto(page, '09-pad01-recibido', { sel: '.ficha', marcas: [{ css: '.ficha .pil', n: 1 }, { h3: 'Lo que llegó del sindicato', n: 2 }] });
   // 5c. Confirmar
   await page.click('button.btn.p:text-is("Confirmar")'); await sleep(1100);
   await abrirBloque(page, 'Decisiones activas');
@@ -225,7 +246,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await page.waitForSelector('#x-as-abrir:not([aria-disabled])');
   await page.click('#x-as-abrir'); await sleep(900);
   await page.setInputFiles('#x-as-archivo', PADRON);
-  await page.fill('.as-on input', '2990'); await sleep(400);
+  await page.fill('.as-on input', '220'); await sleep(400);
   await foto(page, '45-pad-paso1', { sel: '#x-as', pad: 14, maxAlto: 1800, marcas: [{ css: '.as-cols', n: 1 }, { css: '.as-arch', n: 2 }, { css: '.as-opc .as-o:not(.as-on)', n: 3 }, { css: '.as-on input', n: 4 }] });
   await page.click('#x-as-ensayar'); await page.waitForSelector('.as-nada'); await sleep(900);
   await page.click('#x-as-mapa-sum'); await sleep(500);
@@ -267,15 +288,15 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await foto(page, '15-com03-no-aplica-form', { sel: '.ficha', marcas: [{ css: '#x-motivo', n: 1 }] });
   await form(); await sleep(400);
   await foto(page, '16-com03-no-aplica', { sel: '.ficha', marcas: [{ css: '.ficha .pil', n: 1 }, { btn: 'Volver a aplicar', n: 2 }] });
-  await ir('?tarea=COM-02');
+  await ir('?tarea=BAS-05');
   await page.click('button:has-text("Posponer")'); await sleep(300);
-  await page.fill('#x-motivo', 'Las noticias se cargan después del lanzamiento.');
+  await page.fill('#x-motivo', 'La política de registro se define en la reunión del jueves.');
   await form(); await sleep(400);
-  await foto(page, '17-com02-pospuesta', { sel: '.ficha', marcas: [{ css: '.ficha .marca-t', n: 1 }, { btn: 'Retomar', n: 2 }] });
+  await foto(page, '17-bas05-pospuesta', { sel: '.ficha', marcas: [{ css: '.ficha .marca-t', n: 1 }, { btn: 'Retomar', n: 2 }] });
 
   // 9. Tablero
   await ir('?vista=tablero');
-  await foto(page, '18-tablero', { sel: '.app', marcas: [{ css: '.filtros', n: 1 }, { css: 'tbody tr.grp', n: 2 }], maxAlto: 1250 });
+  await foto(page, '18-tablero', { sel: '.app', marcas: [{ css: '.filtros', n: 1 }, { css: 'tbody tr.grp', n: 2 }, { css: '#x-mm-franja', n: 3 }], maxAlto: 1250 });
   await page.click('.filtros button:has-text("Esperando un dato")'); await sleep(500);
   await foto(page, '19-tablero-esperando', { sel: '.app', marcas: [{ css: '.filtros button[aria-pressed="true"]', n: 1 }] });
 
@@ -294,7 +315,7 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   // 12. Conceptos desde los recibos de muestra (REC-04). Va al final para no mover el estado de los pasos de arriba.
   // Requiere servidor_recibos.py (cada recibo de ejemplo devuelve conceptos distintos) y que REC-01 esté resuelta.
   await ir('?tarea=REC-01');
-  await page.click('button:has-text("Marcar recibido")'); await sleep(1100);
+  await page.click('button:has-text("Ya llegó")'); await sleep(1100);
   await page.click('button.btn.p:text-is("Confirmar")'); await sleep(1100);
   await ir('?tarea=REC-04');
   await page.waitForSelector('#x-as-abrir:not([aria-disabled])');
@@ -322,6 +343,19 @@ async function foto(page, nombre, { sel, marcas = [], pad = 18, maxAlto = 0, cli
   await foto(page, '56-rb-control', { sel: '#x-as', pad: 14, maxAlto: 1700, marcas: [{ css: '.as-ok', n: 1 }, { css: '.kpis', n: 2 }, { css: '.as-ctl', n: 3 }, { css: '.as-sigue', n: 4 }] });
   await page.click('#x-nav-atras'); await sleep(1300);
 
-  console.log('errores de consola:', JSON.stringify(errs));
+  // 13. El detalle del control (quiénes son los administradores) y «Preguntame» nombrándolos
+  const sidUom = execSync(`psql "$DATABASE_URL" -tAc "select id from sindicato where nombre like '%Metal%'"`, { cwd: RAIZ }).toString().trim();
+  execSync(`${RAIZ}/.venv/bin/python ${__dirname}/preparar.py admin ${sidUom}`, { cwd: RAIZ });
+  await ir('?tarea=BAS-04');
+  await abrirBloque(page, 'Lo que dice el control');
+  await foto(page, '67-control-detalle', { sel: '.ficha', maxAlto: 1090, marcas: [{ css: '.ficha .det', n: 1, dx: -6 }] });
+  await ir('?tarea=BAS-04');
+  await page.click('.ficha .pm .pm-t'); await sleep(700);
+  await page.fill('.ficha .pm .pm-campo', '¿Quiénes son los administradores?'); await sleep(300);
+  await page.press('.ficha .pm .pm-campo', 'Enter');
+  await page.waitForSelector('.ficha .pm .pm-r', { timeout: 15000 }); await sleep(900);
+  await foto(page, '68-pm-quienes', { sel: '.ficha .pm', pad: 14, marcas: [{ css: '.ficha .pm .pm-r', n: 1 }] });
+
+  console.log('AVISOS:', JSON.stringify(errs));
   await b.close();
 })().catch(e => { console.error('FALLO', e); process.exit(1); });

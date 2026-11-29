@@ -2125,9 +2125,13 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     «Sin mail» y pasa con observaciones. **X26 y X27 confirmadas por SDN**
     como estaban. (4) El detalle de «Cuota sindical» (código y nombre del
     concepto) se queda.
-    **Sigue**: el bloque 7, cerrar el tutorial con el recorrido completo, y
-    rehacer las capturas del tutorial interno (`docs/xsii/tutorial/`, son
-    anteriores a la navegación única). **El tutorial de La Bancaria está en
+    **Bloque 7 HECHO, plan COMPLETO** (2026-11-29, Plataforma 0.88.03): el
+    tutorial interno (`recursos/xsii-tutorial.html`, fuentes en
+    `docs/xsii/tutorial/`) quedó con el recorrido completo: 27 pasos y 68
+    capturas rehechas contra la pantalla final (barra Regresar / Continuar /
+    Salir, banda ámbar, mini mapa, detalle del control, padrón flexible), en
+    tono neutral y sin referencias internas. Sus cifras dependen de la base
+    de partida (`cargar_demo.py` + `cargar_lote_uom.py`). **El tutorial de La Bancaria está en
     Recursos** desde el 2026-11-29 (Plataforma 0.88.02,
     `recursos/xsii-tutorial-bancaria.html`, 15 páginas y 28 capturas en un
     solo archivo sin script; fuentes en `docs/xsii/tutorial-bancaria/`): se
