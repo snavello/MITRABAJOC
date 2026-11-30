@@ -10,7 +10,9 @@ no_aplica → hecha → bloqueada → esperando → en_curso → lista.
 
 Una tarea puede tener VARIAS decisiones activas a la vez (como mucho una por
 tipo): `pospuesta` es una marca que no cambia el estado y convive con las
-demás; las otras tres son las que pueden resolver la tarea.
+demás; `confirmada`, `completada_a_mano` y `no_aplica` son las que pueden
+resolver la tarea; `reabierta` («marcada como pendiente») hace lo contrario:
+mientras esté activa la tarea NUNCA resulta «hecha», aunque el control pase.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from dataclasses import dataclass, field
 
 CONTROLES = ("completa", "observaciones", "incompleta")
 ESTADOS = ("no_aplica", "hecha", "bloqueada", "esperando", "en_curso", "lista")
-DECISIONES = ("completada_a_mano", "no_aplica", "pospuesta", "confirmada")
+DECISIONES = ("completada_a_mano", "no_aplica", "pospuesta", "confirmada", "reabierta")
 
 
 DETALLE_ITEMS_MAX = 50       # items por grupo del detalle de un control
@@ -88,6 +90,9 @@ class EstadoTarea:
     insumos_faltantes: list = field(default_factory=list)
     avisos: list = field(default_factory=list)            # dependencias blandas sin resolver
     pospuesta: bool = False
+    # Una persona la marcó como pendiente (decisión `reabierta`): no puede estar
+    # «hecha» hasta que se quite la marca o se vuelva a confirmar.
+    reabierta: bool = False
     # La decisión que DETERMINA el estado (no_aplica, completada_a_mano o
     # confirmada), o None; `decisiones` es la lista de todas las activas.
     decision: dict | None = None
@@ -180,6 +185,7 @@ def resolver(tareas, hechos: dict) -> dict:
         no_aplica = de_tipo(ds, "no_aplica")
         confirmada = de_tipo(ds, "confirmada")
         a_mano = de_tipo(ds, "completada_a_mano")
+        reabierta = de_tipo(ds, "reabierta") is not None
         # Sin el insumo registrado el control no alcanza para dar la tarea por
         # hecha (tampoco confirmada), salvo que ya muestre datos cargados.
         insumos_ok = all(insumos.get(i) for i in t.insumos) or datos_cargados(t, c)
@@ -189,6 +195,8 @@ def resolver(tareas, hechos: dict) -> dict:
         elif no_aplica is not None:
             primera[t.codigo] = EstadoTarea(t.codigo, "no_aplica", control=c, decision=no_aplica,
                                             decisiones=ds, pospuesta=pospuesta, no_aplica_por="decision")
+        elif reabierta:
+            pass        # marcada como pendiente: nunca «hecha»; se calcula en la segunda pasada
         elif c.pasa and insumos_ok and (not t.confirmacion or confirmada is not None):
             primera[t.codigo] = EstadoTarea(
                 t.codigo, "hecha", con_observaciones=(c.estado == "observaciones"),
@@ -207,6 +215,7 @@ def resolver(tareas, hechos: dict) -> dict:
         c = control_de(t)
         ds = decisiones_de(t)
         pospuesta = de_tipo(ds, "pospuesta") is not None
+        reabierta = de_tipo(ds, "reabierta") is not None
         frenada = [dep for dep in t.necesita if dep not in primera]
         avisos = [dep for dep in t.mejora_con if dep not in primera]
         sin_insumo = [i for i in t.insumos if not insumos.get(i)]
@@ -218,7 +227,9 @@ def resolver(tareas, hechos: dict) -> dict:
         # estaría hecha): no destraba a nadie hasta que se confirme.
         falta_confirmar = (c.pasa and bool(t.confirmacion)
                            and de_tipo(ds, "confirmada") is None)
-        con_avance = c.en_curso or t.codigo in ensayos or (falta_confirmar and not t.solo_confirmacion)
+        # Reabierta con el control pasando: hay avance (solo falta volver a confirmar o quitar la marca).
+        con_avance = (c.en_curso or t.codigo in ensayos or (falta_confirmar and not t.solo_confirmacion)
+                      or (reabierta and c.pasa and not t.solo_confirmacion))
         if frenada:
             estado = "bloqueada"
         elif faltan_insumos:
@@ -231,7 +242,7 @@ def resolver(tareas, hechos: dict) -> dict:
             t.codigo, estado, control=c,
             frenada_por=frenada if estado == "bloqueada" else [],
             insumos_faltantes=faltan_insumos if estado == "esperando" else [],
-            avisos=avisos, pospuesta=pospuesta, decision=None, decisiones=ds,
+            avisos=avisos, pospuesta=pospuesta, reabierta=reabierta, decision=None, decisiones=ds,
             insumos_sin_registrar=sin_registrar,
             falta_confirmar=falta_confirmar,
             confirmacion=t.confirmacion if falta_confirmar else None)

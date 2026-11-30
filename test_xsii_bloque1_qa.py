@@ -954,7 +954,7 @@ def test_forma_de_cada_objeto_contra_el_contrato():
     assert set(tb["proyecto"]) == {"id", "nombre", "sindicato_id", "sindicato_nombre", "mesa_url"}
     assert list(tb["rotulos"]["estados"]) == ["hecha", "lista", "en_curso", "esperando", "bloqueada", "no_aplica"]
     assert list(tb["rotulos"]["modos"]) == ["asistida", "herramienta", "aplicacion", "manual", "automatica"]
-    assert list(tb["rotulos"]["decisiones"]) == ["confirmada", "completada_a_mano", "no_aplica", "pospuesta"]
+    assert list(tb["rotulos"]["decisiones"]) == ["confirmada", "completada_a_mano", "no_aplica", "pospuesta", "reabierta"]
     assert set(tb["resumen"]["por_estado"]) == {"hecha", "lista", "en_curso", "esperando", "bloqueada", "no_aplica"}
     assert set(tb["resumen"]) == {"total", "aplican", "resueltas", "porcentaje", "por_confirmar", "a_mano",
                                   "con_observaciones", "pospuestas", "por_estado"}

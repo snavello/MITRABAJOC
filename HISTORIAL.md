@@ -11888,3 +11888,30 @@ navegación única. Se refilmó entero sobre una base descartable
   `docs/xsii/tutorial/LEEME.md`.
 
 Queda fuera del plan: mirar «Preguntame» con el modelo real en Pruebas.
+
+## XSII: marcar como pendiente y reverificar (2026-11-30, Plataforma 0.89.01)
+
+Pedido de SDN: una ficha que figura como hecha, aun por error, no se podía
+volver a pendiente; y faltaba poder correr los controles otra vez.
+
+- **Por qué no alcanzaba «deshacer»**: una tarea sin confirmación queda hecha
+  sola cuando su control pasa, y no tenía ninguna decisión que deshacer.
+- **`reabierta`** (sin migración: el tipo es texto): motor (`EstadoTarea.reabierta`,
+  nunca «hecha» mientras está activa), reglas en `vista.regla_de_decision`
+  (`acciones.marcar_pendiente`), `db.xsii_decidir` suelta `confirmada` y
+  `completada_a_mano` en la misma transacción, y confirmar o completar a mano
+  sueltan `reabierta`. Filtro «Marcadas como pendiente» en el Tablero.
+  «Preguntame» ve la marca.
+- **Reverificar**: `db.xsii_reverificar`, ruta nueva, barra en la ficha entre
+  las acciones y el control. El `antes` que manda la pantalla solo se acepta
+  si es un estado del catálogo; nada del cliente se guarda en el movimiento.
+- **QA independiente, tres defectos corregidos**: dos usuarios alternando
+  inundaban el historial (el freno miraba solo el último movimiento; ahora la
+  última reverificación de ESA persona); reverificar no tomaba el candado por
+  tarea; y «marcar pendiente» con la pantalla vieja se registraba sobre una
+  tarea que otro ya había dejado sin confirmar (ahora revalida adentro del
+  candado, 409).
+- **A saber**: al quitar la marca, una tarea que estaba confirmada o a mano
+  no recupera esa decisión: hay que confirmarla de nuevo. Reverificar una
+  tarea «no aplica» se acepta y registra «no pasa». El cartel «Control
+  verificado recién» queda hasta la próxima reverificación.

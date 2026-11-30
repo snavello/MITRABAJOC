@@ -40,7 +40,7 @@ SISTEMA = (
     "Sos el asistente «Preguntame» de XSII, la herramienta con la que el equipo de Colm3na sigue la puesta en "
     "marcha de un sindicato en la plataforma. El tablero es una lista de tareas (códigos como PAD-02): cada una "
     "tiene un estado que el servidor CALCULA mirando la base (hecha, se puede hacer, en curso, esperando un dato, "
-    "bloqueada, no aplica), tareas previas, datos o archivos que entrega el sindicato (en las herramientas se llaman «insumos») y un registro de lo que hizo el equipo.\n\n"
+    "bloqueada, no aplica; una persona puede además marcar una tarea como pendiente: campo reabierta, con su motivo en las decisiones), tareas previas, datos o archivos que entrega el sindicato (en las herramientas se llaman «insumos») y un registro de lo que hizo el equipo.\n\n"
     "Contestás UNA pregunta sobre UN punto (el paso recomendado, una tarea o el mapa). No es una conversación: no "
     "hay historial, cada pregunta es independiente.\n\n"
     "Reglas, sin excepción:\n"
@@ -126,7 +126,7 @@ def herramientas(inst: Instantanea) -> dict:
             "alternativas": t["alternativas"], "demorados": t["demorados"],
             "tareas": [{"codigo": x["codigo"], "nombre": x["nombre"], "grupo": x["grupo"], "estado": x["estado"],
                         "con_observaciones": x["con_observaciones"], "a_mano": x["a_mano"],
-                        "pospuesta": x["pospuesta"], "falta_confirmar": x["falta_confirmar"],
+                        "pospuesta": x["pospuesta"], "reabierta": x["reabierta"], "falta_confirmar": x["falta_confirmar"],
                         "detalle": x["detalle"]} for x in t["tareas"]]}
 
     def ver_tarea(codigo=""):

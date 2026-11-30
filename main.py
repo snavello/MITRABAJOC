@@ -13647,6 +13647,23 @@ def api_xsii_decision_deshacer(pid: IdImpl, codigo: str, actor=Depends(_xsii_equ
         return _xsii_responder_tarea(s, pid, codigo)
 
 
+@app.post(API_XSII + "/p/{pid}/tarea/{codigo}/reverificar")
+def api_xsii_reverificar(pid: IdImpl, codigo: str, actor=Depends(_xsii_equipo),
+                         datos: dict = Depends(_xsii_cuerpo)):
+    """Corre el control de la tarea otra vez, ahora, y deja constancia. No cambia decisiones."""
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        codigo = _xsii_tarea(codigo)
+        antes = datos.get("antes")
+        try:
+            r = xsii_vista.reverificar(s, ctx, actor, codigo, antes if isinstance(antes, str) else None)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        salida = _xsii_responder_tarea(s, pid, codigo)
+        salida["reverificacion"] = r
+        return salida
+
+
 @app.post(API_XSII + "/p/{pid}/insumo/{clave}")
 def api_xsii_insumo(pid: IdImpl, clave: str, actor=Depends(_xsii_equipo),
                     datos: dict = Depends(_xsii_cuerpo)):

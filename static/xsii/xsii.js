@@ -17,7 +17,7 @@
     D: null, cargando: true, error: '', vista: 'guia', abierta: null, sel: null, filtro: '',
     det: {}, form: null, insForm: null, anim: false, enfocar: null, enviando: false, abiertos: {},
     pm: {}, rc: null, exito: null, paso: null, as: null, asinfo: {}, origen: 'guia',
-    hi: { cargando: false, d: null, error: '', abiertas: {}, armado: null, enviando: false, err: {}, aviso: '', fallo: '', enl: null, timer: null }, arch: {}, archAb: {}
+    hi: { cargando: false, d: null, error: '', abiertas: {}, armado: null, enviando: false, err: {}, aviso: '', fallo: '', enl: null, timer: null }, arch: {}, archAb: {}, rv: {}
   };
 
   // ------------------------------------------------------------ utilidades
@@ -59,7 +59,7 @@
   }
   function dias(n) { return n === 1 ? '1 día' : n + ' días'; }
   function pedidoTxt(n) { return n === 0 ? 'Pedido hoy' : n === 1 ? 'Pedido ayer' : 'Pedido hace ' + dias(n); }
-  const NOM_DESHACER = { pospuesta: 'Retomar', confirmada: 'Deshacer la confirmación', completada_a_mano: 'Deshacer: completada a mano', no_aplica: 'Volver a aplicar' };
+  const NOM_DESHACER = { pospuesta: 'Retomar', confirmada: 'Deshacer la confirmación', completada_a_mano: 'Deshacer: completada a mano', no_aplica: 'Volver a aplicar', reabierta: 'Quitar la marca de pendiente' };
 
   class ErrorX extends Error { constructor(m, st, cuerpo) { super(m); this.status = st; this.cuerpo = cuerpo || null; } }
   function detalle(d) {
@@ -212,6 +212,17 @@
       S.enviando = false; await cargar(true);
     } catch (e) { S.enviando = false; S.errorAccion = e.message; dibujarFicha(); }
   }
+  // Reverificar: corre el control otra vez, ahora, y deja constancia. No cambia ninguna decisión.
+  async function reverificar(codigo) {
+    const t = tarea(codigo);
+    S.rv[codigo] = { trabajando: true }; dibujarFicha();
+    try {
+      const r = await enviar('tarea/' + encodeURIComponent(codigo) + '/reverificar', { antes: t ? t.estado : '' });
+      S.rv[codigo] = { res: r.reverificacion };
+      await cargar(true);
+    } catch (e) { S.rv[codigo] = { error: e.message }; dibujarFicha(); }
+    S.enfocar = '#x-reverificar'; dibujarFicha();
+  }
   async function marcarInsumo(codigo, clave, estado, extra) {
     S.enviando = true; if (S.insForm) S.insForm.error = ''; dibujarFicha();
     const cuerpo = { estado: estado };
@@ -270,6 +281,7 @@
     const m = [];
     if (t.a_mano) m.push(h('span', { class: 'marca-t mano' }, 'A mano'));
     if (t.pospuesta) m.push(h('span', { class: 'marca-t' }, 'Pospuesta'));
+    if (t.reabierta) m.push(h('span', { class: 'marca-t conf' }, 'Marcada como pendiente'));
     if (t.falta_confirmar && !listaPorConfirmar(t)) m.push(h('span', { class: 'marca-t conf' }, 'Falta confirmar'));
     if (t.con_observaciones) m.push(h('span', { class: 'marca-t conf' }, 'Con observaciones'));
     return m.length ? h('span', { class: 'marcas' }, m) : null;
@@ -1862,16 +1874,41 @@
         faltan.length ? h('div', null, h('p', { class: 'rot' }, 'Falta'), h('ul', { class: 'faltan' }, faltan.map(function (x) { return h('li', null, x); }))) : null],
       faltan.length > 0 && !na, na ? 'atenuado' : '');
   }
+  function barraReverificar(t) {
+    if (!t.control) return null;
+    const rv = S.rv[t.codigo] || {}, r = rv.res;
+    const hora = r ? String(r.cuando || '').slice(11, 16) : '';
+    return h('div', { class: 'bloque rv' },
+      h('div', { class: 'acc' },
+        h('button', { class: 'btn ch', id: 'x-reverificar', type: 'button', disabled: !!rv.trabajando,
+          'aria-busy': rv.trabajando ? 'true' : 'false', onclick: function () { reverificar(t.codigo); } },
+          rv.trabajando ? 'Reverificando…' : 'Reverificar'),
+        h('span', { class: 'nota' }, 'Vuelve a correr el control ahora; no cambia ninguna decisión.')),
+      rv.error ? h('p', { class: 'err', role: 'alert', style: 'color:var(--bloq);font-weight:600' }, rv.error) : null,
+      r ? h('p', { class: 'rv-res', id: 'x-rv-res', role: 'status' }, 'Control verificado recién' + (hora ? ', ' + hora : '') + ': ',
+        h('b', { class: r.pasa ? 'ok' : 'no' }, r.pasa ? 'pasa' : 'no pasa')) : null,
+      r && r.cambio ? h('div', { class: 'aviso', id: 'x-rv-cambio', role: 'status' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, 'i'),
+        h('div', null, 'La tarea pasó de ' + nomEstado(r.antes) + ' a ' + nomEstado(r.estado) + '.')) : null);
+  }
+  function chapaReabierta(t) {
+    if (!t.reabierta) return null;
+    const d = (t.decisiones || []).find(function (x) { return x.tipo === 'reabierta'; }) || {};
+    return h('div', { class: 'aviso', id: 'x-chapa-pend', role: 'note' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '!'),
+      h('div', null, h('b', null, 'Marcada como pendiente'), ' por ' + (d.quien || '?') + ' · ' + cuando(d.cuando) + '.',
+        d.motivo ? h('div', null, 'Motivo: ' + d.motivo) : null,
+        h('div', { class: 'muted' }, 'No cuenta como hecha hasta que se vuelva a confirmar o se quite la marca.')));
+  }
   const REQ = { completada_a_mano: true, no_aplica: true, posponer: false };
   function formDecision(t, f) {
-    const oblig = f.tipo === 'completada_a_mano' || f.tipo === 'no_aplica';
-    const titulo = { completada_a_mano: 'Completar a mano', no_aplica: 'Declarar que no aplica', pospuesta: 'Posponer' }[f.tipo];
+    const oblig = f.tipo === 'completada_a_mano' || f.tipo === 'no_aplica' || f.tipo === 'reabierta';
+    const titulo = { completada_a_mano: 'Completar a mano', no_aplica: 'Declarar que no aplica', pospuesta: 'Posponer', reabierta: 'Marcar como pendiente' }[f.tipo];
     return h('form', { class: 'form', onsubmit: function (ev) {
       ev.preventDefault();
       const m = f.motivo.trim();
       if (oblig && m.length < 5) { f.error = 'El motivo es obligatorio (al menos 5 caracteres).'; S.enfocar = '#x-motivo'; dibujarFicha(); return; }
       decidir(t.codigo, f.tipo, m);
     } },
+      f.tipo === 'reabierta' ? h('p', { class: 'nota' }, 'La tarea deja de contar como hecha hasta que se vuelva a confirmar (o se quite la marca). Queda registrado quién y por qué.') : null,
       h('label', { for: 'x-motivo' }, titulo + (oblig ? ': motivo (obligatorio)' : ': motivo (opcional)')),
       h('textarea', { id: 'x-motivo', maxlength: '500', 'aria-required': oblig ? 'true' : 'false', oninput: function (e) { f.motivo = e.target.value; } }, f.motivo),
       f.error ? h('p', { class: 'err', role: 'alert' }, f.error) : null,
@@ -1896,7 +1933,7 @@
     const conObs = !!(t.control && t.control.estado === 'observaciones');
     const armada = conObs && S.confArm === t.codigo;
     const abrir = function (tipo) { return function () { S.form = { tipo: tipo, motivo: '', error: '' }; S.enfocar = '#x-motivo'; dibujarFicha(); }; };
-    const hay = a.confirmar || a.completar_a_mano || a.no_aplica || a.posponer || (a.deshacer || []).length;
+    const hay = a.confirmar || a.completar_a_mano || a.no_aplica || a.posponer || a.marcar_pendiente || (a.deshacer || []).length;
     if (!hay) return null;
     return h('div', { class: 'bloque' }, h('h3', null, 'Qué se puede hacer'),
       S.errorAccion ? h('p', { class: 'err', role: 'alert', style: 'color:var(--bloq);font-weight:600' }, S.errorAccion) : null,
@@ -1908,6 +1945,7 @@
         a.completar_a_mano ? h('button', { class: 'btn', type: 'button', disabled: S.enviando, onclick: abrir('completada_a_mano') }, 'Completar a mano') : null,
         a.no_aplica ? h('button', { class: 'btn', type: 'button', disabled: S.enviando, onclick: abrir('no_aplica') }, 'No aplica') : null,
         a.posponer ? h('button', { class: 'btn', type: 'button', disabled: S.enviando, onclick: abrir('pospuesta') }, 'Posponer') : null,
+        a.marcar_pendiente ? h('button', { class: 'btn', id: 'x-marcar-pend', type: 'button', disabled: S.enviando, onclick: abrir('reabierta') }, 'Marcar como pendiente') : null,
         (a.deshacer || []).map(function (tipo) {
           return h('button', { class: 'btn', type: 'button', disabled: S.enviando, onclick: function () { deshacer(t.codigo, tipo); } }, NOM_DESHACER[tipo] || ('Deshacer: ' + nomDec(tipo).toLowerCase()));
         })));
@@ -1950,6 +1988,7 @@
     const as = asistidaDe(t);
     const resto = [
       t.para_que ? h('p', { class: 'bajada' }, t.para_que) : null,
+      chapaReabierta(t),
       t.aclaracion ? h('div', { class: 'aviso aclara', role: 'note' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, 'i'), h('div', null, t.aclaracion)) : null,
       (t.avisos || []).map(function (a) { return h('div', { class: 'aviso' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, 'i'), h('div', null, a)); }),
       frenos.length && !resuelta(t) ? h('p', { class: 'nota' }, 'Para llegar acá antes hay que resolver, en este orden: ' + frenos.join(', ') + '.') : null,
@@ -1966,6 +2005,7 @@
           ? h('p', { class: 'nota nec' }, 'Primero marcá que llegó el dato o archivo del sindicato.') : null) : null,
       seccionAcciones(t),
       seccionHitos(t),
+      barraReverificar(t),
       seccionControl(t),
       seccionRelaciones(t),
       seccionDecisiones(t),
@@ -2012,6 +2052,7 @@
   const FILTROS_MARCA = [
     ['_mano', 'Completadas a mano', function (t) { return t.a_mano; }],
     ['_pos', 'Pospuestas', function (t) { return t.pospuesta; }],
+    ['_reab', 'Marcadas como pendiente', function (t) { return t.reabierta; }],
     ['_conf', 'Falta confirmar', function (t) { return t.falta_confirmar; }],
     ['_obs', 'Con observaciones', function (t) { return t.con_observaciones; }]
   ];

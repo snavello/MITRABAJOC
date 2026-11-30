@@ -2131,7 +2131,23 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     capturas rehechas contra la pantalla final (barra Regresar / Continuar /
     Salir, banda ámbar, mini mapa, detalle del control, padrón flexible), en
     tono neutral y sin referencias internas. Sus cifras dependen de la base
-    de partida (`cargar_demo.py` + `cargar_lote_uom.py`). **El tutorial de La Bancaria está en
+    de partida (`cargar_demo.py` + `cargar_lote_uom.py`). 
+    **Marcar como pendiente y Reverificar** (2026-11-30, Plataforma 0.89.01,
+    pedido de SDN: una tarea hecha por error no tenía vuelta atrás). Decisión
+    nueva `reabierta`: solo sobre una tarea **hecha** (por control, confirmada
+    o a mano), con motivo obligatorio; mientras está activa la tarea NUNCA
+    resulta hecha (el motor la calcula como no resuelta y lo que depende de
+    ella queda frenado) y, al registrarla, `confirmada` y `completada_a_mano`
+    quedan inactivas en la misma transacción. Se sale confirmando o
+    completando a mano de nuevo (quitan la marca) o con «Quitar la marca de
+    pendiente»; no convive con «no aplica». Un hito ya tildado en la Mesa no
+    se destilda. **Reverificar** (`POST …/tarea/{codigo}/reverificar`): corre
+    el control en el momento, muestra el resultado con la hora y si el estado
+    cambió, y deja el movimiento `control_reverificado` (como mucho uno por
+    persona y minuto si nada cambió; con el candado por tarea); no cambia
+    ninguna decisión. Tests `test_xsii_reabrir.py` y `_qa`. Las capturas de
+    los dos tutoriales son anteriores a estos botones.
+    **El tutorial de La Bancaria está en
     Recursos** desde el 2026-11-29 (Plataforma 0.88.02,
     `recursos/xsii-tutorial-bancaria.html`, 15 páginas y 28 capturas en un
     solo archivo sin script; fuentes en `docs/xsii/tutorial-bancaria/`): se
