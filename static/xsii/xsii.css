@@ -649,3 +649,8 @@ label.btn:focus-within{outline:2px solid var(--acento);outline-offset:2px}
 .mm-franja{border:1px solid var(--linea);border-radius:12px;background:var(--sup2);padding:8px 14px;margin-bottom:14px}
 .mm-franja summary{cursor:pointer;font-weight:600;font-size:13px}
 .mm-franja .mm{margin-top:8px}
+
+.rv{gap:8px}
+.rv-res{margin:0}
+.rv-res b.ok{color:var(--ok)}
+.rv-res b.no{color:var(--bloq)}

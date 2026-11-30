@@ -12348,12 +12348,13 @@ def impl_ficha_archivo(s: Session, proyecto_id: int, archivo_id: int, lado: str)
 # borrado de un sindicato (prefijo `xsii`).
 import xsii as _xsii
 XSII_PREFIJO_TABLAS = _xsii.PREFIJO_TABLAS
-XSII_DECISIONES = ("confirmada", "completada_a_mano", "no_aplica", "pospuesta")
-XSII_MOTIVO_OBLIGATORIO = ("completada_a_mano", "no_aplica")
+XSII_DECISIONES = ("confirmada", "completada_a_mano", "no_aplica", "pospuesta", "reabierta")
+XSII_MOTIVO_OBLIGATORIO = ("completada_a_mano", "no_aplica", "reabierta")
 XSII_ESTADOS_INSUMO = ("pedido", "recibido")
 XSII_MOTIVO_MIN, XSII_MOTIVO_MAX, XSII_NOTA_MAX = 5, 500, 500
 XSII_ROTULOS_DECISION = {"confirmada": "Confirmada", "completada_a_mano": "Completada a mano",
-                         "no_aplica": "No aplica", "pospuesta": "Pospuesta"}
+                         "no_aplica": "No aplica", "pospuesta": "Pospuesta",
+                         "reabierta": "Marcada como pendiente"}
 
 
 class XsiiError(Exception):
@@ -12375,7 +12376,7 @@ class XsiiDecision(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     proyecto_id: int = Field(index=True)
     codigo: str = ""
-    tipo: str = ""                            # confirmada | completada_a_mano | no_aplica | pospuesta
+    tipo: str = ""                            # confirmada | completada_a_mano | no_aplica | pospuesta | reabierta
     motivo: str = ""
     quien_id: int = 0
     quien_nombre: str = ""
@@ -12417,7 +12418,7 @@ class XsiiMovimiento(SQLModel, table=True):
     proyecto_id: int = Field(index=True)
     codigo: str = ""                          # la tarea; vacío en lo de un insumo
     clave_insumo: str = ""                    # el insumo, en sus movimientos
-    tipo: str = ""                            # decision | decision_deshecha | insumo_pedido | insumo_recibido | insumo_retirado | insumo_reclamado | asistida_carga
+    tipo: str = ""                            # decision | decision_deshecha | control_reverificado | insumo_pedido | insumo_recibido | insumo_retirado | insumo_reclamado | asistida_carga
     texto: str = ""
     cantidades: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
     quien_id: int = 0
@@ -12544,10 +12545,29 @@ def xsii_decidir(s: Session, proyecto_id: int, actor, codigo: str, nombre_tarea:
     d = XsiiDecision(proyecto_id=proyecto_id, codigo=codigo, tipo=tipo, motivo=motivo,
                      quien_id=a.id, quien_nombre=a.nombre)
     s.add(d)
+    # «Marcar como pendiente» saca a la tarea de «hecha»: las decisiones que la daban
+    # por resuelta (confirmada, completada a mano) quedan inactivas, con quién y cuándo
+    # (no se borran). A la inversa, confirmar o completar a mano una tarea marcada como
+    # pendiente quita la marca. Todo en la misma transacción y bajo el mismo candado.
+    soltadas = {"reabierta": ("confirmada", "completada_a_mano"),
+                "confirmada": ("reabierta",), "completada_a_mano": ("reabierta",)}.get(tipo, ())
+    if soltadas:
+        motivo_suelta = {"reabierta": "La tarea se marcó como pendiente.",
+                         "confirmada": "La tarea se volvió a confirmar.",
+                         "completada_a_mano": "La tarea se completó a mano."}[tipo]
+        for previa in s.exec(select(XsiiDecision).where(
+                XsiiDecision.proyecto_id == proyecto_id, XsiiDecision.codigo == codigo,
+                XsiiDecision.tipo.in_(soltadas), XsiiDecision.activa == True)    # noqa: E712
+                .with_for_update()).all():
+            previa.activa = False
+            previa.deshecha_por_id, previa.deshecha_por_nombre = a.id, a.nombre
+            previa.deshecha_cuando, previa.deshecha_motivo = fechas.ahora_con_segundos(), motivo_suelta
+            s.add(previa)
     frase = {"confirmada": f"Confirmó {nombre_tarea}",
              "completada_a_mano": f"Completó a mano {nombre_tarea}",
              "no_aplica": f"Declaró que no aplica {nombre_tarea}",
-             "pospuesta": f"Pospuso {nombre_tarea}"}[tipo]
+             "pospuesta": f"Pospuso {nombre_tarea}",
+             "reabierta": f"Marcó como pendiente {nombre_tarea}"}[tipo]
     _xsii_movimiento(s, proyecto_id, a, "decision", frase + (f": {motivo}" if motivo else ""), codigo=codigo)
     try:
         s.commit()
@@ -12576,12 +12596,55 @@ def xsii_deshacer(s: Session, proyecto_id: int, actor, codigo: str, nombre_tarea
     d.deshecha_por_id, d.deshecha_por_nombre = a.id, a.nombre
     d.deshecha_cuando, d.deshecha_motivo = fechas.ahora_con_segundos(), motivo
     s.add(d)
-    _xsii_movimiento(s, proyecto_id, a, "decision_deshecha",
-                     f"Deshizo «{XSII_ROTULOS_DECISION[tipo]}» de {nombre_tarea}"
-                     + (f": {motivo}" if motivo else ""), codigo=codigo)
+    texto = (f"Quitó la marca de pendiente de {nombre_tarea}" if tipo == "reabierta"
+             else f"Deshizo «{XSII_ROTULOS_DECISION[tipo]}» de {nombre_tarea}")
+    _xsii_movimiento(s, proyecto_id, a, "decision_deshecha", texto + (f": {motivo}" if motivo else ""),
+                     codigo=codigo)
     s.commit()
     s.refresh(d)
     return d
+
+
+XSII_REVERIFICAR_SEGUNDOS = 60
+
+
+def xsii_reverificar(s: Session, proyecto_id: int, actor, codigo: str, nombre_tarea: str,
+                     pasa: bool, estado: str, resumen: str = "") -> dict:
+    """Deja constancia de que alguien volvió a correr el control de una tarea.
+    No cambia ninguna decisión. Devuelve `{registrado, antes}`: `antes` es el
+    estado de la tarea que dejó la última reverificación (None si nunca hubo).
+    Para no ensuciar el historial, si la MISMA persona reverifica la misma tarea
+    con el mismo resultado menos de `XSII_REVERIFICAR_SEGUNDOS` después de su
+    última reverificación, no se registra otro movimiento."""
+    from datetime import datetime
+    a = _impl_actor(actor)
+    # Mismo candado por tarea que las decisiones: dos pedidos a la vez no duplican el movimiento.
+    _xsii_candado_de_tarea(s, proyecto_id, codigo)
+    base = select(XsiiMovimiento).where(
+        XsiiMovimiento.proyecto_id == proyecto_id, XsiiMovimiento.codigo == codigo,
+        XsiiMovimiento.tipo == "control_reverificado").order_by(XsiiMovimiento.id.desc())
+    ultimo = s.exec(base).first()
+    antes = (ultimo.cantidades or {}).get("estado") if ultimo is not None else None
+    # La repetición se mira contra la última reverificación DE ESTA PERSONA: dos
+    # personas alternando no esquivan el freno (antes cada vuelta sumaba un movimiento).
+    propia = ultimo if (ultimo is not None and ultimo.quien_id == a.id) else \
+        s.exec(base.where(XsiiMovimiento.quien_id == a.id)).first()
+    if propia is not None and (propia.cantidades or {}).get("pasa") == int(bool(pasa)) \
+            and (propia.cantidades or {}).get("estado") == estado:
+        try:
+            hace = (fechas.ahora().replace(tzinfo=None)
+                    - datetime.strptime(propia.cuando, "%Y-%m-%d %H:%M:%S")).total_seconds()
+        except ValueError:
+            hace = None
+        if hace is not None and hace < XSII_REVERIFICAR_SEGUNDOS:
+            return {"registrado": False, "antes": antes}
+    texto = (f"Volvió a correr el control de {nombre_tarea}: pasa" if pasa
+             else f"Volvió a correr el control de {nombre_tarea}: no pasa"
+             + (f" ({xsii_motivo(resumen[:500], False)[:160]})" if resumen else ""))
+    _xsii_movimiento(s, proyecto_id, a, "control_reverificado", texto, codigo=codigo,
+                     cantidades={"pasa": int(bool(pasa)), "estado": estado})
+    s.commit()
+    return {"registrado": True, "antes": antes}
 
 
 def xsii_registrar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombre_insumo: str,

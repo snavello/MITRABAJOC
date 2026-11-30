@@ -72,7 +72,7 @@ idempotente. Ninguna columna lleva CUIL/CUIT (declararlo en el inventario de
 `regularizar_cuit.py` si su test lo pide). JSON con `db.JSON_TIPO`.
 
 - **`XsiiDecision`**: `id`, `proyecto_id` (idx), `codigo`, `tipo`
-  (`confirmada` / `completada_a_mano` / `no_aplica` / `pospuesta`), `motivo`,
+  (`confirmada` / `completada_a_mano` / `no_aplica` / `pospuesta` / `reabierta`), `motivo`,
   `quien_id`, `quien_nombre`, `cuando`, `activa` (bool), `deshecha_por_id`,
   `deshecha_por_nombre`, `deshecha_cuando`, `deshecha_motivo`. Índice único
   parcial `(proyecto_id, codigo, tipo) WHERE activa`. Deshacer NO borra: pone
@@ -87,7 +87,7 @@ idempotente. Ninguna columna lleva CUIL/CUIT (declararlo en el inventario de
   `proyecto_id` (idx), `codigo` (tarea, puede ser vacío), `tipo`, `texto`
   (frase armada por el servidor), `cantidades` (JSON, `{}` si no hay),
   `quien_id`, `quien_nombre`, `cuando`. Tipos: `decision`,
-  `decision_deshecha`, `insumo_pedido`, `insumo_recibido`, `insumo_retirado`.
+  `decision_deshecha`, `control_reverificado`, `insumo_pedido`, `insumo_recibido`, `insumo_retirado`.
   Cada escritura de las otras dos tablas deja su movimiento en la MISMA
   transacción.
 
@@ -102,6 +102,25 @@ Funciones en `db.py` con prefijo `xsii_` (reciben la sesión). Fechas con
 | `completada_a_mano` | **obligatorio** | aplica (no «no aplica» por condición ni declarada) y no está hecha por control |
 | `no_aplica` | **obligatorio** | no es «no aplica» por condición y no tiene `completada_a_mano` activa |
 | `pospuesta` | opcional | no está resuelta (ni hecha ni no aplica) |
+| `reabierta` («Marcada como pendiente») | **obligatorio** | la tarea está `hecha` (por control, por confirmación o completada a mano) y no hay una `no_aplica` activa. En «no aplica» se usa «Volver a aplicar»; si todavía no está hecha, no hace falta. |
+
+**`reabierta`** (marcar como pendiente). Mientras esté activa la tarea NUNCA
+resulta `hecha`, aunque el control pase y esté confirmada: el motor la calcula
+como si no estuviera resuelta (`bloqueada` / `esperando` / `en_curso` / `lista`)
+y `EstadoTarea.reabierta` es `true`; las que dependen de ella con dependencia
+dura quedan `bloqueada` si no están hechas por sí mismas. Al registrarla, en la
+misma transacción y bajo el candado de la tarea, quedan inactivas las
+decisiones `confirmada` y `completada_a_mano` activas (con quién y cuándo, no se
+borran) y se deja UN movimiento (`decision`, «Marcó como pendiente …: motivo»).
+Se sale de la marca: **confirmando** de nuevo (misma regla de confirmar),
+**completando a mano** (ambas la desactivan en su transacción), o con
+`decision/deshacer` de tipo `reabierta` («Quitar la marca de pendiente»,
+siempre disponible mientras esté activa; movimiento «Quitó la marca de
+pendiente de …»). Convive con `pospuesta`. **No convive con `no_aplica`**: con
+la marca activa declarar «no aplica» da 409 («quitá esa marca antes…») y con
+«no aplica» activa marcar como pendiente da 409. Un hito de la Mesa que ya
+estaba tildado no se destilda (nada se toca solo); uno todavía no marcado deja
+de proponerse mientras la tarea esté reabierta.
 
 - Motivo: de 5 a 500 caracteres ya saneado. Falta o corto → 400 «El motivo es
   obligatorio (al menos 5 caracteres).»
@@ -143,7 +162,7 @@ encabezado, o con un cuerpo que no es un objeto → 400.
               "modos": {"asistida": "Asistida", "herramienta": "Con herramienta",
                         "aplicacion": "Por la aplicación", "manual": "Manual", "automatica": "Automática"},
               "decisiones": {"confirmada": "Confirmada", "completada_a_mano": "Completada a mano",
-                             "no_aplica": "No aplica", "pospuesta": "Pospuesta"}},
+                             "no_aplica": "No aplica", "pospuesta": "Pospuesta", "reabierta": "Marcada como pendiente"}},
   "resumen": {"total": 34, "aplican": 30, "resueltas": 9, "porcentaje": 30,
               "por_confirmar": 2, "a_mano": 1, "con_observaciones": 1, "pospuestas": 1,
               "por_estado": {"hecha": 9, "lista": 6, "en_curso": 2, "esperando": 3, "bloqueada": 10, "no_aplica": 4}},
@@ -173,7 +192,7 @@ encabezado, o con un cuerpo que no es un objeto → 400.
 {
   "codigo": "PAD-02", "nombre": "Padrón cargado", "grupo": "Padrón", "modo": "asistida",
   "descripcion": "…", "aplica_si": null,
-  "estado": "bloqueada", "con_observaciones": false, "a_mano": false, "pospuesta": false,
+  "estado": "bloqueada", "con_observaciones": false, "a_mano": false, "pospuesta": false, "reabierta": false,
   "no_aplica_por": "", "falta_confirmar": false, "confirmacion": "La cantidad cargada coincide…",
   "detalle": "Espera a Seccionales y Padrón recibido",
   "necesita": ["EST-01", "PAD-01"], "mejora_con": [], "frenada_por": ["EST-01", "PAD-01"],
@@ -191,7 +210,7 @@ encabezado, o con un cuerpo que no es un objeto → 400.
                "quien": "", "cuando": "",
                "tarjeta": null}],
   "acciones": {"confirmar": false, "completar_a_mano": true, "no_aplica": true, "posponer": true,
-               "deshacer": []}
+               "marcar_pendiente": false, "deshacer": []}
 }
 ```
 - `detalle`: una línea para la tabla, armada por el servidor: bloqueada →
@@ -230,6 +249,21 @@ Cuerpo `{"tipo": "completada_a_mano", "motivo": "…"}`. Respuesta
 
 ### `POST X/p/{pid}/tarea/{codigo}/decision/deshacer`
 Cuerpo `{"tipo": "pospuesta", "motivo": ""}`. Misma respuesta.
+
+### `POST X/p/{pid}/tarea/{codigo}/reverificar`
+Cuerpo JSON `{}` o `{"antes": "hecha"}` (el estado que la pantalla tenía a la vista).
+Vuelve a correr el control de la tarea AHORA y deja constancia; **no cambia
+ninguna decisión** (si una tarea confirmada ya no pasa el control, el motor la
+saca de `hecha` por sí solo: hecha exige que el control pase). Misma respuesta
+que `decision` más
+`"reverificacion": {"cuando", "quien", "pasa", "control", "resumen", "estado",
+"antes", "cambio", "registrado"}`: `antes` es el estado que mandó el cliente o,
+si no, el que dejó la última reverificación de esa tarea (null si nunca hubo);
+`cambio` es `antes != estado`. Registra UN movimiento `control_reverificado`
+(«Volvió a correr el control de …: pasa» / «…: no pasa (resumen)») con
+`cantidades {pasa, estado}`; si la misma persona reverifica la misma tarea con el
+mismo resultado antes de 1 minuto no registra otro (`registrado: false`).
+Tarea inexistente → 404; proyecto sin sindicato → 409; 404 en demo.
 
 ### `POST X/p/{pid}/insumo/{clave}`
 Cuerpo `{"estado": "recibido" | "pedido", "tarjeta": "PE0007", "nota": "…"}`.

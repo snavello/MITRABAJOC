@@ -201,6 +201,11 @@ def conflicto_entre_decisiones(tipo: str, activos) -> str:
         return "La tarea está completada a mano: deshacé eso antes de declararla no aplicable."
     if tipo == "completada_a_mano" and "no_aplica" in activos:
         return "Esta tarea no aplica: no hace falta completarla."
+    # «Marcada como pendiente» y «no aplica» no conviven: se quita una antes de poner la otra.
+    if tipo == "no_aplica" and "reabierta" in activos:
+        return "La tarea está marcada como pendiente: quitá esa marca antes de declararla no aplicable."
+    if tipo == "reabierta" and "no_aplica" in activos:
+        return "Esta tarea no aplica: no hay nada que marcar como pendiente."
     return ""
 
 
@@ -229,6 +234,11 @@ def regla_de_decision(ctx: Contexto, codigo: str, tipo: str) -> tuple[bool, str]
     elif tipo == "no_aplica":
         if e.no_aplica_por == "condicion":
             return False, "La tarea ya no aplica: " + _por_que_no_aplica(t)
+    elif tipo == "reabierta":
+        if e.estado == "no_aplica":
+            return False, "Esta tarea no aplica: para retomarla usá «Volver a aplicar»."
+        if e.estado != "hecha":
+            return False, "La tarea todavía no figura como hecha: no hace falta marcarla como pendiente."
     elif tipo == "pospuesta":
         if e.resuelta:
             return False, "La tarea ya está resuelta: no hace falta posponerla."
@@ -247,6 +257,7 @@ def acciones_de(ctx: Contexto, codigo: str) -> dict:
             "completar_a_mano": regla_de_decision(ctx, codigo, "completada_a_mano")[0],
             "no_aplica": regla_de_decision(ctx, codigo, "no_aplica")[0],
             "posponer": regla_de_decision(ctx, codigo, "pospuesta")[0],
+            "marcar_pendiente": regla_de_decision(ctx, codigo, "reabierta")[0],
             "deshacer": [x for x in db.XSII_DECISIONES if x in _tipos_activos(ctx, codigo)]}
 
 
@@ -356,6 +367,16 @@ def _detalle_control(c) -> list:
 
 
 def _detalle(ctx: Contexto, t, e) -> str:
+    """Una frase del estado; si alguien la marcó como pendiente, eso va primero."""
+    base = _detalle_base(ctx, t, e)
+    if e.reabierta:
+        d = next((x for x in ctx.decisiones.get(t.codigo, []) if x["tipo"] == "reabierta"), {})
+        marca = f"Marcada como pendiente por {d.get('quien') or '?'}" + (f": {d['motivo']}" if d.get("motivo") else "")
+        return marca + (f" · {base}" if base else "")
+    return base
+
+
+def _detalle_base(ctx: Contexto, t, e) -> str:
     if e.estado == "no_aplica":
         if e.no_aplica_por == "condicion":
             return f"Módulo {modulos.MODULOS.get(t.aplica_si, t.aplica_si)} no contratado"
@@ -412,7 +433,7 @@ def tarea_json(ctx: Contexto, codigo: str) -> dict:
         "descripcion": t.descripcion, "para_que": t.para_que, "pasos": list(t.pasos),
         "aplica_si": t.aplica_si,
         "estado": e.estado, "con_observaciones": e.con_observaciones, "a_mano": e.a_mano,
-        "pospuesta": e.pospuesta, "no_aplica_por": e.no_aplica_por,
+        "pospuesta": e.pospuesta, "reabierta": e.reabierta, "no_aplica_por": e.no_aplica_por,
         "falta_confirmar": e.falta_confirmar, "confirmacion": t.confirmacion,
         "detalle": _detalle(ctx, t, e),
         "aclaracion": _aclaracion_previas(ctx, t, e),
@@ -591,8 +612,35 @@ def decidir(s, ctx: Contexto, actor, codigo: str, tipo: str, motivo) -> None:
     puede, frase = regla_de_decision(ctx, codigo, tipo)
     if not puede:
         raise db.XsiiError(409, frase)
-    db.xsii_decidir(s, ctx.pid, actor, codigo, POR_CODIGO[codigo].nombre, tipo, motivo,
-                    revalidar=lambda activos: conflicto_entre_decisiones(tipo, activos))
+    t, e = POR_CODIGO[codigo], ctx.tb[codigo]
+
+    def revalidar(activos):
+        if (frase := conflicto_entre_decisiones(tipo, activos)):
+            return frase
+        # Si «hecha» dependía de una decisión (confirmación o completada a mano) y otra persona
+        # la deshizo mientras tanto, ya no hay nada hecho que marcar como pendiente.
+        if tipo == "reabierta" and (t.confirmacion or e.a_mano) \
+                and not ({"confirmada", "completada_a_mano"} & set(activos)):
+            return "La tarea dejó de figurar como hecha: no hace falta marcarla como pendiente."
+        return ""
+    db.xsii_decidir(s, ctx.pid, actor, codigo, t.nombre, tipo, motivo, revalidar=revalidar)
+
+
+def reverificar(s, ctx: Contexto, actor, codigo: str, antes_cliente=None) -> dict:
+    """`POST .../reverificar`: el tablero de `ctx` YA se calculó ahora (los controles
+    corren en cada lectura), así que acá solo se deja constancia y se arma el
+    resultado. No cambia decisiones. Levanta `XsiiError` (409 sin sindicato)."""
+    _exigir_disponible(ctx)
+    t, e = POR_CODIGO[codigo], ctx.tb[codigo]
+    c = e.control
+    pasa = bool(c and c.pasa)
+    reg = db.xsii_reverificar(s, ctx.pid, actor, codigo, t.nombre, pasa, e.estado,
+                              "" if pasa or c is None else (c.resumen or ""))
+    antes = antes_cliente if antes_cliente in ROTULOS["estados"] else reg["antes"]
+    return {"cuando": fechas.ahora_con_segundos(), "quien": db._impl_actor(actor).nombre, "pasa": pasa,
+            "control": c.estado if c else None, "resumen": (c.resumen if c else "") or "",
+            "estado": e.estado, "antes": antes, "cambio": antes is not None and antes != e.estado,
+            "registrado": reg["registrado"]}
 
 
 def deshacer(s, ctx: Contexto, actor, codigo: str, tipo: str, motivo) -> None:
