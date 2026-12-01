@@ -1,0 +1,242 @@
+# PLAN_XSSK.md — De XSK a XSSK: evaluación, adecuaciones y agregados
+
+**Estado: PROPUESTA, a acordar con SDN** (2026-12-01). Las decisiones se
+numeran K1, K2… a medida que SDN las responde, de a una (sección 8). Hasta
+que estén respondidas, nada de esto se ejecuta.
+
+Pedido de SDN: en los últimos dos meses se publicaron muchas fallas y se
+actualizaron muchos procedimientos de seguridad; conviene revisar y
+actualizar XSK —en adelante **XSSK**— y después volver a revisar todo el
+ecosistema, incluido Cloudflare, que ya está delante de Pruebas. Primero la
+evaluación de adecuaciones y agregados; después la ejecución.
+
+`PLAN_XSK.md` (2026-09-20) no se edita: este plan lo continúa.
+
+## 1. Cómo se hizo esta evaluación y qué límites tiene
+
+| Fuente | Qué aporta | Confianza |
+|---|---|---|
+| El registro de XSK (`xsk/`, 23 hallazgos, 15 corridas) | dónde quedó el kit | firme |
+| El código en `main` (commit `43efdde`) | qué creció desde el mapa | firme |
+| `pip-audit` sobre `requirements.txt`, corrido hoy | avisos de las dependencias fijadas | firme |
+| API de GitHub (solo lectura) | configuración del repositorio | firme |
+| Cuatro investigaciones en la web (stack, cadena de suministro, perímetro y terceros, estándares/IA/ley) | qué cambió afuera desde septiembre | **por verificar**: salieron de resúmenes de búsqueda; las páginas oficiales (OWASP, NIST, Cloudflare, Render, PostgreSQL, Python) no se pudieron abrir desde la sesión |
+
+Dos límites que condicionan la ejecución:
+
+- **Desde una sesión de Code en la nube no se llega a Pruebas** (ni por el
+  dominio nuevo ni por la URL de Render), ni a las API de Cloudflare y
+  Render: la red de la sesión lo bloquea. La pasada dinámica y la de
+  configuración necesitan que se abra esa red o correr desde otro lugar (K6).
+- Lo externo marcado "por verificar" se confirma contra la fuente primaria
+  en el bloque 2, antes de volverse test o hallazgo. Principio 5 del método:
+  lo que no se puede probar no se afirma.
+
+## 2. Dónde quedó XSK
+
+| Tema | Lo que dice el kit | Hoy |
+|---|---|---|
+| Mapa de la superficie (`mapa.md`) | 226 rutas, commit del 2026-09-20 | **362 rutas** (+60%); 25 reciben archivos |
+| Modelo de amenazas (`amenazas.md`) | 9 activos, 10 actores | no conoce Fiesta (pagos), Mesa de implementación, XSII, ingreso con Google, verificación de identidad, Laboratorio de modelos, Convenio y escalas, registro por mail |
+| Última corrida | verificación del 2026-10-12 | 7 semanas y decenas de versiones sin ninguna corrida |
+| Iteración 1 | ejes IDS, AUT, DAT, INF, DIS | sin cerrar: etapas 5 y 8 en curso; carga, backups, accesos y perímetro nunca se corrieron |
+| Iteración 2 | ENT, IA, OBS, LEY | **nunca empezó** |
+| Catálogo | 31 tests | IA tiene 1 (manual), OBS 1, LEY 2; la app pasó de 3 a 6 usos de IA más un laboratorio con otros proveedores |
+| Estándares | OWASP Top 10 2021, ASVS 4.0 | vigentes: Top 10:2025 y ASVS 5.0 (numeración nueva); existen además los Top 10 de aplicaciones con LLM y de aplicaciones con agentes |
+| `configuracion.md` | "dominio propio: falta", "no hay cuenta de Cloudflare", "proveedor de mail: falta" | hay dominio, Cloudflare delante de Pruebas y Resend |
+| Entorno para romper | Pruebas ("datos sintéticos") | **Pruebas tiene datos reales** (Mesa de implementación, XSII) |
+| Dependencias | H-0014 Parcial | `pip-audit` de hoy: avisos abiertos en tres paquetes, uno de ellos transitivo y sin fijar; en el CI la auditoría informa pero no frena |
+| Vigilancia | no existe | nada avisa cuando sale un aviso del stack ni cuando la app crece sin pasar por el kit |
+
+**Lectura**: XSK funcionó como campaña (septiembre y octubre: 23 hallazgos,
+11 verificados) y no como rutina. El método no tiene ninguna pieza que lo
+despierte cuando cambia el mundo o cambia la app. Esa es la adecuación
+central; lo demás son consecuencias.
+
+## 3. Qué cambió afuera (septiembre a noviembre de 2026)
+
+Todo lo de esta sección está **por verificar en fuente primaria** salvo
+donde dice "medido".
+
+**Stack**
+- Lotes de avisos en librerías que leen archivos subidos por usuarios
+  (imágenes y PDF). Medido con `pip-audit`: la app tiene versiones afectadas.
+- Avisos en el framework web, entre ellos uno sobre el encabezado `Host`.
+  Medido: la versión fijada está afectada; corregirlo es el salto mayor de
+  versión que H-0014 dejó pendiente.
+- Releases de seguridad del lenguaje (rama 3.12) y de PostgreSQL 16
+  posteriores a las versiones en uso.
+
+**Cadena de suministro y desarrollo con agentes**
+- Campañas que toman cuentas de GitHub con tokens robados y usan el CI para
+  llevarse secretos; paquetes de PyPI de SDK de IA con versiones maliciosas.
+- GitHub endurece Actions (bloqueo por defecto de un disparador peligroso,
+  fijado por SHA). Práctica nueva de referencia: instalar con hashes y dejar
+  "enfriar" unos días toda versión nueva.
+- Fallas y técnicas contra agentes de programación: configuración maliciosa
+  en un repo clonado, skills y servidores MCP de terceros, paquetes
+  inventados por el modelo.
+
+**Perímetro y terceros**
+- Un PaaS de la misma categoría que Render sufrió el descifrado de variables
+  de entorno de sus clientes: la rotación de secretos tiene que estar
+  ensayada. Render habría sumado claves de API de alcance fino.
+- Cloudflare: varios incidentes en octubre y reglas de emergencia en el WAF
+  del plan gratuito. El plan gratuito traería una sola regla de límite de
+  pedidos.
+- Anthropic retira modelos viejos y cambia parámetros entre versiones de la
+  API: un modelo retirado es una caída del servicio, no una molestia.
+- La vida máxima de los certificados TLS baja por calendario (200 días hoy,
+  100 en 2027, 47 en 2029).
+
+**Estándares, IA y ley**
+- OWASP Top 10:2025 (la cadena de suministro y el manejo de condiciones
+  excepcionales pasan a ser categorías propias; SSRF entra en control de
+  acceso). ASVS 5.0 cambia toda la numeración.
+- Top 10 de aplicaciones con LLM (edición nueva) y de aplicaciones con
+  agentes: inyección por imagen y PDF, exceso de agencia, consumo sin tope,
+  exfiltración por Markdown.
+- NIST SP 800-63-4 (claves sin reglas de composición, con lista de claves
+  filtradas). La guía de OWASP para PBKDF2-SHA256 sigue en 600.000 vueltas:
+  las 300.000 vigentes son una decisión de SDN con medición (2026-11-05) y
+  el registro tiene que decirlo como excepción aceptada (K8).
+- Guía conjunta de varios organismos sobre adopción de IA con agentes.
+- Argentina: la Ley 25.326 sigue vigente, con proyectos de reforma en
+  comisión; la AAIP publicó en julio una guía de transparencia y datos
+  personales para IA.
+- El volumen de fallas publicadas se multiplicó, en parte por descubrimiento
+  asistido por IA: el tiempo entre que sale un aviso y que se explota es
+  menor. Parchear rápido pasa a ser un control en sí mismo.
+
+## 4. Adecuaciones (lo que cambia de lo que existe)
+
+| # | Adecuación | Detalle |
+|---|---|---|
+| A1 | **Nombre** | XSK → XSSK en todo lo vigente (K1). Bitácora, historial, `PLAN_XSK.md` y las corridas viejas no se reescriben. Los hallazgos conservan su número. |
+| A2 | **Estándares** | Cada test y cada hallazgo referencian Top 10:2025, ASVS 5.0 y CWE; los de IA suman el Top 10 de LLM y el de agentes. Las referencias viejas se conservan en claves aparte (`owasp_2021`, `asvs_4`): nada se borra. |
+| A3 | **Vigilancia, etapa nueva** | Tres relojes. *El mundo cambia*: una tarea diaria audita dependencias y avisa por Telegram. *El sistema cambia*: el mapa no puede quedar viejo (A4) y toda funcionalidad nueva pasa por el kit (A5). *El tiempo pasa*: los `verificado` se re-corren en cada promoción a la demo y, como mucho, cada 30 días. |
+| A4 | **El mapa caduca** | Un test falla cerrado si una ruta, una cookie, un secreto o un servicio externo del código no figura en el mapa (mismo patrón que `test_fechas.py` o `test_imagenes.py`). El mapa pasa a generarse con un script, no a mano. |
+| A5 | **Seguridad en cada plan** | Todo `PLAN_*.md` lleva una sección corta: rutas nuevas y su guardián, datos que toca, terceros, secretos, activo afectado. Formaliza el QA adversarial que ya se hace. |
+| A6 | **Entornos** | Pruebas deja de ser "donde se puede romper" sin más: tiene datos reales (K3). |
+| A7 | **Plazos por nivel** | Hoy un hallazgo solo "bloquea producción". Con datos reales en Pruebas hace falta un plazo de corrección por nivel (K5). |
+| A8 | **Confidencialidad del registro** | Los hallazgos abiertos, con sus pasos para reproducirlos, viven en un repositorio público (K2). |
+| A9 | **Qué puede hacer Code desde la nube** | `configuracion.md` dice cómo se corre lo dinámico y lo de configuración (K6), y registra dominio, Cloudflare, Resend y los terceros nuevos. |
+| A10 | **Criterio de salida** | Se suman: mapa al día, ninguna dependencia con aviso Alto o Crítico sin plazo, origen cerrado detrás del perímetro, vigilancia andando. |
+| A11 | **Motor y tablero** | El motor valida las claves nuevas; la solapa Seguridad muestra la antigüedad de la última corrida por eje y del mapa ("hace 71 días"). |
+| A12 | **Escala de riesgo** | No cambia. Se agrega una marca `explotacion_activa`: sube la urgencia, no el riesgo. |
+| A13 | **Auditoría de dependencias en el CI** | Pasa a frenar el PR, con una lista de excepciones explícita y con vencimiento. La herramienta se fija a una versión. |
+| A14 | **Hallazgos a revisar** | H-0008 (se destraba con Cloudflare), H-0017 (falta Turnstile), H-0014 (empeoró), H-0007 (CSP), H-0019, H-0018, H-0010, H-0012, H-0023 y H-0009 (K8). |
+
+## 5. Agregados
+
+### 5.1 Activos y actores nuevos (re-relevamiento con SDN, de a una pregunta)
+
+| # | Activo | Por qué |
+|---|---|---|
+| V10 | Dinero y entradas (Fiesta) | credenciales de cobro del sindicato, webhook, QR |
+| V11 | Datos reales de implementación en Pruebas | archivos del sindicato con datos personales (Mesa, XSII) |
+| V12 | Identidad verificada | selfie y documento en tránsito hacia un tercero |
+| V13 | Claves de terceros | proveedores de IA, pagos, mail, identidad, avisos (amplía V8) |
+| V14 | El perímetro y el dominio | cuenta de Cloudflare, DNS, registrador |
+| V15 | La fábrica | repositorio, CI y la configuración de los agentes que escriben el código |
+
+| # | Actor | Qué tiene |
+|---|---|---|
+| A11 | Agente de IA manipulado | una instrucción escondida en un repo, una página o un documento que lee un agente, de la app o de desarrollo |
+| A12 | Cuenta de GitHub tomada | un token robado: empuja a `main`, que despliega solo |
+| A13 | Proveedor comprometido | el PaaS o un proveedor de IA, con las variables o los datos que se le confían (amplía A9) |
+| A14 | Atacante con IA | menos tiempo entre el aviso y la explotación |
+
+### 5.2 Dos ejes nuevos (K4)
+
+**PER — Perímetro.** Hoy es un solo test (INF-05). Cloudflare es un
+componente con configuración propia, verificable por API.
+
+| Test | Qué verifica |
+|---|---|
+| PER-01 | No se puede entrar al origen salteando el perímetro |
+| PER-02 | La IP del visitante que usa la app para sus frenos no se puede falsificar |
+| PER-03 | TLS estricto de punta a punta, HSTS, versión mínima, cookies `Secure` en todo entorno con HTTPS |
+| PER-04 | Reglas gestionadas del WAF activas y reglas propias en ingresos, registro y rutas que gastan IA |
+| PER-05 | Límite de pedidos en el borde, coherente con los frenos de la app |
+| PER-06 | Nada que dependa de una sesión se guarda en caché |
+| PER-07 | DNS: DNSSEC, CAA, ningún registro huérfano |
+| PER-08 | Mail del dominio: SPF, DKIM y DMARC |
+| PER-09 | Cuenta del perímetro: segundo factor, tokens mínimos, auditoría, bloqueo del registrador; y qué pasa si el perímetro cae |
+| PER-10 | La app solo acepta sus dominios y no arma direcciones con el encabezado `Host` |
+
+**CAD — Cadena de suministro y desarrollo con agentes.** Hoy son dos tests
+dentro de INF (INF-01 e INF-04). Top 10:2025 la separa como categoría.
+
+| Test | Qué verifica |
+|---|---|
+| CAD-01 | Toda dependencia, directa o transitiva, fijada y con hash |
+| CAD-02 | La auditoría de avisos frena el PR y además corre todos los días |
+| CAD-03 | Una versión nueva espera unos días antes de entrar, salvo parche de seguridad; toda dependencia nueva se verifica que exista y de quién es |
+| CAD-04 | Acciones del CI por SHA, permisos mínimos, sin disparadores peligrosos |
+| CAD-05 | La rama que despliega está protegida y los archivos que mandan piden revisión |
+| CAD-06 | Cuentas y tokens con acceso al repositorio y al hosting: segundo factor, alcance mínimo, vencimiento |
+| CAD-07 | Los secretos se pueden rotar: inventario con dueño y un ensayo hecho |
+| CAD-08 | La configuración de los agentes de código (permisos, hooks, MCP, skills de terceros) está revisada y fijada con huella |
+| CAD-09 | El JavaScript vendoreado tiene origen, huella y revisión de avisos |
+| CAD-10 | El runtime y los binarios del sistema están en una versión con parches |
+
+### 5.3 Tests nuevos en los ejes que ya existen
+
+| Eje | Hoy | Se agregan |
+|---|---|---|
+| **IA** | 1 | IA-02 inyección por imagen y PDF en la lectura de recibos (batería de documentos adversarios) · IA-03 convenio: PDF envenenado y pregunta hostil · IA-04 agentes con herramientas: solo lectura, sin exceso de agencia, salida validada · IA-05 lo que devuelve la IA nunca se dibuja como HTML o Markdown activo · IA-06 tope de consumo por usuario, por IP y global en cada uso, con alarma de gasto · IA-07 qué dato viaja a qué proveedor · IA-08 modelos retirados y cambios de API (disponibilidad) · IA-09 contenido externo que entra a la IA y se publica solo · IA-10 pruebas automatizadas de ataque al modelo |
+| **ENT** | 4 | ENT-05 SSRF en todo lo que sale a buscar una dirección · ENT-06 decodificadores de archivos: formatos permitidos, bombas, topes · ENT-07 webhook de pagos: firma, repetición, idempotencia · ENT-08 planillas CSV, de entrada y de salida · ENT-09 XSS almacenado en datos que carga un sindicato u operador · ENT-10 las condiciones excepcionales fallan cerrado |
+| **IDS** | 6 | IDS-07 ingreso con Google · IDS-08 PIN, pases y cuentas propias de cada subsistema · IDS-09 política de claves y claves filtradas · IDS-10 segundo factor en plataforma y Super Admin |
+| **AUT** | 4 | AUT-05 subsistemas con usuarios propios · AUT-06 las herramientas internas no existen fuera de Pruebas · AUT-07 alcance de seccional |
+| **DAT** | 4 | DAT-05 datos reales fuera de producción · DAT-06 claves de terceros guardadas en la base · DAT-07 identidad y biometría: nada se guarda |
+| **DIS** | 4 | DIS-05 la caída de un tercero degrada, no tumba |
+| **INF** | 5 | INF-06 claves del hosting de alcance fino |
+| **OBS** | 1 | OBS-02 un ataque en curso se ve · OBS-03 bitácora de acciones sensibles en los cuatro paneles · OBS-04 runbook de incidente ensayado · OBS-05 alguien se entera cuando sale un aviso del stack |
+| **LEY** | 2 | LEY-03 encargados y transferencias internacionales · LEY-04 notificación de incidentes · LEY-05 transparencia sobre el uso de IA · LEY-06 retención y borrado · LEY-07 datos biométricos |
+
+**El catálogo pasa de 31 a 87 tests, en 11 ejes.** El catálogo nunca se
+recorta: INF-01, INF-04 e INF-05 quedan y apuntan a los tests que los
+detallan.
+
+## 6. Lo que no espera a la batería
+
+La evaluación encontró seis puntos que conviene atender antes de terminar de
+reescribir el kit. Se informaron a SDN en la sesión del 2026-12-01 y **no se
+detallan acá**: el repositorio es público (K2). Entran al registro como
+hallazgos en el bloque 1.
+
+## 7. Ejecución, en bloques
+
+Code planifica y coordina; el desarrollo, el QA y las corridas van con
+agentes en paralelo. Cada bloque cierra con su línea en la bitácora.
+
+| Bloque | Qué | Depende de |
+|---|---|---|
+| 0 | Decisiones K1 a K9, de a una | SDN |
+| 1 | **Urgentes**: los seis puntos de la sección 6, cada uno con su hallazgo, su corrección y su test | K2, K6 |
+| 2 | **El kit**: renombre, método v2, estándares, ejes y tests nuevos, motor, tablero, skill. Verificación en fuente primaria de lo externo | K1, K4, K5 |
+| 3 | **Re-relevamiento**: configuración, activos y actores con SDN, mapa generado del código con su test de caducidad, amenazas v2, alcance de la iteración 2 | bloque 2 |
+| 4 | **Batería completa**, por eje: revisión y estático en local; dinámico contra Pruebas por el dominio nuevo; configuración por las API de Cloudflare, Render y GitHub | K3, K6 |
+| 5 | Clasificación con SDN de a un hallazgo, correcciones por ranking, verificación | bloque 4 |
+| 6 | Vigilancia andando: tarea diaria, avisos, re-verificación en cada promoción | bloque 2 |
+
+Los bloques 1 y 2 pueden ir en paralelo (K7).
+
+## 8. Decisiones a tomar (de a una)
+
+| # | Tema | Recomendación de Code |
+|---|---|---|
+| K7 | Por dónde se arranca | urgentes y kit en paralelo |
+| K2 | Dónde vive el registro de hallazgos abiertos | fuera del repositorio público |
+| K6 | Cómo corre Code lo dinámico y lo de configuración | abrir la red de la sesión solo a los hosts del ecosistema, con token de solo lectura de Cloudflare |
+| K3 | Dónde se corre lo destructivo | un entorno descartable, no Pruebas |
+| K1 | Qué significa XSSK y hasta dónde llega el renombre | renombre completo de lo vigente |
+| K4 | Ejes nuevos PER y CAD | sí, los dos |
+| K5 | Plazos de corrección por nivel | Crítico 48 h, Alto 7 días, Medio 30, Bajo 90 |
+| K8 | PBKDF2 a 300.000 frente a la guía de 600.000 | registrarlo como excepción aceptada, con la medición y fecha de revisión |
+| K9 | Estándares nuevos: migrar todo o solo lo nuevo | migrar todo, conservando las referencias viejas |
+
+### Respondidas
+
+(ninguna todavía)

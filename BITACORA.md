@@ -386,3 +386,9 @@ reordena lo anterior. Después: `python generar_bitacora.py` regenera
 | 2026-11-29 | Code | XSII | **Tutorial de La Bancaria en Recursos**: capturas rehechas contra la pantalla final (navegación única, detalle del control, padrón flexible), textos al día y una versión en un solo archivo, sin cajas de opinión, catalogada en Recursos de `/entornos`. Plataforma 0.88.02 | `recursos/xsii-tutorial-bancaria.html`, `recursos.py`, `docs/xsii/tutorial-bancaria/` (`armar.py --recursos`), `test_recursos.py` | SDN |
 | 2026-11-29 | Code | XSII | **Tutorial interno de XSII, recorrido completo** (cierra el bloque 7 y el plan): 27 pasos y 68 capturas rehechas contra la pantalla final, textos al día y en tono neutral. Plataforma 0.88.03 | `docs/xsii/tutorial/` (`pasos.json`, `capturar.js`, `capturar_mesa.js`, `capturas/`), `recursos/xsii-tutorial.html`, `recursos.py`; HISTORIAL.md «XSII: el tutorial interno, con el recorrido completo» | SDN |
 | 2026-11-30 | Code | XSII | **XSII: «Marcar como pendiente» y «Reverificar»** en la ficha: una tarea hecha se puede volver a pendiente con motivo y registro, y el control se puede correr otra vez en el momento. QA independiente con tres defectos corregidos. Plataforma 0.89.01 | `xsii/motor/estados.py`, `xsii/proyectos/colm3na/vista.py`, `db.py`, `main.py`, `static/xsii/`, `docs/xsii/API.md`, `test_xsii_reabrir.py` y `_qa`; HISTORIAL.md «XSII: marcar como pendiente y reverificar» | SDN |
+
+## 2026-12 — XSSK: revisión del kit de seguridad
+
+| Fecha | Herr. | Módulo | Qué se hizo | Dónde | Quién |
+|---|---|---|---|---|---|
+| 2026-12-01 | Code | XSSK | **Evaluación de XSK frente a lo publicado desde septiembre** (pedido de SDN): dónde quedó el kit, qué cambió afuera y la propuesta de adecuaciones y agregados para pasar a XSSK (vigilancia continua, ejes Perímetro y Cadena de suministro, catálogo de 31 a 87 tests). Propuesta a acordar: no se ejecutó nada | `PLAN_XSSK.md`; `docs/INDICE.md` | SDN |
