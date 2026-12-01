@@ -312,7 +312,6 @@ sus pruebas (K10).
 
 | # | Tema | Recomendación de Code |
 |---|---|---|
-| K3 | Dónde se corre lo destructivo | un entorno descartable, no Pruebas |
 | K1 | Qué significa XSSK y hasta dónde llega el renombre | renombre completo de lo vigente |
 | K4 | Ejes nuevos PER y CAD | sí, los dos |
 | K5 | Plazos de corrección por nivel | Crítico 48 h, Alto 7 días, Medio 30, Bajo 90 |
@@ -322,6 +321,13 @@ sus pruebas (K10).
 
 ### Respondidas
 
+- **K3 — Dónde se corre lo destructivo** (SDN, 2026-12-01): **en dos
+  lugares, según el test, y nunca en Pruebas ni en la Demo**. Lo que rompe
+  datos o prueba lógica (fuerza bruta de ingresos, escrituras) corre en
+  local, con Docker, sobre la demo y los lotes. La carga y lo que necesita la
+  infraestructura real corren en un servicio de Render descartable, con su
+  base, que se crea para la corrida y se borra al terminar. `configuracion.md`
+  deja de listar a Pruebas como entorno destructivo en el bloque 1.
 - **K2 — Dónde vive el registro de hallazgos abiertos** (SDN, 2026-12-01):
   **en un repositorio privado aparte**. Ahí van los hallazgos abiertos, con
   sus pasos para reproducirlos, y las corridas. En este repositorio queda una
