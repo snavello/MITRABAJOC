@@ -1311,6 +1311,14 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     Aceptado (22 hallazgos); bloquean 3: H-0019 (claves semilla públicas),
     H-0008 (perímetro) y H-0020 (regularizar la Demo). La solapa Seguridad
     ya no tiene "Cómo seguir": lo pendiente se lee en "Estado de resolución".
+    **XSSK (2026-12-01, propuesta a acordar, rama `sprint/xssk`)**:
+    [`PLAN_XSSK.md`](PLAN_XSSK.md) revisa el kit contra lo que cambió desde
+    septiembre (vigilancia continua, ejes Perímetro y Cadena de suministro,
+    catálogo de 31 a 87 tests, decisiones K1 a K10; solo K6 respondida: lo de
+    red se corre desde la PC de SDN). La comprobación en solo lectura quedó
+    hecha en lo que no pide red (plan, sección 1.1); **los hallazgos abiertos
+    no se escriben en el repositorio, que es público, hasta decidir K2**: las
+    notas van en `xssk-trabajo/` (fuera de git).
 
 27. **Sala de mando: el esquema físico de la plataforma, vivo** (2026-09-21,
     rama `feature/esquema-fisico`): el boceto en papel de Sd llevado a una
