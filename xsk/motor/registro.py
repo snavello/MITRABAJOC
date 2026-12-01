@@ -484,6 +484,13 @@ def estado_proyecto(nombre: str) -> dict:
     carpeta = carpeta_proyecto(nombre)
     hallazgos = leer_hallazgos(carpeta / "hallazgos")
     corridas = leer_corridas(carpeta / "corridas")
+    # Un mapa que no se puede leer no tumba el tablero: se anota el motivo y el
+    # criterio `mapa_vigente` queda en no cumple. El resto del registro sí
+    # falla fuerte, porque de él salen el ranking y los plazos.
+    try:
+        mapa, mapa_error = leer_mapa(carpeta), ""
+    except ErrorRegistro as e:
+        mapa, mapa_error = None, str(e)
     return {
         "proyecto": nombre,
         "avance": leer_avance(carpeta),
@@ -496,5 +503,6 @@ def estado_proyecto(nombre: str) -> dict:
         "ultimo_por_test": ultimo_resultado_por_test(corridas),
         "ultima_corrida_por_eje": ultima_corrida_por_eje(corridas),
         "configuracion": leer_configuracion(carpeta),
-        "mapa": leer_mapa(carpeta),
+        "mapa": mapa,
+        "mapa_error": mapa_error,
     }

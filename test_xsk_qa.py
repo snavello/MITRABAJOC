@@ -385,3 +385,24 @@ def test_lo_que_agrega_el_kit_no_lleva_identificadores_de_avisos_de_seguridad():
         if "corridas" in f.parts or "hallazgos" in f.parts:
             continue                      # registros históricos
         assert not re.search(r"\b(CVE-\d{4}-\d+|GHSA-[\w-]+|PYSEC-\d+)", f.read_text(encoding="utf-8")), f
+
+
+def test_un_mapa_ilegible_no_tumba_el_tablero(tmp_path, monkeypatch):
+    """Un `mapa.md` sin cabecera o con la fecha mal escrita deja el criterio en
+    no cumple, con el motivo, en vez de romper toda la página."""
+    import shutil
+    from xsk.motor import tablero as tb
+    origen = r.carpeta_proyecto("mitrabajo")
+    copia = tmp_path / "mitrabajo"
+    shutil.copytree(origen, copia)
+    monkeypatch.setattr(r, "carpeta_proyecto", lambda nombre: copia)
+    for contenido in ("# solo texto\n", "---\ngenerado: la semana pasada\n---\n"):
+        (copia / "mapa.md").write_text(contenido, encoding="utf-8")
+        est = r.estado_proyecto("mitrabajo")
+        assert est["mapa"] is None and "mapa.md" in est["mapa_error"]
+        for hoy in ("2026-12-01", None):
+            t = tb.tablero("mitrabajo", hoy=hoy)
+            c = next(x for x in t["criterios_salida"] if x["clave"] == "mapa_vigente")
+            assert c["estado"] == "no_cumple" and "no se pudo leer" in c["detalle"]
+            assert t["puede_salir"] is False
+            assert t["antiguedad"]["mapa"] == {"generado": "", "dias": None}

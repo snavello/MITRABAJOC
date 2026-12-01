@@ -141,7 +141,10 @@ def _criterios_de_salida(est: dict, hoy, desde, ultima_eje: dict) -> list[dict]:
 
     # 7. Mapa vigente.
     txt = f"El mapa de la superficie se generó hace {VIGENCIA_MAPA_DIAS} días o menos."
-    if hoy is None:
+    if est.get("mapa_error"):
+        out.append(_criterio("mapa_vigente", txt, "no_cumple",
+                             "El mapa no se pudo leer: " + est["mapa_error"]))
+    elif hoy is None:
         out.append(_sin_dato("mapa_vigente", txt))
     else:
         m = est["mapa"]
