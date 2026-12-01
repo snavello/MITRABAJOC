@@ -289,7 +289,7 @@ agentes en paralelo. Cada bloque cierra con su línea en la bitácora.
 | 5 | Clasificación con SDN de a un hallazgo, correcciones por ranking, verificación | bloque 4 |
 | 6 | Vigilancia andando: tarea diaria, avisos, re-verificación en cada promoción | bloque 2 |
 
-Los bloques 1 y 2 pueden ir en paralelo (K7).
+Los bloques 1 y 2 van en paralelo (K7, respondida).
 
 **Lo que le falta al bloque 0**, todo de solo lectura y desde una sesión que
 corra de verdad en la PC: qué devuelven Pruebas y Demo por su dominio y por
@@ -312,7 +312,6 @@ sus pruebas (K10).
 
 | # | Tema | Recomendación de Code |
 |---|---|---|
-| K7 | Por dónde se arranca | urgentes y kit en paralelo |
 | K2 | Dónde vive el registro de hallazgos abiertos | fuera del repositorio público |
 | K3 | Dónde se corre lo destructivo | un entorno descartable, no Pruebas |
 | K1 | Qué significa XSSK y hasta dónde llega el renombre | renombre completo de lo vigente |
@@ -324,6 +323,11 @@ sus pruebas (K10).
 
 ### Respondidas
 
+- **K7 — Por dónde se arranca** (SDN, 2026-12-01): **urgentes y kit en
+  paralelo**. Los bloques 1 y 2 corren a la vez: los urgentes no dependen del
+  kit nuevo y varios se pueden empezar sin red. Se decidió con los seis
+  puntos ya confirmados en el código y lo de red todavía sin comprobar: eso
+  puede cambiar la gravedad de alguno, no la lista.
 - **K6 — Cómo corre Code lo dinámico y lo de configuración** (SDN,
   2026-12-01): **desde una sesión de Code en la PC de SDN**, que tiene
   acceso a todo (Pruebas y Demo por la red, las claves del `.env`, `gh`
