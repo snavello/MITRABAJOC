@@ -704,6 +704,8 @@ REFERENCIAS = {
     # Herramienta de verificación de identidad (Entornos): no da de alta nada; el
     # CUIL es el dato que se está verificando y el motor informa si no es válido.
     "api_identidad_verificar",
+    # Afiliación en línea de prueba (Entornos): igual, no da de alta nada.
+    "api_afiliacion_verificar",
 }
 # Un campo llamado `usuario` que no es un CUIL: el alias de un usuario nominal
 # de plataforma ("jperez").

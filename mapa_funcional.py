@@ -116,7 +116,7 @@ FUNCIONALIDADES = [
     ("Entornos", "Fiesta: Checkout simulado de MercadoPago", r"^/(fiesta|api/fiesta)/mp-simulado", "fiesta_mp_simulado.html"),
     ("Entornos", "Fiesta: Entrada y verificación del QR", r"^/(fiesta/(entrada|e)/|api/fiesta/entrada)", "fiesta_entrada.html"),
     ("Entornos", "Fiesta: App del afiliado (reserva y pago)", r"^/(fiesta($|/)|api/fiesta)", "fiesta_afiliado.html"),
-    ("Entornos", "Herramientas (Calculadora bancaria, Asistente de trámites, Laboratorio de modelos, Verificación de identidad)", r"^/(entornos|api/entornos)/herramientas", None),
+    ("Entornos", "Herramientas (Calculadora bancaria, Asistente de trámites, Laboratorio de modelos, Verificación de identidad, Afiliación prueba)", r"^/(entornos|api/entornos)/herramientas", None),
 ]
 
 NOMBRES = {
