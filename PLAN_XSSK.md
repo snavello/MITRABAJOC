@@ -22,6 +22,9 @@ evaluación de adecuaciones y agregados; después la ejecución.
 | API de GitHub (solo lectura) | configuración del repositorio | firme |
 | Cuatro investigaciones en la web (stack, cadena de suministro, perímetro y terceros, estándares/IA/ley) | qué cambió afuera desde septiembre | **por verificar**: salieron de resúmenes de búsqueda; las páginas oficiales (OWASP, NIST, Cloudflare, Render, PostgreSQL, Python) no se pudieron abrir desde la sesión |
 
+Las pistas de esas cuatro investigaciones, con dónde confirmar cada una, están
+en `docs/chat/2026-12-01-xssk-pistas-externas.md`.
+
 Dos límites que condicionan la ejecución:
 
 - **Desde una sesión de Code en la nube no se llega a Pruebas** (ni por el
@@ -213,7 +216,7 @@ agentes en paralelo. Cada bloque cierra con su línea en la bitácora.
 
 | Bloque | Qué | Depende de |
 |---|---|---|
-| 0 | Decisiones K1 a K9, de a una | SDN |
+| 0 | Comprobación con acceso real, en solo lectura, de lo que la evaluación dejó sin verificar; después, las decisiones, de a una | SDN, K6 |
 | 1 | **Urgentes**: los seis puntos de la sección 6, cada uno con su hallazgo, su corrección y su test | K2, K6 |
 | 2 | **El kit**: renombre, método v2, estándares, ejes y tests nuevos, motor, tablero, skill. Verificación en fuente primaria de lo externo | K1, K4, K5 |
 | 3 | **Re-relevamiento**: configuración, activos y actores con SDN, mapa generado del código con su test de caducidad, amenazas v2, alcance de la iteración 2 | bloque 2 |
@@ -229,7 +232,6 @@ Los bloques 1 y 2 pueden ir en paralelo (K7).
 |---|---|---|
 | K7 | Por dónde se arranca | urgentes y kit en paralelo |
 | K2 | Dónde vive el registro de hallazgos abiertos | fuera del repositorio público |
-| K6 | Cómo corre Code lo dinámico y lo de configuración | abrir la red de la sesión solo a los hosts del ecosistema, con token de solo lectura de Cloudflare |
 | K3 | Dónde se corre lo destructivo | un entorno descartable, no Pruebas |
 | K1 | Qué significa XSSK y hasta dónde llega el renombre | renombre completo de lo vigente |
 | K4 | Ejes nuevos PER y CAD | sí, los dos |
@@ -239,4 +241,10 @@ Los bloques 1 y 2 pueden ir en paralelo (K7).
 
 ### Respondidas
 
-(ninguna todavía)
+- **K6 — Cómo corre Code lo dinámico y lo de configuración** (SDN,
+  2026-12-01): **desde una sesión de Code en la PC de SDN**, que tiene
+  acceso a todo (Pruebas y Demo por la red, las claves del `.env`, `gh`
+  autenticado). La ejecución espera a esa sesión; no se abre la red de las
+  sesiones en la nube. Esa sesión empieza por comprobar, en solo lectura,
+  lo que esta evaluación no pudo comprobar. Queda por definir, en el
+  bloque 6, desde dónde corre la vigilancia diaria.
