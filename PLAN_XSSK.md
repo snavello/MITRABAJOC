@@ -312,7 +312,6 @@ sus pruebas (K10).
 
 | # | Tema | Recomendación de Code |
 |---|---|---|
-| K4 | Ejes nuevos PER y CAD | sí, los dos |
 | K5 | Plazos de corrección por nivel | Crítico 48 h, Alto 7 días, Medio 30, Bajo 90 |
 | K8 | PBKDF2 a 300.000 frente a la guía de 600.000 | registrarlo como excepción aceptada, con la medición y fecha de revisión |
 | K9 | Estándares nuevos: migrar todo o solo lo nuevo | migrar todo, conservando las referencias viejas |
@@ -320,6 +319,10 @@ sus pruebas (K10).
 
 ### Respondidas
 
+- **K4 — Ejes nuevos PER y CAD** (SDN, 2026-12-01): **sí, los dos**.
+  Perímetro y Cadena de suministro pasan a ser ejes propios, con sus diez
+  tests cada uno; el kit queda con once ejes. INF-01, INF-04 e INF-05 se
+  conservan y apuntan a los tests que los detallan.
 - **K1, primera parte — Qué significa XSSK** (SDN, 2026-12-01): **XSanders
   Security Kit**, el mismo nombre de siempre. Cambia solo la sigla: XS + SK,
   como las otras piezas de la suite (XSD, XSII, XS TIK).
