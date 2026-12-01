@@ -16,6 +16,7 @@ import threading
 from collections import OrderedDict
 from io import BytesIO
 
+import imagenes
 from PIL import Image, ImageChops, UnidentifiedImageError
 
 MARGEN = 0.03           # del lado largo del dibujo, alrededor
@@ -62,7 +63,7 @@ def recortar(datos: bytes, mime: str) -> tuple[bytes, str]:
     if not datos or "svg" in (mime or "").lower():
         return datos, mime
     try:
-        img = Image.open(BytesIO(datos))      # perezoso: todavía no decodifica
+        img = imagenes.abrir_imagen(datos)    # perezoso: todavía no decodifica
         if img.width * img.height > PIXELES_MAXIMOS:
             return datos, mime
         img.load()
@@ -162,7 +163,7 @@ def monocromo(datos: bytes, mime: str, color: str = "#ffffff") -> tuple[bytes, s
     if not datos or "svg" in (mime or "").lower():
         return datos, mime
     try:
-        img = Image.open(BytesIO(datos))
+        img = imagenes.abrir_imagen(datos)
         if img.width * img.height > PIXELES_MAXIMOS:
             return datos, mime
         img.load()

@@ -38,6 +38,60 @@ LADO_MAXIMO_LECTURA = 2000
 PIXELES_MAXIMOS_LECTURA_JPEG = 40_000_000
 PIXELES_MAXIMOS_LECTURA = 16_000_000
 
+# --- Formatos que la app abre ---------------------------------------------------
+# Pillow trae decodificadores para decenas de formatos; la app solo ofrece
+# JPG, PNG, WEBP y GIF (un MPO, el JPEG de más de un cuadro que guardan algunos
+# teléfonos, se abre como JPEG: no necesita entrada propia). Todo lo demás se rechaza igual que un archivo que no es imagen.
+# TODA apertura de bytes que llegan de una persona pasa por `abrir_imagen`.
+FORMATOS_PERMITIDOS = ("JPEG", "PNG", "WEBP", "GIF")
+# Las puertas que no ofrecen GIF (fotos de portada, lectura de documentos).
+FORMATOS_FOTO = ("JPEG", "PNG", "WEBP")
+
+_SOF_ADMITIDOS = {0xC0, 0xC1, 0xC2}      # baseline, extendido y progresivo
+_SIN_LONGITUD = set(range(0xD0, 0xD8)) | {0x01, 0xD8}
+
+
+def jpeg_admitido(datos: bytes) -> bool:
+    """True si el JPEG usa una codificación común: baseline, extendida o
+    progresiva, con la tabla de Huffman. Recorre los marcadores hasta el primer
+    SOF sin decodificar nada. Cualquier otra variante (sin pérdida, aritmética,
+    jerárquica) o una cabecera que no se puede seguir da False."""
+    if datos[:2] != b"\xff\xd8":
+        return False
+    i, n = 2, len(datos)
+    while i + 1 < n:
+        if datos[i] != 0xFF:
+            return False
+        while i < n and datos[i] == 0xFF:   # relleno
+            i += 1
+        if i >= n:
+            return False
+        m = datos[i]
+        i += 1
+        if m in _SOF_ADMITIDOS:
+            return True
+        if 0xC3 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+            return False                     # otro SOF: no es de los admitidos
+        if m == 0xDA or m == 0xD9:           # empieza el escaneo sin haber visto SOF
+            return False
+        if m in _SIN_LONGITUD:
+            continue
+        if i + 2 > n:
+            return False
+        i += int.from_bytes(datos[i:i + 2], "big")
+    return False
+
+
+def abrir_imagen(datos: bytes, formatos=FORMATOS_PERMITIDOS) -> Image.Image:
+    """Abre (perezoso) bytes subidos por una persona, solo con los `formatos`
+    dados. Un formato que no está en la lista, o un JPEG de una variante no
+    admitida, da UnidentifiedImageError: el mismo caso que un archivo que no es
+    una imagen. Se decide antes de decodificar nada."""
+    if datos[:2] == b"\xff\xd8" and not jpeg_admitido(datos):
+        raise UnidentifiedImageError("JPEG de una variante no admitida")
+    return Image.open(BytesIO(datos), formats=list(formatos))
+
+
 # lado: tope del lado mayor en px; calidad: webp; svg: si admite SVG.
 PERFILES = {
     "logo":        {"lado": 512,  "calidad": 85, "svg": True},
@@ -112,7 +166,7 @@ def achicar(datos: bytes, perfil: str, nombre: str = "") -> dict:
         return {"datos": datos, "mime": MIME_SVG, "ancho": 0, "alto": 0,
                 "bytes_original": original}
     try:
-        imagen = Image.open(BytesIO(datos))
+        imagen = abrir_imagen(datos)
         if imagen.width * imagen.height > PIXELES_MAXIMOS:
             raise ImagenInvalida(
                 f"La imagen mide {imagen.width}x{imagen.height} px; el máximo es "

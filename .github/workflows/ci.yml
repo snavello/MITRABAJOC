@@ -89,12 +89,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: pip-audit de las dependencias
-        # Informativo por ahora: quedan las CVE de starlette, que se cierran con
-        # el salto mayor fastapi/starlette (follow-up de H-0014). Cuando eso
-        # entre, sacar continue-on-error para que la auditoría bloquee.
+        # Informativo por ahora: la auditoría pasa a frenar el PR cuando las
+        # librerías que todavía tienen avisos estén al día; ahí se saca
+        # continue-on-error. La herramienta va con versión fija.
         continue-on-error: true
         run: |
-          python -m pip install pip-audit
+          python -m pip install pip-audit==2.10.1
           python -m pip_audit -r requirements.txt --progress-spinner off
       - name: Ruff — errores de Python (no estilo)
         # FRENA (decisión de SDN, 2026-10-11). Solo las reglas de ruff.toml:
