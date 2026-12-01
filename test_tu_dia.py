@@ -5,7 +5,7 @@ Correr con: python -m pytest test_tu_dia.py -q
 """
 import json
 import os
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 os.environ.setdefault("PLATAFORMA_PASSWORD", "test-plataforma")
@@ -71,7 +71,10 @@ def _sin_red(monkeypatch):
         if "met.no" in url:
             return MET
         if "bcra" in url:
-            return {"results": [{"fecha": (HOY.replace(day=1)).isoformat(),
+            # La cotización simulada es la de AYER: el resumen solo toma cierres
+            # anteriores a hoy, así que una fechada el día 1 del mes hacía fallar
+            # este archivo cada primero de mes (el dólar desaparecía de la franja).
+            return {"results": [{"fecha": (HOY - timedelta(days=1)).isoformat(),
                                  "detalle": [{"codigoMoneda": "USD", "tipoCotizacion": 1500.0}]}]}
         raise AssertionError("pedido inesperado: " + url)
     monkeypatch.setattr(fuentes, "_pedir_json", falso)
