@@ -173,7 +173,7 @@ comprobar". Lo que la fuente corrigió ya está corregido acá.
 
 | # | Adecuación | Detalle |
 |---|---|---|
-| A1 | **Nombre** | XSK → XSSK en todo lo vigente (K1). Bitácora, historial, `PLAN_XSK.md` y las corridas viejas no se reescriben. Los hallazgos conservan su número. |
+| A1 | **Nombre** | XSSK solo hacia adelante (K1, respondida): lo nuevo nace con la sigla nueva y lo que existe queda como `xsk`. Nada se renombra ni se reescribe. Los hallazgos conservan su número. |
 | A2 | **Estándares** | Cada test y cada hallazgo referencian Top 10:2025, ASVS 5.0 y CWE; los de IA suman el Top 10 de LLM y el de agentes. Las referencias viejas se conservan en claves aparte (`owasp_2021`, `asvs_4`): nada se borra. |
 | A3 | **Vigilancia, etapa nueva** | Tres relojes. *El mundo cambia*: una tarea diaria audita dependencias y avisa por Telegram. *El sistema cambia*: el mapa no puede quedar viejo (A4) y toda funcionalidad nueva pasa por el kit (A5). *El tiempo pasa*: los `verificado` se re-corren en cada promoción a la demo y, como mucho, cada 30 días. |
 | A4 | **El mapa caduca** | Un test falla cerrado si una ruta, una cookie, un secreto o un servicio externo del código no figura en el mapa (mismo patrón que `test_fechas.py` o `test_imagenes.py`). El mapa pasa a generarse con un script, no a mano. |
@@ -283,7 +283,7 @@ agentes en paralelo. Cada bloque cierra con su línea en la bitácora.
 |---|---|---|
 | 0 | Comprobación con acceso real, en solo lectura, de lo que la evaluación dejó sin verificar; después, las decisiones, de a una. **Hecha en parte el 2026-12-01** (sección 1.1): falta todo lo que pide red | SDN, K6 |
 | 1 | **Urgentes**: los seis puntos de la sección 6, cada uno con su hallazgo, su corrección y su test | K2, K6 |
-| 2 | **El kit**: renombre, método v2, estándares, ejes y tests nuevos, motor, tablero, skill. Verificación en fuente primaria de lo externo | K1, K4, K5 |
+| 2 | **El kit**: método v2, estándares, ejes y tests nuevos, motor, tablero, skill, y el repositorio privado de hallazgos (K2). Sin renombre (K1) | K4, K5 |
 | 3 | **Re-relevamiento**: configuración, activos y actores con SDN, mapa generado del código con su test de caducidad, amenazas v2, alcance de la iteración 2 | bloque 2 |
 | 4 | **Batería completa**, por eje: revisión y estático en local; dinámico contra Pruebas por el dominio nuevo; configuración por las API de Cloudflare, Render y GitHub | K3, K6 |
 | 5 | Clasificación con SDN de a un hallazgo, correcciones por ranking, verificación | bloque 4 |
@@ -312,7 +312,6 @@ sus pruebas (K10).
 
 | # | Tema | Recomendación de Code |
 |---|---|---|
-| K1 | Hasta dónde llega el renombre (qué significa ya está respondido) | renombre completo de lo vigente |
 | K4 | Ejes nuevos PER y CAD | sí, los dos |
 | K5 | Plazos de corrección por nivel | Crítico 48 h, Alto 7 días, Medio 30, Bajo 90 |
 | K8 | PBKDF2 a 300.000 frente a la guía de 600.000 | registrarlo como excepción aceptada, con la medición y fecha de revisión |
@@ -323,8 +322,14 @@ sus pruebas (K10).
 
 - **K1, primera parte — Qué significa XSSK** (SDN, 2026-12-01): **XSanders
   Security Kit**, el mismo nombre de siempre. Cambia solo la sigla: XS + SK,
-  como las otras piezas de la suite (XSD, XSII, XS TIK). Falta la segunda
-  parte: hasta dónde llega el renombre.
+  como las otras piezas de la suite (XSD, XSII, XS TIK).
+- **K1, segunda parte — Hasta dónde llega el renombre** (SDN, 2026-12-01):
+  **solo hacia adelante**. SDN pidió lo más rápido y de menor riesgo, porque
+  el nombre no es importante. Lo nuevo nace XSSK (este plan, el repositorio
+  privado de hallazgos, los documentos y los textos que se escriban de acá en
+  más). Lo que existe no se renombra: la carpeta `xsk/`, sus imports, la
+  skill `xsk`, los tests, la variable del `.env` y los textos ya escritos
+  quedan como están. No se toca código de la app por el nombre.
 - **K3 — Dónde se corre lo destructivo** (SDN, 2026-12-01): **en dos
   lugares, según el test, y nunca en Pruebas ni en la Demo**. Lo que rompe
   datos o prueba lógica (fuerza bruta de ingresos, escrituras) corre en
