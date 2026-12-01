@@ -90,7 +90,7 @@ jobs:
           python-version: "3.12"
       - name: pip-audit de las dependencias
         # Informativo por ahora: la auditoría pasa a frenar el PR cuando las
-        # librerías que todavía tienen avisos estén al día; ahí se saca
+        # librerías estén al día; ahí se saca
         # continue-on-error. La herramienta va con versión fija.
         continue-on-error: true
         run: |

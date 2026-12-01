@@ -48,7 +48,7 @@ FORMATOS_PERMITIDOS = ("JPEG", "PNG", "WEBP", "GIF")
 FORMATOS_FOTO = ("JPEG", "PNG", "WEBP")
 
 _SOF_ADMITIDOS = {0xC0, 0xC1, 0xC2}      # baseline, extendido y progresivo
-_SIN_LONGITUD = set(range(0xD0, 0xD8)) | {0x01, 0xD8}
+_SIN_LONGITUD = set(range(0xD0, 0xD8)) | {0x00, 0x01, 0xD8}   # 0x00: FF 00 es relleno, no un marcador
 
 
 def jpeg_admitido(datos: bytes) -> bool:

@@ -204,16 +204,36 @@ def test_logos_sigue_recortando_un_png_con_margen():
 EXCLUIDAS = {".venv", "venv", "e2e", "carga", "docs", ".claude", ".git", "node_modules"}
 
 
+def _nombres_de_pil(arbol) -> set:
+    """Nombres con los que el archivo trae `PIL.Image` (Image, PIL, alias) y las
+    funciones `open` importadas sueltas."""
+    modulos, sueltas = {"Image"}, set()
+    for n in ast.walk(arbol):
+        if isinstance(n, ast.ImportFrom) and n.module == "PIL":
+            modulos |= {a.asname or a.name for a in n.names if a.name == "Image"}
+        elif isinstance(n, ast.ImportFrom) and n.module == "PIL.Image":
+            sueltas |= {a.asname or a.name for a in n.names if a.name == "open"}
+        elif isinstance(n, ast.Import):
+            modulos |= {a.asname for a in n.names if a.name == "PIL.Image" and a.asname}
+    return modulos, sueltas
+
+
 def _abre_sin_lista(ruta: Path) -> list:
     faltas = []
     arbol = ast.parse(ruta.read_text(encoding="utf-8"))
+    modulos, sueltas = _nombres_de_pil(arbol)
     for nodo in ast.walk(arbol):
-        if not (isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute)
-                and nodo.func.attr == "open"):
+        if not isinstance(nodo, ast.Call):
             continue
-        dueño = nodo.func.value
-        nombre = dueño.id if isinstance(dueño, ast.Name) else getattr(dueño, "attr", "")
-        if nombre == "Image" and not any(k.arg == "formats" for k in nodo.keywords):
+        if isinstance(nodo.func, ast.Name):
+            es = nodo.func.id in sueltas
+        elif isinstance(nodo.func, ast.Attribute) and nodo.func.attr == "open":
+            dueño = nodo.func.value
+            nombre = dueño.id if isinstance(dueño, ast.Name) else getattr(dueño, "attr", "")
+            es = nombre in modulos
+        else:
+            continue
+        if es and not any(k.arg == "formats" for k in nodo.keywords):
             faltas.append(nodo.lineno)
     return faltas
 
@@ -237,3 +257,10 @@ def test_el_detector_ve_una_apertura_sin_lista(tmp_path):
     f = tmp_path / "x.py"
     f.write_text("from PIL import Image\nImage.open(b)\nImage.open(b, formats=['PNG'])\n")
     assert _abre_sin_lista(f) == [2]
+
+
+def test_el_detector_ve_los_alias(tmp_path):
+    f = tmp_path / "x.py"
+    f.write_text("from PIL import Image as I\nimport PIL.Image as P\nfrom PIL.Image import open as abrir\n"
+                 "import PIL\nI.open(b)\nP.open(b)\nabrir(b)\nPIL.Image.open(b)\nP.open(b, formats=['PNG'])\n")
+    assert _abre_sin_lista(f) == [5, 6, 7, 8]
