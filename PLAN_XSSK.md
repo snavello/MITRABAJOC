@@ -312,7 +312,7 @@ sus pruebas (K10).
 
 | # | Tema | Recomendación de Code |
 |---|---|---|
-| K1 | Qué significa XSSK y hasta dónde llega el renombre | renombre completo de lo vigente |
+| K1 | Hasta dónde llega el renombre (qué significa ya está respondido) | renombre completo de lo vigente |
 | K4 | Ejes nuevos PER y CAD | sí, los dos |
 | K5 | Plazos de corrección por nivel | Crítico 48 h, Alto 7 días, Medio 30, Bajo 90 |
 | K8 | PBKDF2 a 300.000 frente a la guía de 600.000 | registrarlo como excepción aceptada, con la medición y fecha de revisión |
@@ -321,6 +321,10 @@ sus pruebas (K10).
 
 ### Respondidas
 
+- **K1, primera parte — Qué significa XSSK** (SDN, 2026-12-01): **XSanders
+  Security Kit**, el mismo nombre de siempre. Cambia solo la sigla: XS + SK,
+  como las otras piezas de la suite (XSD, XSII, XS TIK). Falta la segunda
+  parte: hasta dónde llega el renombre.
 - **K3 — Dónde se corre lo destructivo** (SDN, 2026-12-01): **en dos
   lugares, según el test, y nunca en Pruebas ni en la Demo**. Lo que rompe
   datos o prueba lógica (fuerza bruta de ingresos, escrituras) corre en
