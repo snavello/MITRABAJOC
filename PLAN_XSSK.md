@@ -312,11 +312,16 @@ sus pruebas (K10).
 
 | # | Tema | Recomendación de Code |
 |---|---|---|
-| K9 | Estándares nuevos: migrar todo o solo lo nuevo | migrar todo, conservando las referencias viejas |
 | K10 | Dependencias: una sola subida o en dos pasos | dos pasos: mitigar ya lo que no necesita subir nada, y subir las librerías con sus pruebas y la medición del convenio repetida |
 
 ### Respondidas
 
+- **K9 — Estándares nuevos** (SDN, 2026-12-01): **migrar todo, conservando
+  las referencias viejas**. Los 31 tests y los 23 hallazgos suman la
+  referencia a Top 10:2025 y ASVS 5.0; la de 2021 y 4.0 queda en claves
+  aparte y nada se borra. Se hace con un script sobre los dos mapeos (el de
+  ASVS viene en su repositorio; el del Top 10 es una tabla de diez filas) y
+  una revisión. Lo nuevo nace ya con los estándares vigentes.
 - **K8 — PBKDF2 a 300.000 frente a la guía de 600.000** (SDN, 2026-12-01):
   **excepción aceptada y registrada**. H-0009 deja de figurar como
   solucionado y pasa a aceptado, con el motivo (la medición del 2026-11-05:
