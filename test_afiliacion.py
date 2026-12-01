@@ -21,7 +21,7 @@ def _recibo(**cambios):
 def test_antiguedad_del_periodo():
     assert a.meses_de_antiguedad("2026-12", HOY) == 0
     assert a.meses_de_antiguedad("2026-06", HOY) == 6
-    assert a.meses_de_antiguedad("2026-05", HOY) == 7
+    assert a.meses_de_antiguedad("2023-12", HOY) == 36
     assert a.meses_de_antiguedad("2027-01", HOY) == -1
     assert a.meses_de_antiguedad("10/2026", HOY) == 2          # MM/AAAA también vale
     assert a.meses_de_antiguedad("2025-12", HOY) == 12          # cruza el año
@@ -44,10 +44,16 @@ def test_recibo_de_otra_persona_se_rechaza():
 
 
 def test_recibo_viejo_o_del_futuro_se_rechaza():
-    assert a.chequear_recibo(_recibo(periodo="2026-05"), DECLARADO, HOY)["estado"] == "rechazado"
+    assert a.chequear_recibo(_recibo(periodo="2023-11"), DECLARADO, HOY)["estado"] == "rechazado"
     assert a.chequear_recibo(_recibo(periodo="2027-02"), DECLARADO, HOY)["estado"] == "rechazado"
-    # justo en el límite: seis meses sí pasa
-    assert a.chequear_recibo(_recibo(periodo="2026-06"), DECLARADO, HOY)["estado"] == "aprobado"
+    # justo en el límite (36 meses) sí pasa
+    assert a.chequear_recibo(_recibo(periodo="2023-12"), DECLARADO, HOY)["estado"] == "aprobado"
+
+
+def test_el_tope_dicho_en_texto(monkeypatch):
+    for meses, texto in ((6, "6 meses"), (12, "1 año"), (36, "3 años")):
+        monkeypatch.setattr(a, "MESES_MAX_RECIBO", meses)
+        assert a.texto_antiguedad() == texto
 
 
 def test_nombre_distinto_se_rechaza_y_sin_nombre_se_revisa():

@@ -2164,12 +2164,12 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     `/entornos/herramientas/afiliacion-prueba`) con la marca de La Bancaria
     (el sindicato que se llame «Bancaria»; sin él, nombre y colores neutros) y
     un menú de delegado simulado. Recorrido: CUIL válido (módulo 11) y datos →
-    DNI frente y dorso → selfie → recibo de sueldo de **hasta 6 meses** (foto
+    DNI frente y dorso → selfie → recibo de sueldo de **hasta 3 años** (tope de prueba; la regla pensada es 6 meses, `afiliacion.MESES_MAX_RECIBO`) (foto
     o PDF) → verificación → **firma con el dedo** en un recuadro → cartel
     «Bienvenido/a X al sindicato Y». La verificación corre barato→caro y corta
     apenas algo se rechaza: datos locales → lectura del recibo con el mismo
     extractor y enmascarado de `/api/leer` (CUIL del recibo = el declarado,
-    nombre, antigüedad ≤ 6 meses, lectura incierta o adulteración → revisión)
+    nombre, antigüedad dentro del tope, lectura incierta o adulteración → revisión)
     → los cuatro pasos de `identidad.py` (Didit). Rechazado no deja firmar;
     «para revisar» deja firmar y avisa que queda para una persona del
     sindicato. **No se guarda nada**: ni imágenes, ni firma, ni resultado

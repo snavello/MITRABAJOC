@@ -12669,6 +12669,7 @@ def entornos_afiliacion(request: Request):
     return templates.TemplateResponse("afiliacion.html", {
         "request": request, "marca_plataforma": db.marca_plataforma(),
         "sindicato": _marca_afiliacion(), "api": API_AFILIACION,
+        "antiguedad": afiliacion.texto_antiguedad(),
     })
 
 

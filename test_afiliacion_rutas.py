@@ -123,7 +123,7 @@ def test_la_pagina_y_el_estado():
     r = c.get(PAGINA)
     assert r.status_code == 200 and "Afiliación en línea" in r.text
     e = c.get(API + "/estado").json()
-    assert e["configurado"] and e["sandbox"] and e["meses_recibo"] == 6
+    assert e["configurado"] and e["sandbox"] and e["meses_recibo"] == afiliacion.MESES_MAX_RECIBO
     assert [f["clave"] for f in e["fases"]] == ["local", "recibo", "documento", "vida", "cara", "renaper"]
     assert e["sindicato"]
 
@@ -160,7 +160,7 @@ def test_recibo_ajeno_o_viejo_corta_antes_de_didit(monkeypatch):
     r = c.post(API + "/verificar", data=DATOS, files=_archivos()).json()
     assert r["resultado"] == "rechazar" and r["puede_firmar"] is False
     assert _estados(r)["recibo"] == "rechazado" and _estados(r)["documento"] == "sin_correr"
-    _con_recibo(monkeypatch, _recibo(periodo="2026-03"))
+    _con_recibo(monkeypatch, _recibo(periodo="2023-03"))
     r = c.post(API + "/verificar", data=DATOS, files=_archivos()).json()
     assert r["resultado"] == "rechazar" and _estados(r)["recibo"] == "rechazado"
     assert llamadas == []                      # no se gastó ninguna llamada a Didit
@@ -245,4 +245,4 @@ def test_la_marca_de_la_bancaria_si_existe():
     marca = main._marca_afiliacion()
     assert marca["nombre"]
     assert marca["color_base"].startswith("#")
-    assert afiliacion.MESES_MAX_RECIBO == 6
+    assert afiliacion.MESES_MAX_RECIBO == 36

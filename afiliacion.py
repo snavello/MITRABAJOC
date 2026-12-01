@@ -15,7 +15,8 @@ import re
 import cuit
 import identidad
 
-MESES_MAX_RECIBO = 6
+# Para esta prueba son 3 años (pedido de SDN, 2026-12-01); la regla pensada es de 6 meses.
+MESES_MAX_RECIBO = 36
 TOPE_RECIBO_BYTES = 10 * 1024 * 1024
 TOPE_FIRMA_BYTES = 1024 * 1024
 FIRMA_TINTA_MINIMA = 150          # píxeles con trazo: un punto o un roce no es una firma
@@ -32,6 +33,15 @@ FASES = [
     ("cara", "Comparando la cara", True),
     ("renaper", "Consultando RENAPER", True),
 ]
+
+
+def texto_antiguedad() -> str:
+    """El tope dicho como lo lee una persona: «6 meses», «3 años»."""
+    m = MESES_MAX_RECIBO
+    if m % 12 == 0:
+        n = m // 12
+        return "%d %s" % (n, "año" if n == 1 else "años")
+    return "%d meses" % m
 
 
 def meses_de_antiguedad(periodo, hoy_texto: str):
@@ -95,10 +105,10 @@ def chequear_recibo(recibo: dict, declarado: dict, hoy_texto: str) -> dict:
     elif meses < 0:
         sumar("antiguedad", False, "El período del recibo es posterior a hoy.")
     elif meses > MESES_MAX_RECIBO:
-        sumar("antiguedad", False, "El recibo tiene más de %d meses." % MESES_MAX_RECIBO)
+        sumar("antiguedad", False, "El recibo tiene más de %s." % texto_antiguedad())
     else:
-        sumar("antiguedad", True, "El recibo tiene %d mes(es): está dentro de los %d permitidos."
-              % (meses, MESES_MAX_RECIBO))
+        sumar("antiguedad", True, "El recibo tiene %d mes(es): está dentro de los %s permitidos."
+              % (meses, texto_antiguedad()))
 
     alerta = recibo.get("alerta_adulteracion") or {}
     if alerta.get("detectada"):
