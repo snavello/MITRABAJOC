@@ -312,13 +312,18 @@ sus pruebas (K10).
 
 | # | Tema | Recomendación de Code |
 |---|---|---|
-| K5 | Plazos de corrección por nivel | Crítico 48 h, Alto 7 días, Medio 30, Bajo 90 |
 | K8 | PBKDF2 a 300.000 frente a la guía de 600.000 | registrarlo como excepción aceptada, con la medición y fecha de revisión |
 | K9 | Estándares nuevos: migrar todo o solo lo nuevo | migrar todo, conservando las referencias viejas |
 | K10 | Dependencias: una sola subida o en dos pasos | dos pasos: mitigar ya lo que no necesita subir nada, y subir las librerías con sus pruebas y la medición del convenio repetida |
 
 ### Respondidas
 
+- **K5 — Plazos de corrección por nivel** (SDN, 2026-12-01): **Crítico 7
+  días, Alto 30, Medio 90, Bajo sin plazo**. Code recomendaba plazos más
+  cortos (48 horas para un Crítico); SDN eligió los holgados. El plazo corre
+  desde que el hallazgo se clasifica. Si vence, avisa en la solapa Seguridad
+  y por Telegram; no bloquea nada por sí solo. Lo que no se llegue a corregir
+  se acepta con motivo y vencimiento, como ya dice el método.
 - **K4 — Ejes nuevos PER y CAD** (SDN, 2026-12-01): **sí, los dos**.
   Perímetro y Cadena de suministro pasan a ser ejes propios, con sus diez
   tests cada uno; el kit queda con once ejes. INF-01, INF-04 e INF-05 se
