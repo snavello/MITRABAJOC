@@ -10,13 +10,29 @@
   .xsk-banner.ok { border-color:color-mix(in srgb, var(--demo) 60%, transparent); background:color-mix(in srgb, var(--demo) 14%, rgba(255,255,255,.04)); }
   .xsk-banner.mal { border-color:#ff6b6b; background:rgba(255,107,107,.12); }
   .xsk-banner .n { font-family:var(--fuente-display); font-size:40px; line-height:1; }
-  /* Tira de las diez etapas */
+  /* Tira de las once etapas */
   .xsk-etapas { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 20px; }
   .xsk-et { flex:1 1 auto; min-width:64px; text-align:center; padding:8px 4px; border-radius:10px; font-size:10.5px;
     letter-spacing:.5px; text-transform:uppercase; border:1px solid rgba(255,255,255,.18); color:rgba(255,255,255,.55); }
   .xsk-et .num { font-family:var(--mono); font-size:15px; display:block; color:#fff; }
   .xsk-et.hecha { background:color-mix(in srgb, var(--demo) 18%, transparent); border-color:color-mix(in srgb, var(--demo) 50%, transparent); color:#fff; }
   .xsk-et.en_curso { background:color-mix(in srgb, var(--pruebas) 20%, transparent); border-color:var(--pruebas); color:#fff; }
+  /* Criterios de salida, plazos y antigüedad */
+  .xsk-crit { list-style:none; margin:0 0 20px; padding:0; display:grid; gap:6px; }
+  .xsk-crit li { display:flex; gap:10px; align-items:baseline; padding:8px 12px; border-radius:10px;
+    background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.1); font-size:13px; }
+  .xsk-crit .est { font-size:10.5px; font-weight:700; letter-spacing:.5px; text-transform:uppercase; white-space:nowrap;
+    padding:2px 9px; border-radius:999px; }
+  .xsk-crit .est.cumple { background:var(--demo); color:var(--demo-tinta); }
+  .xsk-crit .est.no_cumple { background:#ff8c42; color:#1b1508; }
+  .xsk-crit .est.sin_dato { background:rgba(255,255,255,.2); color:#fff; }
+  .xsk-crit .det { color:rgba(255,255,255,.6); font-size:12px; }
+  .xsk-plazo { font-size:11.5px; margin-top:3px; color:rgba(255,255,255,.6); }
+  .xsk-plazo.vencido { color:#ff6b6b; font-weight:700; }
+  .xsk-expl { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:999px; font-size:10.5px;
+    font-weight:700; letter-spacing:.5px; text-transform:uppercase; background:#ff3b3b; color:#fff; }
+  .xsk-eje .corr { font-size:11px; color:rgba(255,255,255,.55); margin-top:4px; }
+  .xsk-mapa { font-size:12.5px; color:rgba(255,255,255,.65); margin:0 0 20px; }
   /* Ranking */
   .xsk-tabla { width:100%; border-collapse:collapse; font-size:13px; }
   .xsk-tabla th { text-align:left; font-family:var(--mono); font-size:10px; letter-spacing:1px; text-transform:uppercase;
@@ -73,6 +89,7 @@
 
 <template id="xsk-plantilla">
   <div class="xsk-banner"><span class="n"></span><span class="txt"></span></div>
+  <ul class="xsk-crit"></ul>
 
   <h3 class="planes-titulo">Avance del método</h3>
   <div class="xsk-etapas"></div>
@@ -86,14 +103,19 @@
 
   <h3 class="planes-titulo">Cobertura por eje</h3>
   <div class="xsk-ejes"></div>
+  <p class="xsk-mapa"></p>
 
 </template>
 
 <script>
 (function () {
-  const ETAPAS = ['Config','Relevar','Mapa/Amenazas','Alcance','Herram.','Ejecución','Registro','Clasificar','Corregir','Seguir'];
+  const ETAPAS = ['Config','Relevar','Mapa/Amenazas','Alcance','Herram.','Ejecución','Registro','Clasificar','Corregir','Seguir','Vigilar'];
   let cargado = false;
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const fecha = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '';
+  const dias = n => Math.abs(n) === 1 ? '1 día' : Math.abs(n) + ' días';
+  const hace = n => n === 0 ? 'hoy' : n < 0 ? 'dentro de ' + dias(n) : 'hace ' + dias(n);
+  const ETIQ_CRIT = {cumple: 'cumple', no_cumple: 'no cumple', sin_dato: 'sin dato'};
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   async function cargar() {
     if (cargado) return; cargado = true;
@@ -116,23 +138,24 @@
     const cont = document.getElementById('xsk-cuerpo');
     const tpl = document.getElementById('xsk-plantilla').content.cloneNode(true);
 
-    // Banner: ¿puede salir a producción? El verde solo si YA se corrió la
-    // batería (sin corridas, "puede salir" mentiría: no se probó nada).
+    // Banner: ¿puede salir a producción? Solo si cumplen los siete criterios;
+    // un criterio sin dato (falta la fecha) no cuenta como cumplido.
     const banner = tpl.querySelector('.xsk-banner');
-    const bloquean = d.bloquean.length;
-    const sinCorrer = d.corridas.length === 0;
-    if (sinCorrer) {
-      banner.classList.add('mal');
-      banner.querySelector('.n').textContent = '…';
-      banner.querySelector('.txt').textContent = 'La batería todavía no se corrió: el estado de salida a producción se completa al ejecutar la iteración 1.';
-    } else {
-      banner.classList.add(d.puede_salir ? 'ok' : 'mal');
-      banner.querySelector('.n').textContent = d.puede_salir ? '✓' : bloquean;
-      banner.querySelector('.txt').textContent = d.puede_salir
-        ? 'Ningún hallazgo Crítico ni Alto sin corregir en los ejes evaluados.'
-        : (bloquean === 1 ? '1 hallazgo Crítico o Alto bloquea salir a producción.'
-                          : bloquean + ' hallazgos Críticos o Altos bloquean salir a producción.');
-    }
+    const crit = d.criterios_salida || [];
+    const faltan = crit.filter(c => c.estado !== 'cumple').length;
+    banner.classList.add(d.puede_salir ? 'ok' : 'mal');
+    banner.querySelector('.n').textContent = d.puede_salir ? '✓' : faltan;
+    banner.querySelector('.txt').textContent = d.puede_salir
+      ? 'Se cumplen los siete criterios de salida a producción.'
+      : (faltan === 1 ? 'Falta 1 de los 7 criterios de salida a producción.'
+                      : 'Faltan ' + faltan + ' de los 7 criterios de salida a producción.');
+    const lista = tpl.querySelector('.xsk-crit');
+    crit.forEach(c => {
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="est ' + esc(c.estado) + '">' + esc(ETIQ_CRIT[c.estado] || c.estado) + '</span>'
+        + '<span>' + esc(c.texto) + (c.detalle ? ' <span class="det">' + esc(c.detalle) + '</span>' : '') + '</span>';
+      lista.appendChild(li);
+    });
 
     // Tira de etapas
     const tira = tpl.querySelector('.xsk-etapas');
@@ -143,6 +166,14 @@
       tira.appendChild(e);
     });
 
+    // Plazo de corrección: «vence el dd/mm/aaaa, faltan N días» o «vencido hace N días».
+    const plazo = f => {
+      if (!f.vence || f.dias_restantes == null) return '';
+      return f.dias_restantes < 0
+        ? '<div class="xsk-plazo vencido">vencido hace ' + dias(f.dias_restantes) + '</div>'
+        : '<div class="xsk-plazo">' + (f.dias_restantes === 0 ? 'vence hoy (' + esc(fecha(f.vence)) + ')' : 'vence el ' + esc(fecha(f.vence)) + ', ' + (f.dias_restantes === 1 ? 'falta 1 día' : 'faltan ' + dias(f.dias_restantes))) + '</div>';
+    };
+
     // Ranking
     const rk = tpl.querySelector('.xsk-ranking');
     if (!d.ranking.length) {
@@ -152,7 +183,8 @@
       d.ranking.forEach(f => {
         h += '<tr><td class="id">' + esc(f.id) + '</td>'
           + '<td><span class="xsk-niv ' + esc(f.nivel) + '">' + esc(f.nivel) + ' ' + esc(f.riesgo) + '</span></td>'
-          + '<td>' + esc(f.titulo) + '</td>'
+
+          + '<td>' + esc(f.titulo) + (f.explotacion_activa ? '<span class="xsk-expl">explotación activa</span>' : '') + plazo(f) + '</td>'
           + '<td>' + esc(f.eje) + '</td>'
           + '<td>' + esc(f.complejidad) + '/5</td>'
           + '<td class="xsk-ref">' + esc(f.owasp) + (f.cwe ? '<br>' + esc(f.cwe) : '') + '</td></tr>';
@@ -188,16 +220,32 @@
       const total = tests.length;
       const sin = total - paso - fallo;
       const pct = x => total ? (x / total * 100) + '%' : '0%';
+      const ant = (d.antiguedad && d.antiguedad.por_eje && d.antiguedad.por_eje[sig]) || {};
+      const corrida = ant.ultima
+        ? 'última corrida: ' + esc(fecha(ant.ultima)) + (ant.dias != null ? ' (' + hace(ant.dias) + ')' : '')
+        : 'sin corridas';
       const div = document.createElement('div');
       div.className = 'xsk-eje';
       div.innerHTML = '<div class="sig">' + esc(sig) + '</div><div class="nom">' + esc(nom) + '</div>'
         + '<div class="barra"><i class="paso" style="width:' + pct(paso) + '"></i>'
         + '<i class="fallo" style="width:' + pct(fallo) + '"></i>'
         + '<i class="sin" style="width:' + pct(sin) + '"></i></div>'
+        + '<div class="corr">' + corrida + '</div>'
         + '<div class="cuenta">' + total + ' test' + (total === 1 ? '' : 's')
         + (total ? ' · ' + paso + ' ok · ' + fallo + ' falla · ' + sin + ' sin correr' : '') + '</div>';
       ejesCont.appendChild(div);
     });
+
+    const mp = d.antiguedad && d.antiguedad.mapa;
+    tpl.querySelector('.xsk-mapa').textContent = mp && mp.generado
+      ? 'Mapa de la superficie generado el ' + fecha(mp.generado) + (mp.dias != null ? ' (' + hace(mp.dias) + ').' : '.')
+      : 'Todavía no hay mapa de la superficie generado.';
+    const pz = d.plazos;
+    if (pz && (pz.vencidos || pz.proximos)) {
+      tpl.querySelector('.xsk-mapa').textContent += ' Plazos de corrección: '
+        + pz.vencidos + (pz.vencidos === 1 ? ' vencido, ' : ' vencidos, ')
+        + pz.proximos + ' por vencer' + ' en 7 días o menos.';
+    }
 
     cont.innerHTML = '';
     cont.appendChild(tpl);

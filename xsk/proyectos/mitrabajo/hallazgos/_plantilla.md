@@ -14,6 +14,8 @@ encontrado: 2026-01-01
 corrida: 2026-01-01-0000-IDS
 # owasp es el Top 10:2025 y asvs un requisito de ASVS 5.0 (ver xsk/motor/estandares.py).
 # Opcionales según el estado:
+# explotacion_activa: si|no  (hay explotación conocida en el mundo: sube la urgencia, no el riesgo)
+# Plazo de corrección: Crítico 7 días, Alto 30, Medio 90, Bajo sin plazo (desde `encontrado` o desde `plazos_desde` de configuracion.md, lo más tardío)
 # dueno: quien lo corrige
 # fecha_limite: AAAA-MM-DD (obligatoria en los Medios que salen a producción)
 # rama: fix/xsk-H-0000

@@ -12,6 +12,7 @@ asvs: V16.3.1
 asvs_4: V7.2.1
 cwe: CWE-778
 activo: V3, V1, V6
+salida: si
 ---
 
 ## Objetivo

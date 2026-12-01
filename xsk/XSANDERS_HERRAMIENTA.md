@@ -93,7 +93,7 @@ las últimas cuatro las agregó la iteración 1 (ver §10).
 
 ---
 
-## 3. El ciclo: diez etapas
+## 3. El ciclo: once etapas
 
 | Etapa | Nombre | Qué produce |
 |---|---|---|
@@ -107,6 +107,7 @@ las últimas cuatro las agregó la iteración 1 (ver §10).
 | 7 | Clasificación | probabilidad × daño y complejidad, **con la persona, de a uno** |
 | 8 | Corrección | una rama por hallazgo con su test de regresión; lo que no se corrige se acepta |
 | 9 | Registro continuo | una página muestra avance, ranking y cómo seguir; al cerrar la iteración se propone la siguiente |
+| 10 | Vigilancia | los tres relojes: el mundo cambia (avisos de dependencias), el sistema cambia (mapa al día, plan con sección de seguridad) y el tiempo pasa (re-correr lo verificado) |
 
 Es **iterativo**: la iteración 1 toma los ejes que bloquean salir; las
 siguientes cubren el resto con el sistema ya en uso. Cada iteración deja un
@@ -114,7 +115,7 @@ estado "presentable" aunque se corte ahí.
 
 ---
 
-## 4. Los nueve ejes
+## 4. Los once ejes
 
 El alcance se organiza por ejes, no por tests sueltos. Cualquier sistema web
 con usuarios y datos los tiene, aunque alguno quede vacío.
@@ -126,8 +127,10 @@ con usuarios y datos los tiene, aunque alguno quede vacío.
 | ENT | Entradas | inyección (SQL/plantilla/comando), XSS, CSRF, archivos subidos y cómo se sirven, redirección abierta, CORS |
 | IA | Superficie de la IA | inyección de prompt vía documento del usuario, costo/abuso, qué datos viajan al proveedor, qué se hace con la salida |
 | DAT | Datos y criptografía | secretos, hashing, backups, qué se loguea, cifrado en tránsito y reposo, retención |
-| DIS | Disponibilidad y abuso | rate limiting, cupos, DoS por CPU, perímetro/anti-DDoS |
-| INF | Infra y cadena de suministro | hosting, repositorio, dependencias, contenedores, CI, IaC |
+| DIS | Disponibilidad y abuso | rate limiting, cupos, DoS por CPU |
+| INF | Infraestructura | hosting, repositorio, contenedores, secretos de despliegue, IaC |
+| PER | Perímetro | DNS, proxy y anti-DDoS, cabeceras, origen cerrado detrás del perímetro |
+| CAD | Cadena de suministro y desarrollo con agentes | dependencias, CI, build, código escrito con agentes |
 | OBS | Detección y respuesta | qué se ve ante un ataque, registro de acciones, runbook de incidente |
 | LEY | Protección de datos | marco legal aplicable: clasificación, consentimiento, derechos, responsable vs encargado, retención |
 
@@ -227,7 +230,7 @@ xsk/
     alcance.md         qué ejes entran en cada iteración
     hallazgos/H-NNNN.md  uno por hallazgo (cabecera + cuerpo)
     corridas/*.md      una por corrida, con el resultado por test
-    avance.md          iteración, etapa, estado de las diez etapas, cómo seguir
+    avance.md          iteración, etapa, estado de las once etapas, cómo seguir
 ```
 
 El **motor** (`motor/registro.py` en el caso 0) es puro: valida cada archivo

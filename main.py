@@ -10600,7 +10600,7 @@ def api_entornos_xsanders(request: Request, proyecto: str = "mitrabajo"):
     """El tablero de XSK de un proyecto, en una sola llamada."""
     _exigir_xsanders(request)
     try:
-        return xsk_tablero.tablero(proyecto)
+        return xsk_tablero.tablero(proyecto, fechas.hoy())
     except XSKErrorRegistro as e:
         # Un archivo del registro mal formado: se dice cuál, no se rompe la página.
         raise HTTPException(500, f"El registro de XSK tiene un archivo mal formado: {e}")
@@ -10625,7 +10625,7 @@ def _esquema_datos(con_grafana: bool = False) -> dict:
     renov = observabilidad_panel.renovaciones()
     proximo = next((r for r in renov if r["dias"] >= 0), None) or (renov[0] if renov else None)
     try:
-        t = xsk_tablero.tablero("mitrabajo")
+        t = xsk_tablero.tablero("mitrabajo", fechas.hoy())
         seguridad = dict(t["por_resolucion"], bloquean=len(t["bloquean"]))
     except Exception:                       # registro mal formado: la Sala no se cae por esto
         seguridad = None

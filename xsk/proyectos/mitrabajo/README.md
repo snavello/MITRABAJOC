@@ -12,7 +12,7 @@ método; es el registro de este sistema.
 | `alcance.md` | 3 | qué ejes entran en cada iteración |
 | `hallazgos/` | 6–8 | un archivo por hallazgo, `H-NNNN.md` |
 | `corridas/` | 5 | un archivo por corrida, `AAAA-MM-DD-HHMM-EJE.md` |
-| `avance.md` | 9 | iteración y etapa actual, estado de las diez etapas, cómo seguir |
+| `avance.md` | 9, 10 | iteración y etapa actual, estado de las once etapas, cómo seguir |
 
 La página `/entornos/xsanders` lee esta carpeta con `xsk.motor.registro`.
 

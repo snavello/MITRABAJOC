@@ -4,7 +4,7 @@ prueba solo y se lleva a otro repositorio sin arrastrar nada.
 
 Todo archivo de XSK es Markdown con una cabecera de líneas `clave: valor`
 entre dos `---`. No se usa YAML de verdad a propósito: no hace falta una
-dependencia para leer diez claves, y el formato que se puede leer a ojo es el
+dependencia para leer unas pocas claves, y el formato que se puede leer a ojo es el
 que sobrevive cuando la herramienta no está.
 
 Principio "hechos, no derivados": los archivos guardan probabilidad, daño y
@@ -14,6 +14,7 @@ complejidad; el riesgo, el nivel y el ranking se calculan acá, al mostrarlos.
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 from pathlib import Path
 
 from . import estandares
@@ -57,6 +58,32 @@ RESOLUCION = {
 }
 
 
+# Plazos de corrección por nivel, en días (decisión K5). Cuentan desde que se
+# encontró el hallazgo o desde que la regla rige en el proyecto, lo que sea más
+# tarde. Un Bajo no tiene plazo. No hay prórroga: lo vencido se corrige o se
+# acepta con fecha (`aceptado` + `aceptado_hasta`).
+PLAZOS_DIAS = {"critico": 7, "alto": 30, "medio": 90, "bajo": None}
+
+
+_FECHA_ISO = re.compile(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:[ T][0-9].*)?$")
+
+
+def a_fecha(valor) -> date:
+    """Una fecha ISO (`AAAA-MM-DD`, con o sin hora a continuación) o un `date`
+    como `date`. El motor nunca pregunta qué día es: la fecha de hoy llega
+    siempre de afuera. Lo que no tiene esa forma (`2026-10-12abc`, `20261012`,
+    texto libre) se rechaza: una fecha a medias no se lee como si fuera firme."""
+    if isinstance(valor, date):
+        return valor if type(valor) is date else valor.date()
+    m = _FECHA_ISO.match(str(valor).strip())
+    try:
+        if m:
+            return date.fromisoformat(m.group(1))
+    except ValueError:
+        pass
+    raise ErrorRegistro(f"fecha {valor!r} no tiene la forma AAAA-MM-DD")
+
+
 def resolucion(estado: str) -> str:
     """El estado llano (solucionado/parcial/pendiente/aceptado) de un estado interno."""
     return RESOLUCION.get(estado, "pendiente")
@@ -72,10 +99,14 @@ CLAVES_HALLAZGO = (
     "probabilidad", "dano", "complejidad",
     "owasp", "asvs", "cwe", "encontrado", "corrida",
 )
+# `explotacion_activa: si|no` (opcional): hay explotación conocida en el mundo.
+# Sube la urgencia en el ranking, no el riesgo.
 CLAVES_TEST = (
     "id", "eje", "titulo", "tipo", "herramienta", "entorno", "destructivo",
     "owasp", "asvs", "cwe", "activo",
 )
+# `salida: si|no` (opcional): para salir a producción, su último resultado
+# tiene que ser `paso`.
 # Dónde puede correr un test (decisión K3). `pruebas` y `demo` son solo lectura.
 ENTORNOS_TEST = ("codigo", "local", "descartable", "pruebas", "demo")
 ENTORNOS_SOLO_LECTURA = ("pruebas", "demo")
@@ -191,6 +222,14 @@ def validar_hallazgo(h: dict) -> dict:
     for clave in ("probabilidad", "dano", "complejidad"):
         h[clave] = _entero_1_a_5(h, clave)
     _validar_referencias(h)
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", h["encontrado"]):
+        raise ErrorRegistro(f"{h['archivo']}: encontrado {h['encontrado']!r} no tiene la forma AAAA-MM-DD")
+    try:
+        date.fromisoformat(h["encontrado"])
+    except ValueError:
+        raise ErrorRegistro(f"{h['archivo']}: encontrado {h['encontrado']!r} no es una fecha real") from None
+    if h.get("explotacion_activa", "no") not in ("si", "no"):
+        raise ErrorRegistro(f"{h['archivo']}: explotacion_activa tiene que ser 'si' o 'no', no {h['explotacion_activa']!r}")
     if h["estado"] == "aceptado":
         _exigir(h, ("aceptado_por", "aceptado_hasta", "motivo"))
     return h
@@ -222,11 +261,42 @@ def leer_hallazgos(carpeta: Path) -> list[dict]:
     return hallazgos
 
 
+def explotacion_activa(h: dict) -> bool:
+    return h.get("explotacion_activa") == "si"
+
+
 def ranking(hallazgos: list[dict]) -> list[dict]:
-    """Los no cerrados, del más al menos urgente: riesgo descendente y, a
-    igual riesgo, complejidad ascendente (primero lo más fácil)."""
+    """Los no cerrados, del más al menos urgente: primero los que tienen
+    explotación activa, después riesgo descendente y, a igual riesgo,
+    complejidad ascendente (primero lo más fácil)."""
     abiertos = [h for h in hallazgos if h["estado"] in ESTADOS_NO_CERRADOS]
-    return sorted(abiertos, key=lambda h: (-h["riesgo"], h["complejidad"], h["id"]))
+    return sorted(abiertos, key=lambda h: (
+        0 if explotacion_activa(h) else 1, -h["riesgo"], h["complejidad"], h["id"]))
+
+
+def vencimiento(h: dict, desde=None) -> str | None:
+    """La fecha ISO en que vence el plazo de corrección de un hallazgo no
+    cerrado, o `None` (cerrado, o nivel Bajo, que no tiene plazo). La base es
+    la fecha más tardía entre `encontrado` y `desde` (la fecha desde la que
+    rige la regla en el proyecto)."""
+    if h["estado"] not in ESTADOS_NO_CERRADOS:
+        return None
+    dias = PLAZOS_DIAS[h.get("nivel") or nivel(riesgo(h))]
+    if dias is None:
+        return None
+    base = a_fecha(h["encontrado"])
+    if desde:
+        base = max(base, a_fecha(desde))
+    return (base + timedelta(days=dias)).isoformat()
+
+
+def dias_restantes(h: dict, hoy, desde=None) -> int | None:
+    """Días que faltan para el vencimiento; negativo = vencido. `None` si el
+    hallazgo no tiene plazo."""
+    v = vencimiento(h, desde)
+    if v is None:
+        return None
+    return (a_fecha(v) - a_fecha(hoy)).days
 
 
 def resumen(hallazgos: list[dict]) -> dict:
@@ -277,6 +347,8 @@ def validar_test(t: dict) -> dict:
             f"{t['archivo']}: un test destructivo no puede correr en {t['entorno']!r}: "
             f"va en local o en un entorno descartable")
     _validar_referencias(t)
+    if t.get("salida", "no") not in ("si", "no"):
+        raise ErrorRegistro(f"{t['archivo']}: salida tiene que ser 'si' o 'no', no {t['salida']!r}")
     if t.get("owasp_llm") and t["eje"] != "IA":
         raise ErrorRegistro(f"{t['archivo']}: owasp_llm solo va en los tests del eje IA, no en {t['eje']!r}")
     return t
@@ -333,6 +405,21 @@ def ultimo_resultado_por_test(corridas: list[dict]) -> dict[str, dict]:
     return ultimo
 
 
+def ultima_corrida_por_eje(corridas: list[dict]) -> dict[str, str | None]:
+    """Para cada eje, la fecha (`AAAA-MM-DD`) de la corrida más nueva que tiene
+    al menos un resultado de ese eje, o `None`. El eje de un resultado es el
+    prefijo del id de su test (`IDS-01` es de `IDS`): el `eje` que declara una
+    corrida es texto libre y no sirve."""
+    ultima: dict[str, str | None] = {e: None for e in EJES}
+    for c in corridas:
+        fecha = a_fecha(c["fecha"]).isoformat()
+        for r in c["resultados"]:
+            eje = r["test"].split("-")[0]
+            if eje in ultima and (ultima[eje] is None or fecha > ultima[eje]):
+                ultima[eje] = fecha
+    return ultima
+
+
 # --- Proyecto -----------------------------------------------------------------
 
 def carpeta_proyecto(nombre: str) -> Path:
@@ -343,21 +430,53 @@ def carpeta_proyecto(nombre: str) -> Path:
 
 
 ESTADOS_ETAPA = ("pendiente", "en_curso", "hecha")
-CLAVES_AVANCE = ("iteracion", "etapa_actual") + tuple(f"etapa{n}" for n in range(10))
+# Once etapas, de la 0 a la 10 (la 10 es la vigilancia).
+ETAPAS = 11
+CLAVES_AVANCE = ("iteracion", "etapa_actual") + tuple(f"etapa{n}" for n in range(ETAPAS))
 
 
 def leer_avance(carpeta: Path) -> dict:
     """`avance.md` del proyecto: en qué iteración y etapa está, y el estado de
-    cada una de las diez. El cuerpo es el texto libre de "cómo seguir"."""
+    cada una de las once. El cuerpo es el texto libre de "cómo seguir"."""
     a = leer_archivo(carpeta / "avance.md")
     _exigir(a, CLAVES_AVANCE)
-    for n in range(10):
+    for n in range(ETAPAS):
         if a[f"etapa{n}"] not in ESTADOS_ETAPA:
             raise ErrorRegistro(f"avance.md: etapa{n} tiene que ser uno de {', '.join(ESTADOS_ETAPA)}")
     a["iteracion"] = int(a["iteracion"])
     a["etapa_actual"] = int(a["etapa_actual"])
-    a["etapas"] = [a[f"etapa{n}"] for n in range(10)]
+    a["etapas"] = [a[f"etapa{n}"] for n in range(ETAPAS)]
     return a
+
+
+def leer_mapa(carpeta: Path) -> dict | None:
+    """La cabecera de `mapa.md`: `generado` (fecha ISO). `None` si el archivo o
+    la clave faltan: un mapa que nunca se generó no revienta el tablero."""
+    ruta = carpeta / "mapa.md"
+    if not ruta.is_file():
+        return None
+    m = leer_archivo(ruta)
+    if not m.get("generado"):
+        return None
+    try:
+        a_fecha(m["generado"])
+    except ErrorRegistro as e:
+        raise ErrorRegistro(f"mapa.md: generado: {e}") from None
+    return {"generado": m["generado"], "commit": m.get("commit", "")}
+
+
+def leer_configuracion(carpeta: Path) -> dict:
+    """La cabecera de `configuracion.md`. La única clave que el motor usa es
+    `plazos_desde` (opcional): desde cuándo rigen los plazos en el proyecto."""
+    ruta = carpeta / "configuracion.md"
+    cfg = leer_archivo(ruta) if ruta.is_file() else {}
+    desde = cfg.get("plazos_desde") or None
+    if desde:
+        try:
+            a_fecha(desde)
+        except ErrorRegistro as e:
+            raise ErrorRegistro(f"configuracion.md: plazos_desde: {e}") from None
+    return {"plazos_desde": desde}
 
 
 def estado_proyecto(nombre: str) -> dict:
@@ -365,6 +484,13 @@ def estado_proyecto(nombre: str) -> dict:
     carpeta = carpeta_proyecto(nombre)
     hallazgos = leer_hallazgos(carpeta / "hallazgos")
     corridas = leer_corridas(carpeta / "corridas")
+    # Un mapa que no se puede leer no tumba el tablero: se anota el motivo y el
+    # criterio `mapa_vigente` queda en no cumple. El resto del registro sí
+    # falla fuerte, porque de él salen el ranking y los plazos.
+    try:
+        mapa, mapa_error = leer_mapa(carpeta), ""
+    except ErrorRegistro as e:
+        mapa, mapa_error = None, str(e)
     return {
         "proyecto": nombre,
         "avance": leer_avance(carpeta),
@@ -375,4 +501,8 @@ def estado_proyecto(nombre: str) -> dict:
         "resumen": resumen(hallazgos),
         "corridas": corridas,
         "ultimo_por_test": ultimo_resultado_por_test(corridas),
+        "ultima_corrida_por_eje": ultima_corrida_por_eje(corridas),
+        "configuracion": leer_configuracion(carpeta),
+        "mapa": mapa,
+        "mapa_error": mapa_error,
     }

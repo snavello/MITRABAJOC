@@ -49,4 +49,4 @@ archivos abre hallazgo.
 
 Con una sola persona que revisa, la aprobación de otro es operativamente difícil:
 si el equipo es de una sola persona, registrar la limitación como riesgo aceptado con
-fecha de revisión, no como `paso`. No prueba empujando de verdad (sería destructivo). El requisito de ASVS elegido (V15.2.5, protecciones extra sobre lo que se considera peligroso) es el más cercano: ASVS no trata la protección de ramas ni la revisión de cambios. El requisito de ASVS elegido (V15.2.5, protecciones extra sobre lo que se considera peligroso) es el más cercano: ASVS no trata la protección de ramas ni la revisión de cambios. El requisito de ASVS elegido (V15.2.5, protecciones extra sobre lo que se considera peligroso) es el más cercano: ASVS no trata la protección de ramas ni la revisión de cambios.
+fecha de revisión, no como `paso`. No prueba empujando de verdad (sería destructivo). El requisito de ASVS elegido (V15.2.5, protecciones extra sobre lo que se considera peligroso) es el más cercano: ASVS no trata la protección de ramas ni la revisión de cambios.
