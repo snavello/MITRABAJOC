@@ -6,8 +6,10 @@ tipo: dinamico
 herramienta: httpx desde Code + middleware nuevo
 entorno: pruebas
 destructivo: no
-owasp: A05:2021
-asvs: V14.4.1
+owasp: A02:2025
+owasp_2021: A05:2021
+asvs: V3.4.3
+asvs_4: V14.4.1
 cwe: CWE-693
 activo: V1, V3, V5, V6
 ---

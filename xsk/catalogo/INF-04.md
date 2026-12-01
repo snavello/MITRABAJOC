@@ -6,8 +6,10 @@ tipo: configuracion
 herramienta: revisión de .github/workflows + propuesta de CI
 entorno: pruebas
 destructivo: no
-owasp: A08:2021
-asvs: V14.1.1
+owasp: A08:2025
+owasp_2021: A08:2021
+asvs: V15.1.1
+asvs_4: V14.1.1
 cwe: CWE-1104
 activo: V2, V8, V4
 ---
@@ -33,3 +35,5 @@ XSK lo registra y aporta el workflow como corrección.
 ## Notas
 
 Push a `main` redeploya Pruebas sin gate: un test roto llega al entorno.
+
+- Este test se detalla, para el pipeline y la fábrica, en el eje CAD (tests CAD-*).

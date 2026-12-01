@@ -6,8 +6,10 @@ tipo: dinamico
 herramienta: httpx desde Code
 entorno: pruebas
 destructivo: no
-owasp: A01:2021
-asvs: V4.2.2
+owasp: A01:2025
+owasp_2021: A01:2021
+asvs: V3.5.1
+asvs_4: V4.2.2
 cwe: CWE-352
 activo: V6, V7
 ---

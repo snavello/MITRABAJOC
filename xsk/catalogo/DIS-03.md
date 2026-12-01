@@ -6,8 +6,10 @@ tipo: configuracion
 herramienta: revisión de Render + FLUJO.md
 entorno: demo
 destructivo: no
-owasp: A04:2021
-asvs: V1.5.1
+owasp: A06:2025
+owasp_2021: A04:2021
+asvs: V15.2.2
+asvs_4: V1.5.1
 cwe: CWE-400
 activo: V4
 ---

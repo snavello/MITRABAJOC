@@ -30,7 +30,9 @@ registro es `xsk/motor/registro.py`; usalo, no reimplementes el formato.
 3. **Entorno**: `configuracion.md` dice contra qué se puede pegar
    (`entornos_dinamicos`) y dónde se puede romper (`entornos_destructivos`).
    Un test `destructivo: si` fuera de esa lista no se corre, aunque lo pidan:
-   se avisa y se propone el entorno correcto.
+   se avisa y se propone el entorno correcto. Los valores de `entorno:` de un
+   test son `codigo`, `local`, `descartable`, `pruebas` y `demo`; en estos dos
+   últimos solo se lee, y `destructivo: si` nunca va con ellos.
 4. **Nada sensible en el registro.** Credenciales, tokens y URLs de bases
    van en `.env`. Un hallazgo cita la variable, no el valor. Antes de
    escribir un archivo de `xsk/`, releerlo buscando secretos.

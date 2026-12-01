@@ -6,10 +6,14 @@ fecha: 2026-09-20
 ejes: IDS, AUT, DAT, INF, DIS
 ejes_parciales: ENT (solo ENT-01 cabeceras), LEY (solo LEY-01 clasificación)
 entornos: pruebas, demo
-destructivos_en: pruebas
+destructivos_en: local, descartable
 ---
 
 # Etapa 3 — Alcance de la iteración 1
+
+> Nota del 2026-12-01: lo destructivo ya no corre en Pruebas. Va en local o en
+> un entorno descartable (`configuracion.md`). El resto de este archivo es el
+> alcance de la iteración 1 tal como se acordó.
 
 ## Qué entra y por qué
 

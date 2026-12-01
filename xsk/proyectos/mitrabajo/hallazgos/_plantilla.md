@@ -7,11 +7,12 @@ estado: abierto
 probabilidad: 3
 dano: 3
 complejidad: 2
-owasp: A07:2021
-asvs: V2.2.1
+owasp: A07:2025
+asvs: V6.3.1
 cwe: CWE-307
 encontrado: 2026-01-01
 corrida: 2026-01-01-0000-IDS
+# owasp es el Top 10:2025 y asvs un requisito de ASVS 5.0 (ver xsk/motor/estandares.py).
 # Opcionales según el estado:
 # dueno: quien lo corrige
 # fecha_limite: AAAA-MM-DD (obligatoria en los Medios que salen a producción)

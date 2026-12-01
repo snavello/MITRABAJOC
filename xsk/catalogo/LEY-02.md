@@ -7,7 +7,8 @@ herramienta: revisión + decisión de SDN
 entorno: pruebas
 destructivo: no
 owasp: -
-asvs: V8.1.1
+asvs: V14.2.7
+asvs_4: V8.1.1
 cwe: CWE-359
 activo: V3, V1, V7
 ---

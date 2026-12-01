@@ -6,8 +6,10 @@ tipo: revision
 herramienta: security-review + grep dirigido (Code)
 entorno: pruebas
 destructivo: no
-owasp: A05:2021
-asvs: V6.4.1
+owasp: A02:2025
+owasp_2021: A05:2021
+asvs: V13.3.1
+asvs_4: V6.4.1
 cwe: CWE-798
 activo: V8, V6
 ---

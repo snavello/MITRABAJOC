@@ -1333,9 +1333,20 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     (K8); todo el registro migra a Top 10:2025 y ASVS 5.0 conservando las
     referencias viejas (K9); las dependencias se corrigen en dos pasos (K10).
     **Hecho**: la comprobación en solo lectura de lo que no pide red (plan,
-    sección 1.1). **Falta**: lo de red del bloque 0 (perímetro, DNS,
-    Cloudflare, Render) y ejecutar los bloques 1 a 6. Hasta que exista el
-    repositorio privado, las notas van en `xssk-trabajo/` (fuera de git).
+    sección 1.1); el paso 1 de K10 (formatos de imagen y pypdf); y **parte
+    del bloque 2** (Plataforma 0.90.04): once ejes (`xsk/motor/registro.py`),
+    catálogo de 87 tests, y los 31 tests y 23 hallazgos anteriores migrados
+    (`owasp` es Top 10:2025 y `asvs` es ASVS 5.0, validados por el motor
+    contra `xsk/motor/asvs_5.txt`; lo de antes queda en `owasp_2021` y
+    `asvs_4`). Cada test declara su `entorno` (`codigo`, `local`,
+    `descartable`, `pruebas`, `demo`) y **el motor rechaza un test
+    destructivo en Pruebas o en la Demo**. H-0009 quedó aceptado. **Un test
+    del catálogo dice qué se verifica y cómo, nunca qué está mal hoy en este
+    sistema.** **Falta**: lo de red del bloque 0 (perímetro, DNS, Cloudflare,
+    Render), el repositorio privado de hallazgos, el resto del bloque 2
+    (método, tablero, vigilancia), el resto del bloque 1 y los bloques 3 a 6;
+    ningún test nuevo se corrió todavía. Hasta que exista el repositorio
+    privado, las notas van en `xssk-trabajo/` (fuera de git).
 
 27. **Sala de mando: el esquema físico de la plataforma, vivo** (2026-09-21,
     rama `feature/esquema-fisico`): el boceto en papel de Sd llevado a una

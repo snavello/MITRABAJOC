@@ -6,8 +6,10 @@ tipo: revision
 herramienta: security-review + lectura dirigida (Code)
 entorno: pruebas
 destructivo: no
-owasp: A07:2021
-asvs: V2.1.1
+owasp: A07:2025
+owasp_2021: A07:2021
+asvs: V6.4.4
+asvs_4: V2.1.1
 cwe: CWE-640
 activo: V6, V1, V7
 ---

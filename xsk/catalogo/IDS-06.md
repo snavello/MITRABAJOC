@@ -6,8 +6,10 @@ tipo: revision
 herramienta: lectura dirigida + suite (Code)
 entorno: codigo
 destructivo: no
-owasp: A03:2021
-asvs: V5.1.3
+owasp: A05:2025
+owasp_2021: A03:2021
+asvs: V2.2.1
+asvs_4: V5.1.3
 cwe: CWE-20
 activo: V6, V1, V7
 ---
