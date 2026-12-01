@@ -48,4 +48,4 @@ alcance total y sin vencimiento abre hallazgo.
 ## Notas
 
 Las consultas necesitan un token de lectura y no devuelven el valor de ningún
-secreto. No prueba robo de sesión ni ingeniería social. La rotación es CAD-07. El requisito de ASVS elegido (V13.3.2, mínimo privilegio sobre los secretos) es el más cercano: ASVS trata las cuentas de la aplicación, no las del repositorio ni las del hosting. El requisito de ASVS elegido (V13.3.2, mínimo privilegio sobre los secretos) es el más cercano: ASVS trata las cuentas de la aplicación, no las del repositorio ni las del hosting. El requisito de ASVS elegido (V13.3.2, mínimo privilegio sobre los secretos) es el más cercano: ASVS trata las cuentas de la aplicación, no las del repositorio ni las del hosting.
+secreto. No prueba robo de sesión ni ingeniería social. La rotación es CAD-07. El requisito de ASVS elegido (V13.3.2, mínimo privilegio sobre los secretos) es el más cercano: ASVS trata las cuentas de la aplicación, no las del repositorio ni las del hosting.

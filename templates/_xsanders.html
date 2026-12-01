@@ -113,9 +113,9 @@
   let cargado = false;
   const fecha = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '';
   const dias = n => Math.abs(n) === 1 ? '1 día' : Math.abs(n) + ' días';
-  const hace = n => n === 0 ? 'hoy' : 'hace ' + dias(n);
+  const hace = n => n === 0 ? 'hoy' : n < 0 ? 'dentro de ' + dias(n) : 'hace ' + dias(n);
   const ETIQ_CRIT = {cumple: 'cumple', no_cumple: 'no cumple', sin_dato: 'sin dato'};
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   async function cargar() {
     if (cargado) return; cargado = true;
@@ -171,7 +171,7 @@
       if (!f.vence || f.dias_restantes == null) return '';
       return f.dias_restantes < 0
         ? '<div class="xsk-plazo vencido">vencido hace ' + dias(f.dias_restantes) + '</div>'
-        : '<div class="xsk-plazo">vence el ' + esc(fecha(f.vence)) + ', ' + (f.dias_restantes === 0 ? 'vence hoy' : 'faltan ' + dias(f.dias_restantes)) + '</div>';
+        : '<div class="xsk-plazo">' + (f.dias_restantes === 0 ? 'vence hoy (' + esc(fecha(f.vence)) + ')' : 'vence el ' + esc(fecha(f.vence)) + ', ' + (f.dias_restantes === 1 ? 'falta 1 día' : 'faltan ' + dias(f.dias_restantes))) + '</div>';
     };
 
     // Ranking
@@ -242,8 +242,9 @@
       : 'Todavía no hay mapa de la superficie generado.';
     const pz = d.plazos;
     if (pz && (pz.vencidos || pz.proximos)) {
-      tpl.querySelector('.xsk-mapa').textContent += ' Plazos de corrección: ' + pz.vencidos + ' vencidos, '
-        + pz.proximos + ' por vencer en 7 días o menos.';
+      tpl.querySelector('.xsk-mapa').textContent += ' Plazos de corrección: '
+        + pz.vencidos + (pz.vencidos === 1 ? ' vencido, ' : ' vencidos, ')
+        + pz.proximos + ' por vencer' + ' en 7 días o menos.';
     }
 
     cont.innerHTML = '';

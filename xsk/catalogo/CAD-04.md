@@ -47,4 +47,4 @@ externo es el más grave.
 ## Notas
 
 No evalúa el contenido de las acciones fijadas ni los permisos de la organización
-(CAD-05 y CAD-06). Un SHA fijado puede ser malicioso desde el principio. El requisito de ASVS elegido (V13.3.2, mínimo privilegio sobre los secretos) es el más cercano: ASVS no trata la seguridad del CI de forma directa. El requisito de ASVS elegido (V13.3.2, mínimo privilegio sobre los secretos) es el más cercano: ASVS no trata la seguridad del CI de forma directa. El requisito de ASVS elegido (V13.3.2, mínimo privilegio sobre los secretos) es el más cercano: ASVS no trata la seguridad del CI de forma directa.
+(CAD-05 y CAD-06). Un SHA fijado puede ser malicioso desde el principio. El requisito de ASVS elegido (V13.3.2, mínimo privilegio sobre los secretos) es el más cercano: ASVS no trata la seguridad del CI de forma directa.

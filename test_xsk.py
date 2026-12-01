@@ -546,8 +546,11 @@ def test_criterio_aceptados_vigentes(monkeypatch):
         return _h(estado="aceptado", aceptado_por="SDN", aceptado_hasta=hasta, motivo="m")
     c, _ = _estados(monkeypatch, _est(hallazgos=[acep("2026-11-30")]))
     assert c["aceptados_vigentes"]["estado"] == "no_cumple"
-    c, _ = _estados(monkeypatch, _est(hallazgos=[acep("2026-12-01"), acep("revisable")]))
+    c, _ = _estados(monkeypatch, _est(hallazgos=[acep("2026-12-01")]))
     assert c["aceptados_vigentes"]["estado"] == "cumple"
+    # Sin fecha firme no hay vencimiento: no es una aceptación vigente (ver test_xsk_qa.py).
+    c, _ = _estados(monkeypatch, _est(hallazgos=[acep("2026-12-01"), acep("revisable")]))
+    assert c["aceptados_vigentes"]["estado"] == "no_cumple"
 
 
 def test_criterio_tests_en_error(monkeypatch):
@@ -600,7 +603,7 @@ def test_criterio_mapa_vigente(monkeypatch):
 
 
 def test_sin_hoy_los_criterios_de_fecha_quedan_sin_dato_y_no_se_puede_salir(monkeypatch):
-    est = _est(catalogo=[_cat("IDS-01")], corridas=[_corr("2026-11-20", ("IDS-01", "paso"))],
+    est = _est(catalogo=[_cat("IDS-01", "si")], corridas=[_corr("2026-11-20", ("IDS-01", "paso"))],
                hallazgos=[_h(probabilidad="3", dano="3")])
     monkeypatch.setattr(r, "estado_proyecto", lambda nombre: est)
     d = tab.tablero("x")

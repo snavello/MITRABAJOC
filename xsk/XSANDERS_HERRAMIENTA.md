@@ -115,7 +115,7 @@ estado "presentable" aunque se corte ahí.
 
 ---
 
-## 4. Los nueve ejes
+## 4. Los once ejes
 
 El alcance se organiza por ejes, no por tests sueltos. Cualquier sistema web
 con usuarios y datos los tiene, aunque alguno quede vacío.
@@ -127,8 +127,10 @@ con usuarios y datos los tiene, aunque alguno quede vacío.
 | ENT | Entradas | inyección (SQL/plantilla/comando), XSS, CSRF, archivos subidos y cómo se sirven, redirección abierta, CORS |
 | IA | Superficie de la IA | inyección de prompt vía documento del usuario, costo/abuso, qué datos viajan al proveedor, qué se hace con la salida |
 | DAT | Datos y criptografía | secretos, hashing, backups, qué se loguea, cifrado en tránsito y reposo, retención |
-| DIS | Disponibilidad y abuso | rate limiting, cupos, DoS por CPU, perímetro/anti-DDoS |
-| INF | Infra y cadena de suministro | hosting, repositorio, dependencias, contenedores, CI, IaC |
+| DIS | Disponibilidad y abuso | rate limiting, cupos, DoS por CPU |
+| INF | Infraestructura | hosting, repositorio, contenedores, secretos de despliegue, IaC |
+| PER | Perímetro | DNS, proxy y anti-DDoS, cabeceras, origen cerrado detrás del perímetro |
+| CAD | Cadena de suministro y desarrollo con agentes | dependencias, CI, build, código escrito con agentes |
 | OBS | Detección y respuesta | qué se ve ante un ataque, registro de acciones, runbook de incidente |
 | LEY | Protección de datos | marco legal aplicable: clasificación, consentimiento, derechos, responsable vs encargado, retención |
 

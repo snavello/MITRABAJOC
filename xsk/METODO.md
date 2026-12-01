@@ -217,12 +217,15 @@ Se sale cuando **todos** cumplen:
 1. **Ningún Crítico ni Alto sin cerrar**: ningún hallazgo Crítico ni Alto en
    `abierto` o `en_correccion`.
 2. **Plazos al día**: ningún hallazgo con el plazo de corrección vencido.
-3. **Aceptaciones vigentes**: ningún `aceptado` con la fecha de aceptación
-   vencida (todo aceptado lleva motivo, quién y hasta cuándo).
+3. **Aceptaciones vigentes**: todo `aceptado` tiene una fecha firme
+   (`AAAA-MM-DD`) y no está vencida. Una aceptación sin fecha firme no vence
+   nunca, así que no cuenta como vigente (todo aceptado lleva motivo, quién y
+   hasta cuándo).
 4. **Sin tests en error**: ningún test cuyo último resultado sea `error` (un
    test que no pudo correr no es un test que pasó).
 5. **Tests de salida en paso**: todo test marcado `salida: si` en el catálogo
-   tiene `paso` como último resultado. Son los que verifican el origen cerrado
+   tiene `paso` como último resultado; si el catálogo no marca ninguno, el
+   criterio no se cumple (un requisito vacío no autoriza a salir). Son los que verifican el origen cerrado
    detrás del perímetro, la vigilancia de dependencias andando y el
    perímetro y la observabilidad en el **mismo entorno** que sale a
    producción, no en uno parecido.

@@ -65,16 +65,23 @@ RESOLUCION = {
 PLAZOS_DIAS = {"critico": 7, "alto": 30, "medio": 90, "bajo": None}
 
 
+_FECHA_ISO = re.compile(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:[ T][0-9].*)?$")
+
+
 def a_fecha(valor) -> date:
     """Una fecha ISO (`AAAA-MM-DD`, con o sin hora a continuación) o un `date`
     como `date`. El motor nunca pregunta qué día es: la fecha de hoy llega
-    siempre de afuera."""
+    siempre de afuera. Lo que no tiene esa forma (`2026-10-12abc`, `20261012`,
+    texto libre) se rechaza: una fecha a medias no se lee como si fuera firme."""
     if isinstance(valor, date):
         return valor if type(valor) is date else valor.date()
+    m = _FECHA_ISO.match(str(valor).strip())
     try:
-        return date.fromisoformat(str(valor).strip()[:10])
+        if m:
+            return date.fromisoformat(m.group(1))
     except ValueError:
-        raise ErrorRegistro(f"fecha {valor!r} no tiene la forma AAAA-MM-DD") from None
+        pass
+    raise ErrorRegistro(f"fecha {valor!r} no tiene la forma AAAA-MM-DD")
 
 
 def resolucion(estado: str) -> str:

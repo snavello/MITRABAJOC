@@ -46,4 +46,4 @@ hallazgo.
 
 No se ejecuta nada contra ningún entorno. Se apoya en la regla de
 confidencialidad: el runbook concreto vive fuera del repositorio público y
-acá solo se verifica que exista y esté ensayado. Ligado a LEY-04. ASVS 5.0 no trata la respuesta a incidentes; el requisito elegido (V16.1.1, inventario del registro de eventos de cada capa) es el más cercano. ASVS 5.0 no trata la respuesta a incidentes; el requisito elegido (V16.1.1, inventario del registro de eventos de cada capa) es el más cercano.
+acá solo se verifica que exista y esté ensayado. Ligado a LEY-04. ASVS 5.0 no trata la respuesta a incidentes; el requisito elegido (V16.1.1, inventario del registro de eventos de cada capa) es el más cercano.

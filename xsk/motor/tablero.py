@@ -81,22 +81,27 @@ def _criterios_de_salida(est: dict, hoy, desde, ultima_eje: dict) -> list[dict]:
             _plural(len(venc), "hallazgo con el plazo vencido", "hallazgos con el plazo vencido") if venc else ""))
 
     # 3. Aceptaciones vigentes.
-    txt = "Ninguna aceptación de riesgo vencida."
+    txt = "Toda aceptación de riesgo tiene fecha firme y no está vencida."
     if hoy is None:
         out.append(_sin_dato("aceptados_vigentes", txt))
     else:
-        vencidas = []
+        vencidas, sin_fecha = [], []
         for h in hallazgos:
             if h["estado"] != "aceptado":
                 continue
             try:
                 hasta = registro.a_fecha(h["aceptado_hasta"])
             except registro.ErrorRegistro:
-                continue   # sin fecha firme ("revisable"): no se puede comparar
+                sin_fecha.append(h["id"])   # sin fecha firme: no vence nunca, así que no es una aceptación vigente
+                continue
             if hasta < registro.a_fecha(hoy):
-                vencidas.append(h)
-        out.append(_criterio("aceptados_vigentes", txt, "no_cumple" if vencidas else "cumple",
-            _plural(len(vencidas), "aceptación vencida", "aceptaciones vencidas") if vencidas else ""))
+                vencidas.append(h["id"])
+        partes = []
+        if vencidas:
+            partes.append("Vencidas: " + ", ".join(sorted(vencidas)) + ".")
+        if sin_fecha:
+            partes.append("Sin fecha firme: " + ", ".join(sorted(sin_fecha)) + ".")
+        out.append(_criterio("aceptados_vigentes", txt, "no_cumple" if partes else "cumple", " ".join(partes)))
 
     # 4. Ningún test en error.
     txt = "Ningún test cuyo último resultado sea error."
@@ -108,8 +113,13 @@ def _criterios_de_salida(est: dict, hoy, desde, ultima_eje: dict) -> list[dict]:
     txt = "Todos los tests de salida pasaron en su última corrida."
     de_salida = [t["id"] for t in est["catalogo"] if t.get("salida") == "si"]
     faltan = [i for i in de_salida if ultimo.get(i, {}).get("resultado") != "paso"]
-    out.append(_criterio("tests_de_salida", txt, "no_cumple" if faltan else "cumple",
-        (f"{len(de_salida) - len(faltan)} de {len(de_salida)}. Faltan: " + ", ".join(faltan)) if faltan else ""))
+    if not de_salida:
+        # Sin ningún test marcado como de salida el criterio no prueba nada:
+        # darlo por cumplido sería salir con el requisito vacío.
+        out.append(_criterio("tests_de_salida", txt, "no_cumple", "Ningún test del catálogo está marcado como de salida."))
+    else:
+        out.append(_criterio("tests_de_salida", txt, "no_cumple" if faltan else "cumple",
+            (f"{len(de_salida) - len(faltan)} de {len(de_salida)}. Faltan: " + ", ".join(faltan)) if faltan else ""))
 
     # 6. Corridas vigentes por eje.
     txt = f"Todo eje con tests tiene una corrida de {VIGENCIA_CORRIDA_DIAS} días o menos."
@@ -125,7 +135,7 @@ def _criterios_de_salida(est: dict, hoy, desde, ultima_eje: dict) -> list[dict]:
             if u is None:
                 atrasados.append(f"{eje} (sin corridas)")
             elif (registro.a_fecha(hoy) - registro.a_fecha(u)).days > VIGENCIA_CORRIDA_DIAS:
-                atrasados.append(f"{eje} (hace {(registro.a_fecha(hoy) - registro.a_fecha(u)).days} días)")
+                atrasados.append(f"{eje} (hace {_plural((registro.a_fecha(hoy) - registro.a_fecha(u)).days, 'día', 'días')})")
         out.append(_criterio("corridas_vigentes", txt, "no_cumple" if atrasados else "cumple",
             ("Atrasados: " + ", ".join(atrasados)) if atrasados else ""))
 
@@ -141,7 +151,7 @@ def _criterios_de_salida(est: dict, hoy, desde, ultima_eje: dict) -> list[dict]:
             dias = (registro.a_fecha(hoy) - registro.a_fecha(m["generado"])).days
             out.append(_criterio("mapa_vigente", txt,
                 "cumple" if dias <= VIGENCIA_MAPA_DIAS else "no_cumple",
-                "" if dias <= VIGENCIA_MAPA_DIAS else f"Generado hace {dias} días."))
+                "" if dias <= VIGENCIA_MAPA_DIAS else f"Generado hace {_plural(dias, 'día', 'días')}."))
     return out
 
 
