@@ -145,6 +145,7 @@ EXCEPCIONES = {
     "api_laboratorio_correr": "laboratorio de modelos (IA)",
     "api_laboratorio_correr_en_vivo": "laboratorio de modelos (IA)",
     "api_identidad_verificar": "verificación de identidad (Didit): no se guarda ninguna imagen",
+    "api_afiliacion_verificar": "afiliación en línea de prueba: no se guarda ninguna imagen",
 }
 EXCEPCIONES.update({
     "plataforma_probar_modelos": "banco de pruebas de modelos de IA",

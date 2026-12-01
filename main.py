@@ -33,6 +33,7 @@ import os
 import re
 import unicodedata
 import threading
+import time
 import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -114,6 +115,7 @@ import escalas_proceso
 import asistente_tramites
 import asistente_tramites_ia
 import laboratorio_modelos
+import afiliacion
 import identidad
 import fiesta
 import mercadopago
@@ -12630,6 +12632,185 @@ def api_identidad_caso_estado(request: Request, caso_id: int, payload: dict = Bo
     except ValueError as e:
         raise HTTPException(422, str(e))
     return {"ok": True}
+
+
+# Afiliación en línea, PRUEBA (2026-12-01, pedido de SDN): el procedimiento que un
+# delegado haría con una persona que quiere afiliarse (DNI, selfie, recibo de
+# hasta 6 meses, firma en pantalla), con la marca de La Bancaria y SIN guardar
+# nada en la base: se muestran el procedimiento y las validaciones. Reglas puras
+# en afiliacion.py; identidad con el motor de identidad.py y el recibo con el
+# mismo extractor de /api/leer.
+API_AFILIACION = "/api/entornos/herramientas/afiliacion"
+AFILIACION_SINDICATO_DEFECTO = "La Bancaria"
+
+
+def _marca_afiliacion() -> dict:
+    """La marca del sindicato de la prueba (el que se llame «Bancaria»); sin él,
+    solo el nombre y los colores neutros."""
+    try:
+        with db.get_session() as s:
+            sind = s.exec(select(Sindicato.id).where(Sindicato.nombre.ilike("%bancaria%"))
+                          .order_by(Sindicato.id)).first()
+        marca = db.marca_sindicato(sind) if sind else {}
+    except Exception:
+        marca = {}
+    return {"nombre": marca.get("nombre") or AFILIACION_SINDICATO_DEFECTO,
+            "id": marca.get("id"), "logo": marca.get("logo") or "", "logo_v": marca.get("logo_v") or 0,
+            "color_base": marca.get("color_base") or "#152238",
+            "color_primario": marca.get("color_primario") or "#1a4f8b",
+            "color_acento": marca.get("color_acento") or "#ffb020"}
+
+
+@app.get("/entornos/herramientas/afiliacion-prueba", response_class=HTMLResponse)
+def entornos_afiliacion(request: Request):
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    return templates.TemplateResponse("afiliacion.html", {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+        "sindicato": _marca_afiliacion(), "api": API_AFILIACION,
+    })
+
+
+@app.get(API_AFILIACION + "/estado")
+def api_afiliacion_estado(request: Request):
+    _exigir_herramientas(request)
+    return {"configurado": identidad.configurado(), "sandbox": identidad.es_sandbox(),
+            "tope_intentos": identidad.tope_intentos(), "meses_recibo": afiliacion.MESES_MAX_RECIBO,
+            "fases": [{"clave": c, "nombre": n, "gasta": g} for c, n, g in afiliacion.FASES],
+            "sindicato": _marca_afiliacion()["nombre"]}
+
+
+async def _leer_recibo_afiliacion(contenido: bytes, mime: str, declarado: dict):
+    """Lee el recibo con la IA de siempre (mismo enmascarado, mismo registro de
+    uso, tipo «herramienta») y devuelve (recibo, ms). El CUIL y el nombre que se
+    le taparon a la IA se rearman con lo que se leyó acá."""
+    t0 = time.perf_counter()
+    conocidos = None
+    if preparacion.modo() != "apagado":
+        conocidos = preparacion.E.Conocidos(
+            cuil=declarado["cuil"], nombre=("%s %s" % (declarado["apellido"], declarado["nombre"])).strip())
+    prep = await _preparar_para_ia(contenido, mime, conocidos, None, "herramienta")
+    try:
+        recibo, uso = await run_in_threadpool(extraer, contenido, mime, db.modelo_ia("recibos"),
+                                              **_para_la_ia(prep))
+    except Exception as e:
+        _registrar_uso_fallido(e, None, "", "herramienta")
+        raise
+    db.registrar_uso_ia(None, "", "herramienta", uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
+                        uso.get("duracion_ms", 0), uso.get("tokens_cache_lectura", 0),
+                        uso.get("tokens_cache_escritura", 0))
+    if prep.tapado:
+        preparacion.rearmar_recibo(recibo, prep.analisis, conocidos, lambda _cuit: None)
+    return recibo, int((time.perf_counter() - t0) * 1000)
+
+
+@app.post(API_AFILIACION + "/verificar")
+async def api_afiliacion_verificar(request: Request, selfie: UploadFile = File(None), frente: UploadFile = File(None),
+                                   dorso: UploadFile = File(None), recibo: UploadFile = File(None),
+                                   cuil: str = Form(""), dni: str = Form(""), nombre: str = Form(""),
+                                   apellido: str = Form(""), nacimiento: str = Form(""), genero: str = Form("")):
+    """Corre el procedimiento en orden barato→caro y corta apenas algo se rechaza:
+    datos locales, recibo (lectura de IA) y los cuatro pasos de identidad. No
+    guarda nada: ni imágenes ni el resultado."""
+    _exigir_herramientas(request)
+    if not identidad.configurado():
+        raise HTTPException(422, "Falta la variable DIDIT_API_KEY en este entorno.")
+    cuil = cuit.normalizar(cuil)
+    declarado = {"cuil": cuil, "dni": dni, "nombre": nombre.strip(), "apellido": apellido.strip(),
+                 "nacimiento": nacimiento, "genero": genero.strip().upper()}
+    img_selfie = await _imagen_identidad(selfie, identidad.TOPE_CARA_BYTES, IDENTIDAD_MIMES_CARA, "La selfie")
+    img_frente = await _imagen_identidad(frente, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El frente del DNI")
+    img_dorso = await _imagen_identidad(dorso, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El dorso del DNI")
+    img_recibo = await _imagen_identidad(recibo, afiliacion.TOPE_RECIBO_BYTES, IDENTIDAD_MIMES_DOC, "El recibo")
+    if img_selfie is None or img_frente is None or img_recibo is None:
+        raise HTTPException(422, "Faltan la selfie, el frente del DNI o el recibo.")
+    if identidad.intentos_usados(cuil) >= identidad.tope_intentos():
+        raise HTTPException(429, "Ese CUIL ya usó sus intentos de esta hora. Probá más tarde o subí el tope "
+                                 "(IDENTIDAD_TOPE_INTENTOS).")
+    t0 = time.perf_counter()
+    fases = []
+
+    def fase(clave, estado, chequeos=None, **extra):
+        fases.append({"clave": clave, "estado": estado, "chequeos": chequeos or [], **extra})
+
+    def sin_correr(desde):
+        vistos = {f["clave"] for f in fases}
+        for c, _n, _g in afiliacion.FASES:
+            if c not in vistos and c in desde:
+                fase(c, "sin_correr")
+
+    cortar_identidad = ("documento", "vida", "cara", "renaper")
+    locales = identidad.chequeos_locales(declarado)
+    if any(c["ok"] is False for c in locales):
+        fase("local", "rechazado", locales)
+        sin_correr(("recibo",) + cortar_identidad)
+        return _cierre_afiliacion(fases, t0, 0, "rechazar", None)
+    fase("local", "aprobado", locales)
+
+    gastos = 0
+    try:
+        leido, ms = await _leer_recibo_afiliacion(img_recibo[1], img_recibo[2], declarado)
+    except HTTPException:
+        raise
+    except Exception:
+        fase("recibo", "error", [{"clave": "lectura", "ok": None,
+                                  "detalle": "No se pudo leer el recibo: probá con otra foto o el PDF original."}])
+        sin_correr(cortar_identidad)
+        return _cierre_afiliacion(fases, t0, 0, "revisar", None)
+    gastos += 1
+    chequeo = afiliacion.chequear_recibo(leido, declarado, fechas.hoy_texto())
+    fase("recibo", chequeo["estado"], chequeo["chequeos"], ms=ms)
+    if chequeo["estado"] == "rechazado":
+        sin_correr(cortar_identidad)
+        identidad.anotar_intento(cuil)
+        return _cierre_afiliacion(fases, t0, gastos, "rechazar", chequeo["resumen"])
+
+    try:
+        res = await run_in_threadpool(identidad.correr, declarado, img_selfie, img_frente, img_dorso, None, None)
+    except Exception as e:
+        print(f"[afiliacion] fallo inesperado: {type(e).__name__}: {e}")
+        raise HTTPException(502, "No se pudo completar la verificación.")
+    gastos += identidad.gasto_estimado(res["pasos"])
+    identidad.anotar_intento(cuil)
+    estados = res["veredicto"]["estados"]
+    for p in res["pasos"]:
+        if p["clave"] == "local":
+            continue
+        fase(p["clave"], estados[p["clave"]], p.get("chequeos") or [], ms=p.get("ms") or 0,
+             motivo=p.get("motivo") or p.get("error") or "")
+    final = afiliacion.resultado_final(res["veredicto"]["resultado"], chequeo["estado"])
+    return _cierre_afiliacion(fases, t0, gastos, final, chequeo["resumen"], res["veredicto"].get("motivos") or [])
+
+
+def _cierre_afiliacion(fases: list, t0: float, gastos: int, resultado: str, recibo: dict, motivos=None):
+    """La respuesta de /verificar. Sin CUIL, nombre ni DNI. `puede_firmar`: lo que
+    pasó (o quedó para revisar) deja seguir a la firma; un rechazo no."""
+    for c, n, _g in afiliacion.FASES:
+        if not any(f["clave"] == c for f in fases):
+            fases.append({"clave": c, "estado": "sin_correr", "chequeos": []})
+    orden = [c for c, _n, _g in afiliacion.FASES]
+    fases.sort(key=lambda f: orden.index(f["clave"]))
+    malos = [f"{n}: " + ("rechazado." if f["estado"] == "rechazado" else "pide revisión de una persona.")
+             for f in fases for c, n, _g in afiliacion.FASES
+             if f["clave"] == c and f["estado"] in ("rechazado", "revisar", "error")]
+    return {"fases": fases, "resultado": resultado, "recibo": recibo or {}, "llamadas_pagas": gastos,
+            "motivos": malos or list(motivos or []), "ms": int((time.perf_counter() - t0) * 1000),
+            "sandbox": identidad.es_sandbox(), "puede_firmar": resultado != "rechazar",
+            "intentos": None}
+
+
+@app.post(API_AFILIACION + "/firmar")
+def api_afiliacion_firmar(request: Request, payload: dict = Body(...)):
+    """Mira la firma hecha en pantalla y, si tiene trazo, devuelve el cartel de
+    bienvenida. No se guarda nada: la firma se mira y se descarta."""
+    _exigir_herramientas(request)
+    ok, motivo = afiliacion.firma_valida(afiliacion.firma_de_dataurl(payload.get("firma")))
+    if not ok:
+        raise HTTPException(422, motivo)
+    marca = _marca_afiliacion()
+    return {"ok": True, "mensaje": afiliacion.bienvenida(str(payload.get("nombre") or ""), marca["nombre"]),
+            "sindicato": marca["nombre"]}
 
 
 # ==================== Solapa "Observabilidad" ====================
