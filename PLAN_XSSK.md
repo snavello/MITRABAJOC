@@ -312,12 +312,18 @@ sus pruebas (K10).
 
 | # | Tema | Recomendación de Code |
 |---|---|---|
-| K8 | PBKDF2 a 300.000 frente a la guía de 600.000 | registrarlo como excepción aceptada, con la medición y fecha de revisión |
 | K9 | Estándares nuevos: migrar todo o solo lo nuevo | migrar todo, conservando las referencias viejas |
 | K10 | Dependencias: una sola subida o en dos pasos | dos pasos: mitigar ya lo que no necesita subir nada, y subir las librerías con sus pruebas y la medición del convenio repetida |
 
 ### Respondidas
 
+- **K8 — PBKDF2 a 300.000 frente a la guía de 600.000** (SDN, 2026-12-01):
+  **excepción aceptada y registrada**. H-0009 deja de figurar como
+  solucionado y pasa a aceptado, con el motivo (la medición del 2026-11-05:
+  a 600.000 cada ingreso costaba entre 0,6 y 1 segundo de CPU), quién lo
+  decidió y una fecha de revisión: al definir la máquina de producción, y a
+  más tardar el 2027-06-01. No se toca código. El cambio en el archivo del
+  hallazgo se hace en el bloque 2.
 - **K5 — Plazos de corrección por nivel** (SDN, 2026-12-01): **Crítico 7
   días, Alto 30, Medio 90, Bajo sin plazo**. Code recomendaba plazos más
   cortos (48 horas para un Crítico); SDN eligió los holgados. El plazo corre
