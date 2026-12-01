@@ -1311,6 +1311,25 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     Aceptado (22 hallazgos); bloquean 3: H-0019 (claves semilla públicas),
     H-0008 (perímetro) y H-0020 (regularizar la Demo). La solapa Seguridad
     ya no tiene "Cómo seguir": lo pendiente se lee en "Estado de resolución".
+    **XSSK (plan acordado el 2026-12-01, rama `sprint/xssk`)**:
+    [`PLAN_XSSK.md`](PLAN_XSSK.md) revisa el kit contra lo que cambió desde
+    septiembre: vigilancia continua, ejes nuevos Perímetro (PER) y Cadena de
+    suministro (CAD), catálogo de 31 a 87 tests. **Las diez decisiones K1 a
+    K10 están respondidas** (sección 8 del plan): lo de red se corre desde la
+    PC de SDN (K6); urgentes y kit en paralelo (K7); **los hallazgos abiertos
+    no se escriben en este repositorio, que es público**: van a un
+    repositorio privado aparte, todavía sin crear, y acá queda una ficha
+    mínima por hallazgo (K2); lo destructivo corre en local o en un Render
+    descartable, **nunca en Pruebas ni en la Demo** (K3); la sigla nueva vale
+    solo hacia adelante, nada existente se renombra (K1); plazos de
+    corrección de 7, 30 y 90 días para Crítico, Alto y Medio (K5); PBKDF2 a
+    300.000 queda como excepción aceptada con revisión antes del 2027-06-01
+    (K8); todo el registro migra a Top 10:2025 y ASVS 5.0 conservando las
+    referencias viejas (K9); las dependencias se corrigen en dos pasos (K10).
+    **Hecho**: la comprobación en solo lectura de lo que no pide red (plan,
+    sección 1.1). **Falta**: lo de red del bloque 0 (perímetro, DNS,
+    Cloudflare, Render) y ejecutar los bloques 1 a 6. Hasta que exista el
+    repositorio privado, las notas van en `xssk-trabajo/` (fuera de git).
 
 27. **Sala de mando: el esquema físico de la plataforma, vivo** (2026-09-21,
     rama `feature/esquema-fisico`): el boceto en papel de Sd llevado a una

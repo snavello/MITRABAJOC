@@ -100,3 +100,20 @@ con `PIN_ENTORNOS_HABILITADO`. Queda de SDN: un `PIN_ENTORNOS` propio en Pruebas
 regularizados el 2026-10-23, cuando se la reemplazó por una copia de Pruebas y se
 recargó con `cargar_demo.py` (CLAUDE.md, «Estado actual»). Pasa a `verificado`.
 Bloquean producción 2: **H-0019** y **H-0008**.
+
+**2026-12-01 — XSSK, propuesta y comprobación en parte** (`PLAN_XSSK.md`). El
+kit se evaluó contra lo que cambió desde septiembre y quedó una propuesta de
+adecuaciones y agregados, todavía sin acordar (decisiones K1 a K10). El mismo
+día se volvió a medir en el código y se contrastó lo externo con la fuente
+primaria (`docs/chat/2026-12-01-xssk-pistas-verificadas.md`). Falta lo que
+pide red: perímetro, DNS, Cloudflare, Render. No se abrió ningún hallazgo en
+este registro: dónde viven los hallazgos abiertos es la decisión K2.
+
+**2026-12-01 — XSSK, plan acordado** (`PLAN_XSSK.md`, sección 8). SDN
+respondió las diez decisiones, de a una: lo de red desde la PC (K6),
+urgentes y kit en paralelo (K7), hallazgos abiertos en un repositorio
+privado aparte (K2), lo destructivo fuera de Pruebas y de la Demo (K3), la
+sigla nueva solo hacia adelante (K1), ejes nuevos PER y CAD (K4), plazos de
+corrección por nivel (K5), PBKDF2 como excepción aceptada (K8), migración de
+todo el registro a los estándares vigentes (K9) y dependencias en dos pasos
+(K10). Lo que sigue es la ejecución por bloques.
