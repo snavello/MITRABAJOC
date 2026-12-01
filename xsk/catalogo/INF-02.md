@@ -6,8 +6,10 @@ tipo: configuracion
 herramienta: gh + API de Render + revisión manual
 entorno: pruebas
 destructivo: no
-owasp: A01:2021
-asvs: V1.2.1
+owasp: A01:2025
+owasp_2021: A01:2021
+asvs: V13.2.2
+asvs_4: V1.2.1
 cwe: CWE-266
 activo: V8, V9
 ---

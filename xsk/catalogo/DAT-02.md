@@ -6,8 +6,10 @@ tipo: estatico
 herramienta: git log -p + regex; gitleaks si se instala
 entorno: pruebas
 destructivo: no
-owasp: A05:2021
-asvs: V14.3.2
+owasp: A02:2025
+owasp_2021: A05:2021
+asvs: V13.3.1
+asvs_4: V14.3.2
 cwe: CWE-540
 activo: V8
 ---

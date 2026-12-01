@@ -16,12 +16,17 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import estandares
+
 RAIZ = Path(__file__).resolve().parent.parent
 CATALOGO = RAIZ / "catalogo"
 PROYECTOS = RAIZ / "proyectos"
 
-# Los nueve ejes. Genéricos: cualquier sistema web con usuarios y datos los
-# tiene, aunque en algunos un eje quede vacío en el alcance.
+# Los once ejes. Genéricos: cualquier sistema web con usuarios y datos los
+# tiene, aunque en algunos un eje quede vacío en el alcance. PER y CAD se
+# separaron de INF en la revisión de 2026-12 (XSSK, decisión K4): el perímetro
+# es un componente con configuración propia y la cadena de suministro pasó a
+# ser una categoría aparte en OWASP Top 10:2025.
 EJES = {
     "IDS": "Identidad y sesiones",
     "AUT": "Autorización y aislamiento",
@@ -29,7 +34,9 @@ EJES = {
     "IA": "Superficie de la IA",
     "DAT": "Datos y criptografía",
     "DIS": "Disponibilidad y abuso",
-    "INF": "Infraestructura y cadena de suministro",
+    "INF": "Infraestructura",
+    "PER": "Perímetro",
+    "CAD": "Cadena de suministro y desarrollo con agentes",
     "OBS": "Detección y respuesta",
     "LEY": "Protección de datos",
 }
@@ -69,6 +76,10 @@ CLAVES_TEST = (
     "id", "eje", "titulo", "tipo", "herramienta", "entorno", "destructivo",
     "owasp", "asvs", "cwe", "activo",
 )
+# Dónde puede correr un test (decisión K3). `pruebas` y `demo` son solo lectura.
+ENTORNOS_TEST = ("codigo", "local", "descartable", "pruebas", "demo")
+ENTORNOS_SOLO_LECTURA = ("pruebas", "demo")
+
 CLAVES_CORRIDA = ("fecha", "eje", "entorno", "iteracion")
 
 _ID_HALLAZGO = re.compile(r"^H-\d{4}$")
@@ -130,6 +141,30 @@ def _exigir(datos: dict, claves: tuple[str, ...]) -> None:
         raise ErrorRegistro(f"{datos.get('archivo', '?')}: faltan las claves {', '.join(faltan)}")
 
 
+def _validar_referencias(d: dict) -> None:
+    """Las claves de estándares de un test o un hallazgo. `owasp` es el Top
+    10:2025 (o `-` si el test no cae en ninguna categoría) y `asvs` un
+    requisito de ASVS 5.0 con su forma; las claves de la edición anterior
+    (`owasp_2021`, `asvs_4`) y las de IA y agentes son opcionales, y si están
+    tienen que tener formato válido."""
+    a = d["archivo"]
+    if d["owasp"] != "-" and not estandares.es_owasp_2025(d["owasp"]):
+        raise ErrorRegistro(f"{a}: owasp {d['owasp']!r} no tiene la forma A01:2025 (Top 10:2025)")
+    if not estandares.tiene_forma_asvs(d["asvs"]):
+        raise ErrorRegistro(f"{a}: asvs {d['asvs']!r} no tiene la forma V6.3.1 (ASVS 5.0)")
+    if d["asvs"] not in estandares.requisitos_asvs_5():
+        raise ErrorRegistro(f"{a}: asvs {d['asvs']!r} no es un requisito de ASVS 5.0")
+    opcionales = (
+        ("owasp_2021", estandares.es_owasp_2021, "A07:2021"),
+        ("asvs_4", estandares.tiene_forma_asvs, "V2.2.1"),
+        ("owasp_llm", estandares.es_llm_2026, "LLM01:2026"),
+        ("owasp_agentes", estandares.es_agentes, "ASI02"),
+    )
+    for clave, valida, ejemplo in opcionales:
+        if d.get(clave) and not valida(d[clave]):
+            raise ErrorRegistro(f"{a}: {clave} {d[clave]!r} no tiene la forma {ejemplo}")
+
+
 def _entero_1_a_5(datos: dict, clave: str) -> int:
     try:
         valor = int(datos[clave])
@@ -155,6 +190,7 @@ def validar_hallazgo(h: dict) -> dict:
         raise ErrorRegistro(f"{h['archivo']}: estado {h['estado']!r} no es uno de {', '.join(ESTADOS)}")
     for clave in ("probabilidad", "dano", "complejidad"):
         h[clave] = _entero_1_a_5(h, clave)
+    _validar_referencias(h)
     if h["estado"] == "aceptado":
         _exigir(h, ("aceptado_por", "aceptado_hasta", "motivo"))
     return h
@@ -234,6 +270,15 @@ def validar_test(t: dict) -> dict:
         raise ErrorRegistro(f"{t['archivo']}: tipo {t['tipo']!r} no es uno de {', '.join(TIPOS_TEST)}")
     if t["destructivo"] not in ("si", "no"):
         raise ErrorRegistro(f"{t['archivo']}: destructivo tiene que ser 'si' o 'no'")
+    if t["entorno"] not in ENTORNOS_TEST:
+        raise ErrorRegistro(f"{t['archivo']}: entorno {t['entorno']!r} no es uno de {', '.join(ENTORNOS_TEST)}")
+    if t["destructivo"] == "si" and t["entorno"] in ENTORNOS_SOLO_LECTURA:
+        raise ErrorRegistro(
+            f"{t['archivo']}: un test destructivo no puede correr en {t['entorno']!r}: "
+            f"va en local o en un entorno descartable")
+    _validar_referencias(t)
+    if t.get("owasp_llm") and t["eje"] != "IA":
+        raise ErrorRegistro(f"{t['archivo']}: owasp_llm solo va en los tests del eje IA, no en {t['eje']!r}")
     return t
 
 

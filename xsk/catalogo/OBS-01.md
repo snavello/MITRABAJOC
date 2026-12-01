@@ -6,8 +6,10 @@ tipo: manual
 herramienta: revisión de Sentry/Grafana + simulacro
 entorno: pruebas
 destructivo: no
-owasp: A09:2021
-asvs: V7.2.1
+owasp: A09:2025
+owasp_2021: A09:2021
+asvs: V16.3.1
+asvs_4: V7.2.1
 cwe: CWE-778
 activo: V3, V1, V6
 ---

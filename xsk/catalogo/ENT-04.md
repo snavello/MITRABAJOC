@@ -6,8 +6,10 @@ tipo: estatico
 herramienta: bandit + semgrep + revisión
 entorno: pruebas
 destructivo: no
-owasp: A03:2021
-asvs: V5.3.4
+owasp: A05:2025
+owasp_2021: A03:2021
+asvs: V1.2.4
+asvs_4: V5.3.4
 cwe: CWE-89
 activo: V1, V2, V3
 ---

@@ -6,8 +6,10 @@ tipo: revision
 herramienta: security-review + httpx (inspección de cabeceras)
 entorno: pruebas
 destructivo: no
-owasp: A05:2021
-asvs: V3.4.1
+owasp: A02:2025
+owasp_2021: A05:2021
+asvs: V3.3.1
+asvs_4: V3.4.1
 cwe: CWE-614
 activo: V6
 ---

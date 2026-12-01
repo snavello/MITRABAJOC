@@ -30,8 +30,11 @@ correcciones.
    entorno, nunca en el registro. Los hallazgos abiertos se tratan como
    confidenciales.
 7. **Estándares desde el día uno.** Cada test y cada hallazgo referencian
-   OWASP Top 10 (2021), ASVS 4.0 y CWE. Agregarlo después es el trabajo que
-   nadie hace.
+   OWASP Top 10 (2025), ASVS 5.0 y CWE; los del eje de IA suman el Top 10 de
+   aplicaciones con LLM y, si tratan de agentes, el de aplicaciones con
+   agentes. Cuando un estándar cambia de edición, la referencia anterior se
+   conserva en una clave aparte: nada se borra. Agregarlo después es el
+   trabajo que nadie hace.
 
 ## Las diez etapas
 
