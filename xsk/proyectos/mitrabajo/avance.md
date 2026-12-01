@@ -117,3 +117,15 @@ sigla nueva solo hacia adelante (K1), ejes nuevos PER y CAD (K4), plazos de
 corrección por nivel (K5), PBKDF2 como excepción aceptada (K8), migración de
 todo el registro a los estándares vigentes (K9) y dependencias en dos pasos
 (K10). Lo que sigue es la ejecución por bloques.
+
+**2026-12-01 — XSSK, bloque 2 en parte: ejes, catálogo y estándares.** El kit
+pasó de nueve a once ejes (Perímetro y Cadena de suministro) y de 31 a 87
+tests. Los 31 tests y los 23 hallazgos anteriores referencian ahora OWASP Top
+10:2025 y ASVS 5.0, con la referencia de 2021 y 4.0 conservada en claves
+aparte; en 27 de los 54 el mapeo oficial de ASVS no alcanzaba y el requisito
+se eligió leyendo el texto (un QA independiente confirmó 23 y cambió 4). El
+motor valida los estándares, el entorno de cada test y que nada destructivo
+corra en Pruebas ni en la Demo. H-0009 pasó a aceptado, con revisión a más
+tardar el 2027-06-01. Falta del bloque 2: el repositorio privado de hallazgos
+(K2), el método completo (vigilancia, plazos) y el tablero con la antigüedad
+de las corridas. Ningún test nuevo se corrió todavía: eso es el bloque 4.
