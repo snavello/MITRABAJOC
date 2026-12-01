@@ -1,10 +1,10 @@
 # PLAN_XSSK.md — De XSK a XSSK: evaluación, adecuaciones y agregados
 
-**Estado: PROPUESTA, a acordar con SDN** (2026-12-01). Las decisiones se
-numeran K1, K2… a medida que SDN las responde, de a una (sección 8). Hasta
-que estén respondidas, nada de esto se ejecuta. La comprobación del bloque 0
-se hizo en parte el mismo día (sección 1.1): corrigió varias cosas de esta
-propuesta y dejó sin comprobar todo lo que pide red.
+**Estado: ACORDADO con SDN el 2026-12-01.** Las diez decisiones (K1 a K10)
+están respondidas, de a una, en la sección 8. La comprobación del bloque 0
+se hizo en parte el mismo día (sección 1.1): corrigió varias cosas de la
+propuesta y dejó sin comprobar todo lo que pide red. Desde acá este plan no
+se edita: el avance va en la bitácora y en `CLAUDE.md`.
 
 Pedido de SDN: en los últimos dos meses se publicaron muchas fallas y se
 actualizaron muchos procedimientos de seguridad; conviene revisar y
@@ -308,14 +308,21 @@ medición del convenio), y el framework web pide un salto mayor del framework
 de la app. Conviene partirlo en una mitigación inmediata y una subida con
 sus pruebas (K10).
 
-## 8. Decisiones a tomar (de a una)
+## 8. Decisiones
 
-| # | Tema | Recomendación de Code |
-|---|---|---|
-| K10 | Dependencias: una sola subida o en dos pasos | dos pasos: mitigar ya lo que no necesita subir nada, y subir las librerías con sus pruebas y la medición del convenio repetida |
+Las diez se respondieron el 2026-12-01, de a una y con las opciones a la
+vista. SDN siguió la recomendación de Code en ocho; eligió otra cosa en K1
+(el renombre, solo hacia adelante) y en K5 (plazos más holgados).
 
 ### Respondidas
 
+- **K10 — Dependencias: una sola subida o en dos pasos** (SDN, 2026-12-01):
+  **dos pasos**. Primero, lo que baja la exposición sin subir nada riesgoso:
+  acotar qué archivos de imagen se aceptan y subir la librería de PDF, que no
+  arrastra a ninguna otra. Después las subidas grandes, cada una en su PR y
+  con sus pruebas: la de imágenes, que va con la librería de embeddings y la
+  medición del convenio repetida, y la del framework web. Recién con las tres
+  al día la auditoría de dependencias del CI pasa a frenar el PR (A13).
 - **K9 — Estándares nuevos** (SDN, 2026-12-01): **migrar todo, conservando
   las referencias viejas**. Los 31 tests y los 23 hallazgos suman la
   referencia a Top 10:2025 y ASVS 5.0; la de 2021 y 4.0 queda en claves
