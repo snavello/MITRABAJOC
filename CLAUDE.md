@@ -709,7 +709,13 @@ alta los administradores y cómo ingresa la clave»):
   `achicar_imagenes.py` (ensayo y `--si`, `DESPLIEGUE_RENDER.md`).
   Quedan afuera a propósito los documentos para la IA, el contrato, el
   convenio, Recursos y `fotos_tema` (incluidas las fotos propias del sindicato). Una puerta nueva de imagen pasa por
-  `imagenes.achicar` (lo exige `test_imagenes.py`).
+  `imagenes.achicar` (lo exige `test_imagenes.py`). **Los formatos que se abren
+  son cuatro, JPEG, PNG, WEBP y GIF** (`imagenes.FORMATOS_PERMITIDOS`), y todo
+  `Image.open` sobre bytes de una persona pasa por `imagenes.abrir_imagen` o lleva
+  `formats=`: lo exige `test_formatos_imagen.py`, que recorre el código con `ast`.
+  Un JPEG sin pérdida o de otra variante poco común se rechaza mirando los
+  marcadores, antes de decodificar; TIFF, BMP, ICO y el resto dan el mismo error
+  que un archivo que no es imagen.
 - **Una foto que lee la IA se decodifica UNA vez, ya reducida a 2.000 px** (2026-11-06,
   OOM de Pruebas con una foto de celular: ~150 MiB de pico sobre un servicio de 512 MiB
   que reposaba en 356). `lectores.abrir_imagen` (JPEG con `draft`, EXIF en el lugar) es la

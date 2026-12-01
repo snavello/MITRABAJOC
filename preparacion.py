@@ -29,6 +29,7 @@ import time
 from dataclasses import dataclass, field
 
 import enmascarado as E
+import imagenes
 import lectores
 from extractor import preparar_imagen
 
@@ -222,7 +223,7 @@ def imagenes_diagnostico(prep: Preparado, contenido: bytes, content_type: str):
         original = (lectores.imagen_pdf(contenido, 0) if content_type == "application/pdf"
                     else lectores.abrir_imagen(contenido))
         if prep.imagen is not None:
-            enviada = Image.open(io.BytesIO(base64.b64decode(prep.imagen[0])))
+            enviada = imagenes.abrir_imagen(base64.b64decode(prep.imagen[0]), imagenes.FORMATOS_FOTO)
         else:
             enviada = original
         return _jpeg(original), _jpeg(enviada)

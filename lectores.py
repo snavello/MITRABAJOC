@@ -83,7 +83,7 @@ def exigir_tamano_razonable(contenido: bytes, content_type: str = "") -> None:
         return
     from PIL import Image
     try:
-        with Image.open(io.BytesIO(contenido)) as img:
+        with imagenes.abrir_imagen(contenido, imagenes.FORMATOS_FOTO) as img:
             ancho, alto, formato = img.width, img.height, img.format
     except Exception:
         return
@@ -253,7 +253,7 @@ def abrir_imagen(contenido: bytes):
     la cabecera dice que pasa del tope de píxeles."""
     from PIL import Image, ImageOps
 
-    img = Image.open(io.BytesIO(contenido))
+    img = imagenes.abrir_imagen(contenido, imagenes.FORMATOS_FOTO)
     tope = (imagenes.PIXELES_MAXIMOS_LECTURA_JPEG if img.format == "JPEG"
             else imagenes.PIXELES_MAXIMOS_LECTURA)
     if img.width * img.height > tope:

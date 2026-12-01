@@ -8,6 +8,12 @@ detalle. `CLAUDE.md` tiene el resumen orientador ("Estado actual") con el
 mapa de qué existe; acá está el cómo y el por qué de cada punto de ese mapa,
 en el mismo orden cronológico en que se construyó.
 
+## Las imágenes se abren solo en los formatos que la app ofrece (2026-12-01, Trabajador 0.64.02, Admin 0.81.04, Plataforma 0.90.03)
+- La app ofrece JPG, PNG, WEBP y GIF, pero Pillow abre decenas de formatos más. Ahora hay UNA lista (`imagenes.FORMATOS_PERMITIDOS`; `FORMATOS_FOTO` sin GIF para las fotos de portada y la lectura de documentos) y UNA función (`imagenes.abrir_imagen`) por la que pasa toda apertura de bytes subidos: `imagenes`, `fotos_tema`, `logos`, `lectores`, `preparacion` y la firma de `afiliacion` (solo PNG).
+- Un JPEG se acepta solo si es baseline, extendido o progresivo (`imagenes.jpeg_admitido`, recorre los marcadores hasta el primer SOF, antes de decodificar). Un MPO se abre como JPEG. TIFF, BMP, ICO, EPS y los demás dan el mismo error que un archivo que no es imagen.
+- `test_formatos_imagen.py` recorre el código con `ast` y falla nombrando cualquier `Image.open` sin `formats=`.
+- `pypdf` 6.16.1 a 6.21.4: el texto que `rag.extraer_texto` saca del CCT 18/75 es idéntico byte a byte. En el CI, `pip-audit` queda con versión fija (2.10.1) y sigue informativo.
+
 ## Una persona, una identidad de Google: el panel reconoce al afiliado (2026-11-06, Admin 0.80.02, Trabajador 0.59.05)
 
 **El caso de SDN en AEFIP.** Entraba con Google como trabajador (su mail está en su
