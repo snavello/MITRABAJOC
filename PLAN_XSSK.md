@@ -312,7 +312,6 @@ sus pruebas (K10).
 
 | # | Tema | Recomendación de Code |
 |---|---|---|
-| K2 | Dónde vive el registro de hallazgos abiertos | fuera del repositorio público |
 | K3 | Dónde se corre lo destructivo | un entorno descartable, no Pruebas |
 | K1 | Qué significa XSSK y hasta dónde llega el renombre | renombre completo de lo vigente |
 | K4 | Ejes nuevos PER y CAD | sí, los dos |
@@ -323,6 +322,15 @@ sus pruebas (K10).
 
 ### Respondidas
 
+- **K2 — Dónde vive el registro de hallazgos abiertos** (SDN, 2026-12-01):
+  **en un repositorio privado aparte**. Ahí van los hallazgos abiertos, con
+  sus pasos para reproducirlos, y las corridas. En este repositorio queda una
+  ficha mínima por hallazgo (número, eje, estado, probabilidad y daño), que
+  es lo que necesita la solapa Seguridad; el detalle vuelve acá cuando el
+  hallazgo queda verificado. Lo ya publicado sigue en el historial de git:
+  la decisión rige de acá en adelante y para los que siguen abiertos. El
+  repositorio se crea en el bloque 2; hasta entonces las notas van en
+  `xssk-trabajo/`, fuera de git.
 - **K7 — Por dónde se arranca** (SDN, 2026-12-01): **urgentes y kit en
   paralelo**. Los bloques 1 y 2 corren a la vez: los urgentes no dependen del
   kit nuevo y varios se pueden empezar sin red. Se decidió con los seis

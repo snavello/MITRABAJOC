@@ -1318,8 +1318,10 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     al final de la sección 8 del plan; K6 dice que lo de red se corre desde
     la PC de SDN). La comprobación en solo lectura quedó
     hecha en lo que no pide red (plan, sección 1.1); **los hallazgos abiertos
-    no se escriben en el repositorio, que es público, hasta decidir K2**: las
-    notas van en `xssk-trabajo/` (fuera de git).
+    no se escriben en este repositorio, que es público** (K2): van a un
+    repositorio privado aparte, que se crea en el bloque 2, y acá queda solo
+    una ficha mínima por hallazgo; mientras tanto las notas van en
+    `xssk-trabajo/` (fuera de git).
 
 27. **Sala de mando: el esquema físico de la plataforma, vivo** (2026-09-21,
     rama `feature/esquema-fisico`): el boceto en papel de Sd llevado a una
