@@ -24,6 +24,7 @@ from io import BytesIO
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+import imagenes
 from imagenes import PIXELES_MAXIMOS
 
 LADO_MAXIMO = 1600      # px del lado largo: alcanza para una portada de escritorio
@@ -85,7 +86,7 @@ def normalizar(datos: bytes) -> dict:
     if len(datos) > MAX_BYTES:
         raise FotoInvalida(f"La foto pesa más de {MAX_MB} MB.")
     try:
-        imagen = Image.open(BytesIO(datos))
+        imagen = imagenes.abrir_imagen(datos, imagenes.FORMATOS_FOTO)
         # Los píxeles se miran ANTES de decodificar (como en imagenes.py): un
         # PNG liso de 11.000 x 11.000 pesa poco y ocupa 600 MB al abrirlo. Ahora
         # la ruta la usa también el Super Admin de cada sindicato.
@@ -122,7 +123,7 @@ def normalizar_imagen(datos: bytes) -> dict:
     if not datos:
         raise FotoInvalida("No hay imagen.")
     try:
-        imagen = Image.open(BytesIO(datos))
+        imagen = imagenes.abrir_imagen(datos)
         imagen.load()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
         raise FotoInvalida("No se pudo leer la imagen.") from e

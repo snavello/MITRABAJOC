@@ -162,7 +162,7 @@ def vista_arquitectura():
         ("Migraciones", "Alembic 1.19.0", "49 revisiones en cadena lineal. Corren en el Pre-Deploy de Render; en Postgres nunca create_all."),
         ("IA", "anthropic ≥ 0.69", "Tres modelos: Sonnet 4.6 lee recibos y hace OCR, Opus 5 responde sobre el convenio, Sonnet 5 traduce preguntas a filtros."),
         ("Embeddings", "fastembed 0.8.0 (pinneado exacto)", "multilingual-e5-large, 1024 dimensiones, locales en ONNX. La versión de la librería es parte de la identidad del vector."),
-        ("PDF", "pdf2image 1.17.0 · pypdf 6.16.1", "PDF a PNG para la IA; texto nativo del convenio con pypdf."),
+        ("PDF", "pdf2image 1.17.0 · pypdf 6.21.4", "PDF a PNG para la IA; texto nativo del convenio con pypdf."),
         ("Push y QR", "pywebpush 2.5.0 · segno 1.6.6", "Web Push a la PWA; QR en SVG sin Pillow."),
         ("Autenticación", "propia, sin terceros", "PBKDF2-HMAC-SHA256 con 100.000 iteraciones; cookies firmadas HMAC-SHA256, sin store de sesiones."),
         ("Deploy", "GitHub + Render, dos servicios", "Pruebas sigue main; Demo sigue demo y solo cambia con promover_demo.py."),

@@ -13,6 +13,7 @@ import io
 import re
 
 import cuit
+import imagenes
 import identidad
 
 # Para esta prueba son 3 años (pedido de SDN, 2026-12-01); la regla pensada es de 6 meses.
@@ -152,7 +153,7 @@ def firma_valida(datos: bytes) -> tuple:
         return False, "La firma pesa de más."
     try:
         from PIL import Image
-        img = Image.open(io.BytesIO(datos))
+        img = imagenes.abrir_imagen(datos, ("PNG",))
         if img.format != "PNG":
             return False, "La firma tiene que ser una imagen PNG."
         if max(img.size) > FIRMA_LADO_MAXIMO or min(img.size) < 20:
