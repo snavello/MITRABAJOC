@@ -4,10 +4,13 @@ nombre: Colm3na (MITRABAJOC)
 repositorio: snavello/MITRABAJOC
 entornos_dinamicos: pruebas, demo
 entornos_destructivos: local, descartable
+plazos_desde: 2026-12-01
 actualizado: 2026-12-01
 ---
 
 # Etapa 0 — Configuración
+
+`plazos_desde` es el día en que se fijaron los plazos de corrección por nivel (7, 30 y 90 días para Crítico, Alto y Medio): el plazo de un hallazgo cuenta desde que se encontró o desde esa fecha, lo que sea más tarde.
 
 Qué necesita XSK para correr sobre Colm3na. **Este archivo nombra la variable
 o el lugar; los valores viven en `.env` (local) o en Render.** Estado:

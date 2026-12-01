@@ -11,6 +11,7 @@ etapa5: en_curso
 etapa6: hecha
 etapa7: hecha
 etapa9: pendiente
+etapa10: pendiente
 actualizado: 2026-10-12
 ---
 

@@ -4,6 +4,10 @@ Este archivo es **genérico**: no menciona ningún sistema en particular. Es lo
 que se extrae cuando XSK pasa a repositorio propio. Lo específico de cada
 sistema evaluado vive en `proyectos/<nombre>/`.
 
+**Sobre el nombre.** El kit se llama XSANDERS Security Kit. «XSSK» se usa solo
+hacia adelante, para lo nuevo; nada de lo existente se renombra: la carpeta
+`xsk/`, la skill `xsk` y los ids `H-0000` quedan como están.
+
 XSK es un método para llevar un sistema a un estado de seguridad
 **verificado** antes de exponerlo a usuarios reales, y para mantenerlo ahí. Se
 ejecuta con un agente de código (Claude Code) como brazo: revisa el código,
@@ -28,7 +32,7 @@ correcciones.
    perímetro esté configurado. El informe dice eso, no "resiste DDoS".
 6. **El kit no es un arma cargada.** Credenciales y tokens en variables de
    entorno, nunca en el registro. Los hallazgos abiertos se tratan como
-   confidenciales.
+   confidenciales (ver "Confidencialidad del registro").
 7. **Estándares desde el día uno.** Cada test y cada hallazgo referencian
    OWASP Top 10 (2025), ASVS 5.0 y CWE; los del eje de IA suman el Top 10 de
    aplicaciones con LLM y, si tratan de agentes, el de aplicaciones con
@@ -36,7 +40,7 @@ correcciones.
    conserva en una clave aparte: nada se borra. Agregarlo después es el
    trabajo que nadie hace.
 
-## Las diez etapas
+## Las once etapas
 
 ### Etapa 0 — Configuración
 Qué necesita el método para correr sobre este sistema: URLs de los entornos
@@ -44,7 +48,9 @@ de prueba, cuentas de cada rol para atacar, acceso a la infraestructura
 (API del hosting, DNS, perímetro), acceso al repositorio y a la
 observabilidad. Sale `configuracion.md` con **qué se necesita, qué se tiene,
 qué falta y dónde vive cada cosa** (los valores sensibles, en `.env`; el
-archivo solo nombra la variable).
+archivo solo nombra la variable). Declara también en qué entornos se puede
+pegar y en cuáles se puede romper (ver "Entornos"), y desde qué fecha rigen
+los plazos de corrección (`plazos_desde`).
 
 ### Etapa 1 — Relevamiento
 Qué es el sistema, para quién, qué datos maneja, quién lo opera, qué
@@ -89,17 +95,38 @@ persona**: la probabilidad y el daño son un juicio sobre este sistema, no un
 número que sale de una tabla.
 
 ### Etapa 8 — Corrección
-Por orden del ranking. Una rama por hallazgo (`fix/xsk-H-NNNN`), con su test
-de regresión en la suite del proyecto. El hallazgo pasa a `corregido` al
-mergear y a `verificado` cuando la re-ejecución del test original pasa.
-Lo que no se corrige se **acepta** explícitamente (motivo, quién, hasta
-cuándo) o queda `abierto` con dueño.
+Por orden del ranking y dentro de su plazo (ver "Escala de riesgo"). Una rama
+por hallazgo (`fix/xsk-H-NNNN`), con su test de regresión en la suite del
+proyecto. El hallazgo pasa a `corregido` al mergear y a `verificado` cuando
+la re-ejecución del test original pasa. Lo que no se corrige se **acepta**
+explícitamente (motivo, quién, hasta cuándo) o queda `abierto` con dueño. No
+hay prórroga: lo vencido se corrige o se acepta con fecha.
 
 ### Etapa 9 — Registro continuo
 Una página del sistema evaluado muestra: etapa actual, avance por eje,
-ranking de expuestos no corregidos, historial de corridas, y **cómo seguir**.
-Todo sale de los archivos de `proyectos/<nombre>/`. Al cerrar cada iteración
-se propone la siguiente.
+ranking de expuestos no corregidos con su plazo, historial de corridas, la
+antigüedad de la última corrida de cada eje y del mapa, los criterios de
+salida y **cómo seguir**. Todo sale de los archivos de `proyectos/<nombre>/`.
+Al cerrar cada iteración se propone la siguiente.
+
+### Etapa 10 — Vigilancia
+La seguridad que se verificó un día se gasta sola. La vigilancia es lo que la
+mantiene después de la última iteración, con tres relojes:
+
+- **El mundo cambia.** Aparecen avisos sobre piezas que no se tocaron. Una
+  auditoría de dependencias corre todos los días sobre la rama que despliega,
+  además de en cada integración, y avisa a quien corresponde. Frena la
+  integración, tiene una lista de excepciones explícita (cada una con motivo y
+  vencimiento) y la herramienta que audita está fijada a una versión.
+- **El sistema cambia.** El mapa de la superficie no puede quedar viejo: se
+  regenera cuando cambian rutas, terceros o secretos, y como mucho a los 30
+  días. Y toda funcionalidad nueva pasa por el kit: **todo plan de trabajo
+  lleva una sección corta de seguridad** con las rutas nuevas y el guardián de
+  cada una, los datos que toca, los terceros que suma, los secretos que lee y
+  el activo del modelo de amenazas que afecta.
+- **El tiempo pasa.** Lo `verificado` se re-corre en cada promoción a
+  producción o a la demo y, como mucho, cada 30 días. Un eje cuya última
+  corrida es más vieja que eso deja de contar como probado.
 
 ## Escala de riesgo
 
@@ -125,8 +152,27 @@ Simplificación del OWASP Risk Rating. Dos juicios de 1 a 5:
 **Complejidad de corrección** (1 = un cambio de configuración; 5 = rediseño)
 es el segundo criterio del ranking: a igual riesgo, primero lo más fácil.
 
-**Ranking** = hallazgos no cerrados (`abierto`, `en_correccion`), ordenados
-por riesgo descendente y complejidad ascendente.
+**Plazos de corrección** (decisión sobre el nivel, no sobre el hallazgo):
+
+| Nivel | Plazo |
+|---|---|
+| Crítico | 7 días |
+| Alto | 30 días |
+| Medio | 90 días |
+| Bajo | sin plazo |
+
+El plazo cuenta desde que se encontró el hallazgo o desde que la regla rige
+en el proyecto (`plazos_desde` de `configuracion.md`), lo que sea más tarde.
+Solo corre para los no cerrados. Un plazo vencido bloquea la salida (ver el
+criterio). No hay prórroga: se corrige o se acepta con fecha.
+
+**Explotación activa.** Un hallazgo puede llevar `explotacion_activa: si`
+cuando hay explotación conocida en el mundo. Sube la urgencia, no el riesgo:
+va primero en el ranking, pero su riesgo y su nivel no cambian.
+
+**Ranking** = hallazgos no cerrados (`abierto`, `en_correccion`): primero los
+de explotación activa, después por riesgo descendente y complejidad
+ascendente.
 
 ## Estados de un hallazgo
 
@@ -134,15 +180,55 @@ por riesgo descendente y complejidad ascendente.
 `aceptado`. Un `verificado` que vuelve a fallar en una corrida vuelve a
 `abierto` (y el archivo lo anota: la historia importa).
 
+## Entornos
+
+Cada test del catálogo declara dónde corre:
+
+- `codigo`: se lee el repositorio, no hay nada que atacar.
+- `local`: la aplicación y su base levantadas en la máquina de quien evalúa,
+  con datos de demostración. Acá se puede romper.
+- `descartable`: un servicio de infraestructura real creado para la corrida y
+  borrado al terminar. Acá se puede romper y se mide lo que solo existe en la
+  infraestructura real (carga, red).
+- Los entornos con datos de personas o de trabajo real (por ejemplo, pruebas y
+  demostración) son **de solo lectura**: pedidos que no escriben y consultas a
+  las API de configuración de los proveedores.
+
+**Nada destructivo corre en un entorno con datos reales.** Un test con
+`destructivo: si` no puede declarar un entorno de solo lectura; el motor lo
+rechaza. Lo que rompe datos (fuerza bruta, escrituras cruzadas entre cuentas)
+corre en `local` o en `descartable`.
+
+## Confidencialidad del registro
+
+Si el repositorio del sistema evaluado es **público**, los hallazgos abiertos
+(con sus pasos para reproducirlos) no se escriben en él: viven en un registro
+**privado** aparte, y en el público queda una ficha mínima por hallazgo (id,
+eje, nivel, estado, fechas). Un hallazgo pasa al registro público completo
+recién cuando está `verificado`. Y un test del catálogo dice **qué se
+verifica y cómo**, nunca qué está mal hoy en el sistema.
+
 ## Criterio de salida a producción
 
-- Ningún hallazgo Crítico ni Alto en `abierto` o `en_correccion`.
-- Todo Medio con dueño y fecha en el archivo.
-- Todo `aceptado` con motivo, quién y vencimiento de la aceptación.
-- La última corrida completa de los ejes del alcance no tiene tests en
-  `error` (un test que no pudo correr no es un test que pasó).
-- El perímetro y la observabilidad verificados en el **mismo entorno** que
-  sale a producción, no en uno parecido.
+Son siete criterios. Cada uno está en `cumple`, `no_cumple` o `sin_dato` (los
+que dependen de la fecha no se pueden calcular si no se sabe qué día es).
+Se sale cuando **todos** cumplen:
+
+1. **Ningún Crítico ni Alto sin cerrar**: ningún hallazgo Crítico ni Alto en
+   `abierto` o `en_correccion`.
+2. **Plazos al día**: ningún hallazgo con el plazo de corrección vencido.
+3. **Aceptaciones vigentes**: ningún `aceptado` con la fecha de aceptación
+   vencida (todo aceptado lleva motivo, quién y hasta cuándo).
+4. **Sin tests en error**: ningún test cuyo último resultado sea `error` (un
+   test que no pudo correr no es un test que pasó).
+5. **Tests de salida en paso**: todo test marcado `salida: si` en el catálogo
+   tiene `paso` como último resultado. Son los que verifican el origen cerrado
+   detrás del perímetro, la vigilancia de dependencias andando y el
+   perímetro y la observabilidad en el **mismo entorno** que sale a
+   producción, no en uno parecido.
+6. **Corridas vigentes**: todo eje con tests en el catálogo tiene una corrida
+   de 30 días o menos.
+7. **Mapa vigente**: el mapa de la superficie se generó hace 30 días o menos.
 
 ## Formato de los archivos
 

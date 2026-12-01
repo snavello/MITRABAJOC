@@ -1,6 +1,6 @@
 ---
 name: xsk
-description: XSANDERS Security Kit — método de evaluación y corrección de seguridad en diez etapas (configuración, relevamiento, mapeo y modelo de amenazas, alcance, herramientas, ejecución, registro, clasificación, corrección, registro continuo). Usar para cualquier trabajo de seguridad del sistema (evaluar, testear, registrar un hallazgo, clasificar riesgos, corregir una brecha, ver el estado) y cuando el usuario diga /xsk.
+description: XSANDERS Security Kit — método de evaluación y corrección de seguridad en once etapas (configuración, relevamiento, mapeo y modelo de amenazas, alcance, herramientas, ejecución, registro, clasificación, corrección, registro continuo, vigilancia). Usar para cualquier trabajo de seguridad del sistema (evaluar, testear, registrar un hallazgo, clasificar riesgos, corregir una brecha, ver el estado) y cuando el usuario diga /xsk.
 ---
 
 # XSK — cómo guiar cada etapa
@@ -54,6 +54,24 @@ registro es `xsk/motor/registro.py`; usalo, no reimplementes el formato.
 10. **Versión y bitácora como en el resto del proyecto**: la versión sube
     solo si se tocó código de la app (una corrección, la página); un
     bloque de XSK cierra con su línea en `BITACORA.md`.
+
+11. **Plazos por nivel**: Crítico 7 días, Alto 30, Medio 90, Bajo sin plazo,
+    desde que se encuentra el hallazgo o desde `plazos_desde` de
+    `configuracion.md`, lo más tardío. No hay prórroga: se corrige o se acepta
+    con fecha. `explotacion_activa: si` en un hallazgo lo pone primero en el
+    ranking sin cambiar su riesgo. La fecha de hoy nunca se calcula en el
+    motor: llega de afuera.
+12. **Vigilancia (etapa 10)**: auditoría diaria de dependencias, mapa de no más
+    de 30 días, re-correr lo `verificado` en cada promoción y cada 30 días, y
+    una sección de seguridad en todo plan de trabajo nuevo.
+13. **Tests de salida**: la clave `salida: si` de un test del catálogo lo hace
+    exigible para salir a producción (su último resultado tiene que ser
+    `paso`). `/xsk estado` informa los siete criterios de salida.
+14. **Confidencialidad**: si el repositorio es público, los hallazgos abiertos
+    van a un registro privado aparte y acá queda una ficha mínima. Un test del
+    catálogo dice qué se verifica, nunca qué está mal hoy.
+15. **Nombre**: el kit es XSANDERS Security Kit; «XSSK» solo hacia adelante,
+    nada existente se renombra (`xsk/`, esta skill, los ids `H-0000`).
 
 ## Al cerrar cada etapa
 

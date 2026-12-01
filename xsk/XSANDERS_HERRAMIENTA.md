@@ -93,7 +93,7 @@ las últimas cuatro las agregó la iteración 1 (ver §10).
 
 ---
 
-## 3. El ciclo: diez etapas
+## 3. El ciclo: once etapas
 
 | Etapa | Nombre | Qué produce |
 |---|---|---|
@@ -107,6 +107,7 @@ las últimas cuatro las agregó la iteración 1 (ver §10).
 | 7 | Clasificación | probabilidad × daño y complejidad, **con la persona, de a uno** |
 | 8 | Corrección | una rama por hallazgo con su test de regresión; lo que no se corrige se acepta |
 | 9 | Registro continuo | una página muestra avance, ranking y cómo seguir; al cerrar la iteración se propone la siguiente |
+| 10 | Vigilancia | los tres relojes: el mundo cambia (avisos de dependencias), el sistema cambia (mapa al día, plan con sección de seguridad) y el tiempo pasa (re-correr lo verificado) |
 
 Es **iterativo**: la iteración 1 toma los ejes que bloquean salir; las
 siguientes cubren el resto con el sistema ya en uso. Cada iteración deja un
@@ -227,7 +228,7 @@ xsk/
     alcance.md         qué ejes entran en cada iteración
     hallazgos/H-NNNN.md  uno por hallazgo (cabecera + cuerpo)
     corridas/*.md      una por corrida, con el resultado por test
-    avance.md          iteración, etapa, estado de las diez etapas, cómo seguir
+    avance.md          iteración, etapa, estado de las once etapas, cómo seguir
 ```
 
 El **motor** (`motor/registro.py` en el caso 0) es puro: valida cada archivo

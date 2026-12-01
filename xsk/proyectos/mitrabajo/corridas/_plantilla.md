@@ -9,6 +9,8 @@ commit: hash del commit que corría en el entorno
 
 Nombre del archivo: `AAAA-MM-DD-HHMM-EJE.md`.
 
+El campo `eje` es texto libre (puede ser «varios»). La antigüedad de la última corrida de cada eje se calcula de las líneas de resultado: el eje de `IDS-01` es `IDS`.
+
 ## Resultados
 
 Una línea por test, con esta forma exacta (el motor la lee):

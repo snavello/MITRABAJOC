@@ -10,6 +10,7 @@ owasp: A02:2025
 asvs: V2.4.1
 cwe: CWE-693
 activo: V14, V4, V6
+salida: si
 ---
 
 ## Objetivo
