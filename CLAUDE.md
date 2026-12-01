@@ -1342,11 +1342,22 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     `descartable`, `pruebas`, `demo`) y **el motor rechaza un test
     destructivo en Pruebas o en la Demo**. H-0009 quedó aceptado. **Un test
     del catálogo dice qué se verifica y cómo, nunca qué está mal hoy en este
-    sistema.** **Falta**: lo de red del bloque 0 (perímetro, DNS, Cloudflare,
-    Render), el repositorio privado de hallazgos, el resto del bloque 2
-    (método, tablero, vigilancia), el resto del bloque 1 y los bloques 3 a 6;
-    ningún test nuevo se corrió todavía. Hasta que exista el repositorio
-    privado, las notas van en `xssk-trabajo/` (fuera de git).
+    sistema.** **Método y tablero** (Plataforma 0.91.01): once etapas (la
+    10 es Vigilancia), plazo de corrección por nivel contado desde
+    `plazos_desde` de `configuracion.md` (2026-12-01) o desde `encontrado`,
+    lo más tarde; la marca `explotacion_activa` va primero en el ranking sin
+    cambiar el riesgo; `salida: si` marca los tests que tienen que pasar para
+    salir a producción; y la solapa Seguridad muestra **siete criterios de
+    salida** (`xsk/motor/tablero.py`), el vencimiento de cada hallazgo y hace
+    cuánto se corrió cada eje y se generó el mapa. `puede_salir` es los siete
+    en cumple. El motor sigue puro: `hoy` le llega por parámetro. **Todo plan
+    nuevo (`PLAN_*.md`) lleva una sección corta de seguridad**: rutas nuevas y
+    su guardián, datos que toca, terceros, secretos y activo afectado.
+    **Falta**: lo de red del bloque 0 (perímetro, DNS, Cloudflare, Render), el
+    repositorio privado de hallazgos (SDN lo tiene que crear: la sesión no
+    tiene permiso), la tarea diaria de vigilancia, el resto del bloque 1 y los
+    bloques 3 a 6; ningún test nuevo se corrió todavía. Hasta que exista el
+    repositorio privado, las notas van en `xssk-trabajo/` (fuera de git).
 
 27. **Sala de mando: el esquema físico de la plataforma, vivo** (2026-09-21,
     rama `feature/esquema-fisico`): el boceto en papel de Sd llevado a una
