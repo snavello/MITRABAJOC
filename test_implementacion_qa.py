@@ -630,9 +630,9 @@ def test_el_enlace_del_aviso_no_depende_del_header_host(monkeypatch):
     _cliente_equipo(email=mail_eq)
     pid = _proyecto()
     sin = _cliente_sindicato(pid)
-    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola", "texto": "x"}, headers={"host": "evil.example"})
+    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola", "texto": "x"}, headers={"host": "pruebas.micolmena.com.ar"})
     cuerpos = [c for d, a, c in enviados if d == mail_eq]
-    assert cuerpos and all("evil.example" not in c for c in cuerpos)
+    assert cuerpos and all("pruebas.micolmena.com.ar" not in c for c in cuerpos)
 
 
 # =====================================================================
@@ -941,13 +941,13 @@ def test_el_enlace_del_aviso_usa_la_url_publica_del_entorno(monkeypatch):
     _cliente_equipo(email=mail_eq)
     pid = _proyecto()
     sin = _cliente_sindicato(pid)
-    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola", "texto": "x"}, headers={"host": "evil.example"})
+    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola", "texto": "x"}, headers={"host": "pruebas.micolmena.com.ar"})
     cuerpos = [c for d, a, c in enviados if d == mail_eq]
     assert cuerpos and all(entorno.URLS["pruebas"] + "/implementacion?p=" in c for c in cuerpos)
     # sin URL pública (local): sin enlace absoluto
     enviados.clear()
     monkeypatch.setattr(entorno, "ENTORNO", "local")
-    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola 2", "texto": "x"}, headers={"host": "evil.example"})
+    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola 2", "texto": "x"}, headers={"host": "pruebas.micolmena.com.ar"})
     cuerpos = [c for d, a, c in enviados if d == mail_eq]
     assert cuerpos and all("evil.example" not in c and "http" not in c for c in cuerpos)
 

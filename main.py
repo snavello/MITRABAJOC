@@ -44,7 +44,7 @@ from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, UploadFile, File, Request, HTTPException, Form, Cookie, Response, Body, Header, Query, Depends
 from fastapi import Path as RutaFastAPI
-from fastapi.responses import HTMLResponse, RedirectResponse, Response as BinResponse, JSONResponse, FileResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response as BinResponse, JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
@@ -501,6 +501,17 @@ RUTAS_CON_CAPTCHA = ("/ingresar", "/ingresar-empresa")
 
 def _csp_para(path: str) -> str:
     return CSP_INGRESOS if any(path == r or path.startswith(r + "/") for r in RUTAS_CON_CAPTCHA) else CSP
+
+
+# Las sondas de salud no se filtran: Render las manda con el Host interno.
+_RUTAS_SIN_FILTRO_DE_HOST = ("/healthz", "/readyz")
+
+
+@app.middleware("http")
+async def solo_hosts_permitidos(request: Request, call_next):
+    if request.url.path not in _RUTAS_SIN_FILTRO_DE_HOST and not entorno.host_permitido(request.headers.get("host")):
+        return PlainTextResponse("Dominio no permitido", status_code=400)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -10255,7 +10266,11 @@ _intentos_pin: dict[str, list] = {}     # ip -> [fallos, bloqueado_hasta]
 
 
 def _ip_de(request: Request) -> str:
-    """Render pone la IP real en X-Forwarded-For; sin proxy, la del socket."""
+    """La IP del visitante: la que escribe el borde en CF-Connecting-IP; si no
+    viene, X-Forwarded-For de Render; sin proxy, la del socket."""
+    borde = request.headers.get("cf-connecting-ip", "").strip()
+    if borde:
+        return borde
     reenviada = request.headers.get("x-forwarded-for", "")
     if reenviada:
         return reenviada.split(",")[0].strip()
@@ -15311,8 +15326,9 @@ _RE_USUARIO_FIESTA = re.compile(r"^[a-z0-9._-]{3,30}$")
 
 
 def _base_url(request: Request) -> str:
-    """El origen público de la app (https en Pruebas, detrás del proxy)."""
-    return str(request.base_url).rstrip("/")
+    """El origen público de la app: el configurado en URL_PUBLICA si existe; si
+    no, el del pedido (https en Pruebas, detrás del proxy)."""
+    return os.getenv("URL_PUBLICA", "").strip().rstrip("/") or str(request.base_url).rstrip("/")
 
 
 def _fiesta_cookie(request: Request, rol: str) -> None:

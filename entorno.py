@@ -46,6 +46,39 @@ URLS = {
     "demo": "https://mitrabajo.onrender.com",
 }
 
+
+def url_publica():
+    """El origen público del entorno: la variable URL_PUBLICA si está fijada
+    (sin barra final), si no la de `URLS`, si no "" (local)."""
+    return (os.getenv("URL_PUBLICA", "").strip() or URLS.get(ENTORNO, "")).rstrip("/")
+
+
+def hosts_permitidos():
+    """Nombres de host con los que la app acepta pedidos en los entornos
+    desplegados: los de `URLS`, el dominio propio de Pruebas y los que se
+    sumen en la variable HOSTS_PERMITIDOS (separados por coma)."""
+    nombres = {u.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower() for u in URLS.values()}
+    nombres.add("pruebas.micolmena.com.ar")
+    # Nombres que no son de un dominio ajeno: local y el cliente de pruebas.
+    nombres.update(("localhost", "127.0.0.1", "testserver"))
+    publica = os.getenv("URL_PUBLICA", "").strip()
+    if publica:
+        nombres.add(publica.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower())
+    for n in os.getenv("HOSTS_PERMITIDOS", "").split(","):
+        if n.strip():
+            nombres.add(n.strip().lower())
+    return nombres
+
+
+def host_permitido(host_cabecera):
+    """¿Se acepta el `Host` del pedido? Solo se exige en los entornos
+    desplegados; en local se acepta todo."""
+    if ENTORNO not in ("pruebas", "demo", "prod"):
+        return True
+    host = (host_cabecera or "").strip().lower().split(":", 1)[0]
+    return host in hosts_permitidos()
+
+
 # PIN de la landing /entornos y de sus recursos: una puerta mínima para que
 # la página del equipo no quede abierta a cualquiera que adivine la URL.
 # Pedido de Sd (2026-09-07): ocho dígitos alcanzan por ahora. Se cambia con
