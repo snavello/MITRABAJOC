@@ -114,7 +114,8 @@ CLAVES_RESERVADA = (
 CLAVES_RESERVADA_OPCIONALES = ("explotacion_activa",)
 CLAVES_RESERVADA_ACEPTADO = ("aceptado_por", "aceptado_hasta")
 # Lo que el motor agrega al leer un archivo: no es de la cabecera.
-CLAVES_INTERNAS = ("archivo", "cuerpo")
+CLAVES_INTERNAS = ("archivo", "cuerpo", "comentarios")
+TOPE_ACEPTADO_POR = 60
 TITULO_RESERVADO = "Hallazgo reservado"
 CLAVES_TEST = (
     "id", "eje", "titulo", "tipo", "herramienta", "entorno", "destructivo",
@@ -159,6 +160,16 @@ def leer_cabecera(texto: str) -> tuple[dict, str]:
     raise ErrorRegistro("la cabecera no se cierra (falta el segundo ---)")
 
 
+def _hay_comentarios(texto: str) -> bool:
+    """¿La cabecera tiene líneas de comentario (`# ...`)?"""
+    for linea in texto.replace("\r\n", "\n").split("\n")[1:]:
+        if linea.strip() == "---":
+            return False
+        if linea.lstrip().startswith("#"):
+            return True
+    return False
+
+
 def leer_archivo(ruta: Path) -> dict:
     """Lee un archivo del registro. Devuelve la cabecera como dict, más `cuerpo`
     y `archivo`."""
@@ -168,6 +179,9 @@ def leer_archivo(ruta: Path) -> dict:
         raise ErrorRegistro(f"{ruta.name}: {e}") from None
     cabecera["cuerpo"] = cuerpo
     cabecera["archivo"] = ruta.name
+    # Líneas `#` de la cabecera: se ignoran al leer, pero una ficha reservada no
+    # puede llevarlas (serían texto libre que nadie mira).
+    cabecera["comentarios"] = _hay_comentarios(ruta.read_text(encoding="utf-8"))
     return cabecera
 
 
@@ -262,12 +276,20 @@ def _validar_reservado(h: dict) -> dict:
                                 f"(el detalle va en el registro privado)")
     if h.get("cuerpo", "").strip():
         raise ErrorRegistro(f"{a}: una ficha reservada no lleva cuerpo (el detalle va en el registro privado)")
+    if h.get("comentarios"):
+        raise ErrorRegistro(f"{a}: una ficha reservada no lleva líneas de comentario (el detalle va en el registro privado)")
     _validar_comunes(h)
+    if a != f"{h['id']}.md":
+        raise ErrorRegistro(f"{a}: el archivo de una ficha reservada se llama exactamente como su id ({h['id']}.md)")
     if h["estado"] == "verificado":
         raise ErrorRegistro(f"{a}: un hallazgo verificado deja de ser reservado: "
                             f"el detalle vuelve al registro público")
     if h["estado"] == "aceptado":
         _exigir(h, CLAVES_RESERVADA_ACEPTADO)
+        if len(h["aceptado_por"]) > TOPE_ACEPTADO_POR:
+            raise ErrorRegistro(f"{a}: aceptado_por tiene más de {TOPE_ACEPTADO_POR} caracteres")
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", h["aceptado_hasta"]):
+            raise ErrorRegistro(f"{a}: aceptado_hasta tiene que ser una fecha AAAA-MM-DD")
     # Valores seguros para lo que una ficha no trae, así ningún lector revienta.
     h.update(titulo=TITULO_RESERVADO, test="", aclaracion="", owasp="", asvs="",
              cwe="", corrida="")
@@ -280,6 +302,7 @@ def validar_hallazgo(h: dict) -> dict:
         raise ErrorRegistro(f"{h.get('archivo', '?')}: reservado tiene que ser 'si' o 'no', no {h['reservado']!r}")
     if es_reservado(h):
         return _validar_reservado(h)
+    h.pop("comentarios", None)
     _exigir(h, CLAVES_HALLAZGO)
     _validar_comunes(h)
     if not _ID_TEST.match(h["test"]):
