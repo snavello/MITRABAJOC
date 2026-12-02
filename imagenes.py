@@ -112,15 +112,18 @@ def tipo_de_documento(datos: bytes) -> str:
     HEIC, SVG, texto, vacío, un JPEG de variante no admitida) levanta
     FormatoNoAdmitido. Una imagen con más píxeles de los que Pillow tolera
     levanta Image.DecompressionBombError tal cual."""
-    if b"%PDF-" in datos[:_VENTANA_PDF]:
-        return "pdf"
+    # Primero la imagen: una foto válida con la marca de un PDF en sus metadatos
+    # (un comentario, un texto) sigue siendo una foto.
     try:
         with abrir_imagen(datos, FORMATOS_FOTO) as img:
             return _TIPO_DE_FORMATO[img.format]
     except Image.DecompressionBombError:
         raise
     except Exception:
-        raise FormatoNoAdmitido("formato no admitido")
+        pass
+    if b"%PDF-" in datos[:_VENTANA_PDF]:
+        return "pdf"
+    raise FormatoNoAdmitido("formato no admitido")
 
 
 # lado: tope del lado mayor en px; calidad: webp; svg: si admite SVG.
