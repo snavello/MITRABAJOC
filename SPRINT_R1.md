@@ -25,7 +25,7 @@ deja de usar el PIN.
 
 - Se siembran **dos superadmin**: `snavello` (Sandro Navello) y
   `arsantagati` (Alejandro Santagati), con clave inicial de **un solo uso**
-  (`snaSandro` / `arsAlejandro`). Estas dos semillas **no vencen**: valen
+  (claves retiradas del repositorio). Estas dos semillas **no vencen**: valen
   hasta que la persona entre la primera vez.
 - Los usuarios que crean los superadmin llevan una **clave transitoria de
   máximo 7 días**. Si no entran en 7 días, la clave vence y no pueden

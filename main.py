@@ -6719,12 +6719,25 @@ def _clave_debil(nueva: str, clave_hash_actual: str) -> str | None:
 _RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+def _sin_clave_vigente():
+    """Una cuenta de plataforma sin clave vigente (`clave_hash` vacío) no puede
+    elegir una desde una sesión que ya tenía abierta: la primera clave la pone
+    un superadmin o la consola del servidor. Se cierra la sesión y vuelve al
+    ingreso. Falla cerrado: completar la cuenta exige haber entrado con una
+    clave que siga valiendo."""
+    resp = RedirectResponse("/plataforma", status_code=303)
+    resp.delete_cookie(COOKIE_PLATAFORMA)
+    return resp
+
+
 @app.get("/plataforma/completar", response_class=HTMLResponse)
 def plataforma_completar(request: Request):
     fila = _pendiente_de_completar(request)
     if not fila:
         # Sin sesión nominal pendiente: al panel (o al login si no hay sesión).
         return RedirectResponse("/plataforma/inicio", status_code=303)
+    if not fila.clave_hash:
+        return _sin_clave_vigente()
     return templates.TemplateResponse("plataforma_completar.html", {
         "request": request, "marca_plataforma": db.marca_plataforma(), "u": fila})
 
@@ -6737,6 +6750,8 @@ def plataforma_completar_guardar(
     fila = _pendiente_de_completar(request)
     if not fila:
         return RedirectResponse("/plataforma/inicio", status_code=303)
+    if not fila.clave_hash:
+        return _sin_clave_vigente()
 
     def _volver(msg, codigo=""):
         return templates.TemplateResponse("plataforma_completar.html", {

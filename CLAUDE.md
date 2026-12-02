@@ -144,6 +144,7 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
 - imagenes.py — achica toda imagen que se sube (`achicar(datos, perfil)`):
   webp, con alfa si lo tiene, sin agrandar, perfiles y topes por tipo. Puro, no
   importa `db`. `test_imagenes.py` clasifica con `ast` toda ruta con `UploadFile`.
+- clave_inicial_plataforma.py — primera clave transitoria de un usuario de plataforma, desde la consola del servidor (ensayo / `--si --quien X`).
 - achicar_imagenes.py — achica las imágenes YA guardadas (15 columnas de 12
   tablas) con el mismo `imagenes.achicar`: `diagnostico` / `aplicar` (ensayo) /
   `aplicar --si --quien X`. Ver `DESPLIEGUE_RENDER.md`.
@@ -1307,7 +1308,13 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     con bitácora (`LogPlataforma`), y transición cerrada — el genérico
     20000000000 y el PIN quedaron apagados por defecto (reversibles con
     `LOGIN_GENERICO=1` / `PIN_ENTORNOS_HABILITADO=1` en emergencia). Dos
-    superadmin sembrados por migración: snavello, arsantagati. **H-0002,
+    superadmin sembrados por migración: snavello, arsantagati, **sin clave
+    utilizable** (`clave_hash` vacío; la migración `a8c1e5d3b7f9` anula la
+    sembrada que siga vigente en las bases ya desplegadas): la primera clave la
+    pone otro superadmin desde `/plataforma/usuarios` o, si ninguno puede entrar,
+    `clave_inicial_plataforma.py` (`DESPLIEGUE_RENDER.md`). Una sesión que ya
+    estaba abierta no completa la cuenta si la clave dejó de valer: se cierra y
+    vuelve al ingreso. **H-0002,
     H-0003 y H-0016 → Solucionado.** Plataforma 0.33.01. Estado del kit: 8
     Solucionado, 2 Parcial, 6 Pendiente, 2 Aceptado; bloquean 1 (H-0008,
     cierra con el perímetro INF-05).

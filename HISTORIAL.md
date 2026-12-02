@@ -11987,3 +11987,24 @@ El repositorio es público y lo no verificado no se detalla acá (K2 de
 - **Datos**: los cuatro hallazgos que estaban abiertos pasaron a ficha y se
   sumaron catorce fichas nuevas; no se copió detalle a ningún archivo.
   Tests: `test_xsk_reservado.py`.
+
+## Los usuarios iniciales de plataforma nacen sin clave (2026-12-02)
+
+- **Comportamiento**: `db.SUPERADMINS_INICIALES` trae solo usuario y nombre;
+  la siembra (`sembrar_superadmins_iniciales` y la migración `f4a2b7c19d05`
+  en bases nuevas) deja `clave_hash` vacío, que `auth.verificar_clave` nunca
+  acepta, así que no se entra por `/plataforma` ni por `/entornos`.
+- **Bases ya desplegadas**: la migración de datos `a8c1e5d3b7f9` vacía la clave
+  de quien cumple `creado_por = 'semilla'`, `debe_cambiar_clave` y
+  `clave_vence IS NULL` (la clave sembrada vigente: quien eligió la suya tiene
+  la bandera en falso y una transitoria puesta por un superadmin siempre lleva
+  vencimiento). Idempotente; el `downgrade` no hace nada.
+- **Primera clave**: la restablece otro superadmin, o
+  `clave_inicial_plataforma.py USUARIO --si --quien NOMBRE` genera una al azar,
+  la muestra una sola vez, vence a los 7 días y queda en `LogPlataforma` sin
+  el valor (`db.resetear_clave_plataforma`, la misma función del panel).
+- **Control**: `test_usuarios_iniciales.py` recorre con `ast` `db.py`, `main.py`,
+  `auth.py` y las migraciones y falla si un hasheo recibe un texto literal.
+- **Sesión que ya estaba abierta**: completar la cuenta exige una clave
+  vigente. Con `clave_hash` vacío, la pantalla y el envío de «completar la
+  cuenta» cierran la sesión y vuelven al ingreso (`main._sin_clave_vigente`).

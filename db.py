@@ -2047,13 +2047,14 @@ def superadmins_activos() -> int:
             UsuarioPlataforma.activo == True)).all())
 
 
-# Los dos superadmin iniciales (SPRINT_R1.md). Clave de un solo uso, sin
-# vencimiento: valen hasta que la persona entre la primera vez y cambie la
-# clave + cargue sus datos. La siembra es la ÚNICA fuente de estos datos: la
-# usan la migración (al crear la tabla) y el test.
+# Los dos superadmin iniciales (SPRINT_R1.md). Nacen SIN clave utilizable
+# (`clave_hash` vacío: no entran por ninguna puerta). La primera clave la
+# pone otro superadmin desde /plataforma/usuarios o, si ninguno puede entrar,
+# `clave_inicial_plataforma.py` desde la consola del servidor. La siembra es
+# la ÚNICA fuente de estos datos: la usan la migración y los tests.
 SUPERADMINS_INICIALES = [
-    {"usuario": "snavello", "nombre": "Sandro Navello", "clave": "snaSandro"},
-    {"usuario": "arsantagati", "nombre": "Alejandro Santagati", "clave": "arsAlejandro"},
+    {"usuario": "snavello", "nombre": "Sandro Navello"},
+    {"usuario": "arsantagati", "nombre": "Alejandro Santagati"},
 ]
 
 
@@ -2169,9 +2170,8 @@ def completar_usuario_plataforma(uid: int, clave_hash: str, cuil: str, dni: str,
 
 def sembrar_superadmins_iniciales() -> int:
     """Crea los superadmin iniciales que falten (idempotente). Devuelve
-    cuántos creó. La clave inicial es transitoria (debe_cambiar_clave) y sin
-    vencimiento (clave_vence=None); los datos quedan por completar."""
-    import auth
+    cuántos creó. Nacen sin clave utilizable (`clave_hash` vacío, que
+    `auth.verificar_clave` nunca acepta); los datos quedan por completar."""
     creados = 0
     with Session(engine) as s:
         for sa_ in SUPERADMINS_INICIALES:
@@ -2181,7 +2181,7 @@ def sembrar_superadmins_iniciales() -> int:
                 continue
             s.add(UsuarioPlataforma(
                 usuario=sa_["usuario"], nombre=sa_["nombre"],
-                clave_hash=auth.hashear_clave(sa_["clave"]),
+                clave_hash="",
                 rol="superadmin", activo=True,
                 debe_cambiar_clave=True, clave_vence=None,
                 debe_completar_datos=True,

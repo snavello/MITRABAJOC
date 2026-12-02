@@ -534,11 +534,18 @@ def test_plataforma_usuario_primer_admin_rechaza_cuil_invalido_y_no_escribe():
 
 def test_plataforma_completar_exige_el_verificador_del_cuil():
     db.sembrar_superadmins_iniciales()
+    clave_prueba = "prueba-sna-2026"          # los iniciales nacen sin clave: la fija el test
+    with Session(db.engine) as s:
+        u = s.exec(select(db.UsuarioPlataforma).where(
+            db.UsuarioPlataforma.usuario == "snavello")).first()
+        u.clave_hash = auth.hashear_clave(clave_prueba)
+        s.add(u)
+        s.commit()
     base = {"clave_nueva": "claveLarga2026", "clave_repetir": "claveLarga2026",
             "dni": "20279041", "email": "sna@example.com", "direccion": "Mitre 100",
             "telefono": "341555"}
     c = TestClient(main.app)
-    r = c.post("/plataforma/login", data={"usuario": "snavello", "clave": "snaSandro"},
+    r = c.post("/plataforma/login", data={"usuario": "snavello", "clave": clave_prueba},
                follow_redirects=False)
     assert r.headers["location"] == "/plataforma/completar", r.headers
     r = c.post("/plataforma/completar", data={**base, "cuil": CUIL_MAL})

@@ -13,6 +13,21 @@ from db import UsuarioPlataforma, LogPlataforma
 from sqlmodel import select
 
 
+CLAVE_SNA = "prueba-sna-2026"      # claves de prueba que fija el propio test
+CLAVE_ARS = "prueba-ars-2026"
+
+
+def _sembrar_con_claves():
+    """Siembra los iniciales (nacen sin clave) y les fija una clave de prueba."""
+    db.sembrar_superadmins_iniciales()
+    with db.get_session() as s:
+        for usuario, clave in (("snavello", CLAVE_SNA), ("arsantagati", CLAVE_ARS)):
+            u = s.exec(select(UsuarioPlataforma).where(UsuarioPlataforma.usuario == usuario)).first()
+            u.clave_hash = auth.hashear_clave(clave)
+            s.add(u)
+        s.commit()
+
+
 def _limpiar():
     with db.get_session() as s:
         for u in s.exec(select(UsuarioPlataforma)).all():
@@ -28,12 +43,12 @@ def test_siembra_crea_los_dos_superadmin_y_es_idempotente():
     assert db.sembrar_superadmins_iniciales() == 0     # segunda vez no duplica
     snav = db.usuario_plataforma_por_usuario("snavello")
     ars = db.usuario_plataforma_por_usuario("arsantagati")
-    for row, clave in ((snav, "snaSandro"), (ars, "arsAlejandro")):
+    for row in (snav, ars):
         assert row.rol == "superadmin"
         assert row.activo and row.debe_cambiar_clave and row.debe_completar_datos
-        assert row.clave_vence is None                 # las semillas no vencen
+        assert row.clave_vence is None
         assert row.creado_por == "semilla"
-        assert auth.verificar_clave(clave, row.clave_hash)   # clave de un solo uso válida
+        assert row.clave_hash == ""                    # nacen sin clave utilizable
         assert not auth.verificar_clave("otra", row.clave_hash)
     print("OK  test_siembra_crea_los_dos_superadmin_y_es_idempotente")
 
@@ -84,9 +99,9 @@ def _cli():
 
 def test_login_nominal_manda_a_completar_en_el_primer_ingreso():
     _limpiar()
-    db.sembrar_superadmins_iniciales()
+    _sembrar_con_claves()
     c = _cli()
-    r = c.post("/plataforma/login", data={"usuario": "snavello", "clave": "snaSandro"},
+    r = c.post("/plataforma/login", data={"usuario": "snavello", "clave": CLAVE_SNA},
                follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/plataforma/completar"
     assert c.cookies.get(main.COOKIE_PLATAFORMA)
@@ -103,9 +118,9 @@ def test_login_nominal_manda_a_completar_en_el_primer_ingreso():
 
 def test_completar_cuenta_exitoso_habilita_el_panel():
     _limpiar()
-    db.sembrar_superadmins_iniciales()
+    _sembrar_con_claves()
     c = _cli()
-    c.post("/plataforma/login", data={"usuario": "snavello", "clave": "snaSandro"})
+    c.post("/plataforma/login", data={"usuario": "snavello", "clave": CLAVE_SNA})
     r = c.post("/plataforma/completar", data={
         "clave_nueva": "claveLarga2026", "clave_repetir": "claveLarga2026",
         "cuil": "20-31000111-3", "dni": "31000111", "email": "san@colmena.ar",
@@ -125,7 +140,7 @@ def test_completar_cuenta_exitoso_habilita_el_panel():
 
 def test_completar_rechaza_datos_invalidos():
     _limpiar()
-    db.sembrar_superadmins_iniciales()
+    _sembrar_con_claves()
     base = {"clave_nueva": "claveLarga2026", "clave_repetir": "claveLarga2026",
             "cuil": "20310001113", "dni": "31000111", "email": "a@b.com",
             "direccion": "x", "telefono": "1"}
@@ -140,7 +155,7 @@ def test_completar_rechaza_datos_invalidos():
     ]
     for parche, texto in casos:
         c = _cli()
-        c.post("/plataforma/login", data={"usuario": "snavello", "clave": "snaSandro"})
+        c.post("/plataforma/login", data={"usuario": "snavello", "clave": CLAVE_SNA})
         r = c.post("/plataforma/completar", data={**base, **parche})
         assert r.status_code == 400 and texto in r.text, f"{parche} -> {texto}"
         # no se completó
@@ -150,15 +165,15 @@ def test_completar_rechaza_datos_invalidos():
 
 def test_email_duplicado_se_rechaza():
     _limpiar()
-    db.sembrar_superadmins_iniciales()
+    _sembrar_con_claves()
     # snavello completa con un mail
-    c = _cli(); c.post("/plataforma/login", data={"usuario": "snavello", "clave": "snaSandro"})
+    c = _cli(); c.post("/plataforma/login", data={"usuario": "snavello", "clave": CLAVE_SNA})
     c.post("/plataforma/completar", data={
         "clave_nueva": "claveLarga2026", "clave_repetir": "claveLarga2026",
         "cuil": "20310001113", "dni": "31000111", "email": "compartido@colmena.ar",
         "direccion": "x", "telefono": "1"})
     # arsantagati intenta el mismo mail
-    c2 = _cli(); c2.post("/plataforma/login", data={"usuario": "arsantagati", "clave": "arsAlejandro"})
+    c2 = _cli(); c2.post("/plataforma/login", data={"usuario": "arsantagati", "clave": CLAVE_ARS})
     r = c2.post("/plataforma/completar", data={
         "clave_nueva": "otraClave2026", "clave_repetir": "otraClave2026",
         "cuil": "20320002223", "dni": "32000222", "email": "compartido@colmena.ar",
