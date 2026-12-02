@@ -9852,7 +9852,7 @@ def _google_redirect_uri(request: Request) -> str:
     desplegados sale de `entorno.URLS` (no se confía en el Host del pedido:
     detrás del proxy de Render el esquema llega como http); en local, del
     pedido (http://localhost:8000)."""
-    base = entorno.URLS.get(entorno.ENTORNO) or str(request.base_url)
+    base = entorno.url_publica() or str(request.base_url)
     return base.rstrip("/") + "/ingresar/google/callback"
 
 
@@ -14728,7 +14728,7 @@ def _impl_preparar_aviso(s, request: Request, pid: int, tarjeta, lado_destino: s
     # El origen sale de la URL pública del entorno, NUNCA del header Host del
     # pedido (QA-08: un usuario del sindicato podía mandarle al equipo un mail
     # con un enlace a otro dominio). Sin URL pública (local), sin enlace absoluto.
-    base = (entorno.URLS.get(entorno.ENTORNO) or "").rstrip("/")
+    base = entorno.url_publica()
     enlace = base + implementacion.enlace_codigo(pid, tarjeta.codigo) if base else ""
     asunto, cuerpo = correo.texto_aviso_mesa(proyecto.nombre if proyecto else "", tarjeta.numero,
                                              tarjeta.titulo, enlace, motivo, codigo=tarjeta.codigo)

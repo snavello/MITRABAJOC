@@ -29,7 +29,7 @@ def test_hosts_permitidos_incluye_los_del_entorno(monkeypatch):
     monkeypatch.delenv("HOSTS_PERMITIDOS", raising=False)
     monkeypatch.delenv("URL_PUBLICA", raising=False)
     h = entorno.hosts_permitidos()
-    assert {"mitrabajo-pruebas.onrender.com", "mitrabajo.onrender.com", "pruebas.micolmena.com.ar"} <= h
+    assert {"mitrabajo-pruebas.onrender.com", "mitrabajo.onrender.com", "pruebas.micolmena.com.ar", "demo.micolmena.com.ar"} <= h
 
 
 def test_hosts_permitidos_suma_la_variable(monkeypatch):
@@ -70,3 +70,14 @@ def test_base_url_usa_la_configurada(monkeypatch):
     assert main._base_url(_pedido({"host": "otro.invalid"})) == "https://app.ejemplo.org"
     monkeypatch.delenv("URL_PUBLICA")
     assert main._base_url(_pedido({"host": "otro.invalid"})).endswith("otro.invalid")
+
+
+def test_url_publica_por_defecto_y_configurada(monkeypatch):
+    monkeypatch.delenv("URL_PUBLICA", raising=False)
+    monkeypatch.setattr(entorno, "ENTORNO", "pruebas")
+    assert entorno.url_publica() == entorno.URLS["pruebas"]
+    monkeypatch.setenv("URL_PUBLICA", "https://app.ejemplo.org/")
+    assert entorno.url_publica() == "https://app.ejemplo.org"
+    monkeypatch.setattr(entorno, "ENTORNO", "local")
+    monkeypatch.delenv("URL_PUBLICA")
+    assert entorno.url_publica() == ""
