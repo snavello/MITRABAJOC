@@ -1413,6 +1413,12 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     rodea, avisa. `test_config_asistente.py` falla si la lista pierde una
     familia. Las tres aceptaciones viejas tienen fecha de revisión: H-0011 el
     2027-02-01; H-0013 y H-0022 el 2027-06-01.
+    **Comprobaciones de red del bloque 0** (2026-12-02): corridas desde la PC de
+    SDN por una sesión de Code, solo lectura (perímetro, DNS, Render y GitHub;
+    falta Cloudflare por API, que pide `CLOUDFLARE_API_TOKEN` de solo lectura en
+    el `.env` de la PC). Las instrucciones, la corrida y la evidencia viven en el
+    registro privado; acá quedaron cinco fichas reservadas nuevas (H-0039 a
+    H-0043).
 
 27. **Sala de mando: el esquema físico de la plataforma, vivo** (2026-09-21,
     rama `feature/esquema-fisico`): el boceto en papel de Sd llevado a una
