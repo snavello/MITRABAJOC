@@ -11964,3 +11964,26 @@ motivó cada uno no va en este repositorio (K2 de `PLAN_XSSK.md`).
   no está registrado. `test_skills_terceros.py` compara. No se tocó el
   contenido de ninguna skill ni los permisos de `.claude/settings.json`.
 
+
+## XSSK: fichas reservadas y registro privado (2026-12-02, Plataforma 0.92.01)
+
+El repositorio es público y lo no verificado no se detalla acá (K2 de
+`PLAN_XSSK.md`). El kit aprendió a vivir con eso.
+
+- **Ficha reservada** (`reservado: si`, `xsk/motor/registro.py`): cabecera
+  mínima y cuerpo vacío; cualquier otra clave o texto es un error. Una
+  reservada no puede estar `verificado` (al verificarse, el detalle vuelve y
+  deja de ser reservada). Riesgo, nivel, plazo y ranking se calculan igual, y
+  «bloquea la salida» sale del nivel, así que no hace falta una clave nueva.
+  `es_reservado(h)` y `reservados(hallazgos)` son las preguntas del motor;
+  el lector completa `titulo`, `test`, `aclaracion` y referencias con valores
+  seguros para que nada reviente.
+- **Regla del proyecto**: `configuracion.md` con `registro_privado: si` y
+  `reservado_desde` hace fallar la lectura ante un hallazgo abierto, o
+  encontrado desde esa fecha y sin verificar, que no sea ficha reservada.
+- **Página**: la reservada sale como «Hallazgo reservado · <eje>» con una
+  marca «Reservado»; una sola línea explica dónde está el detalle. Las
+  corridas con resultados que fallan no se publican.
+- **Datos**: los cuatro hallazgos que estaban abiertos pasaron a ficha y se
+  sumaron catorce fichas nuevas; no se copió detalle a ningún archivo.
+  Tests: `test_xsk_reservado.py`.

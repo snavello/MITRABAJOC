@@ -1324,8 +1324,8 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     K10 están respondidas** (sección 8 del plan): lo de red se corre desde la
     PC de SDN (K6); urgentes y kit en paralelo (K7); **los hallazgos abiertos
     no se escriben en este repositorio, que es público**: van a un
-    repositorio privado aparte, todavía sin crear, y acá queda una ficha
-    mínima por hallazgo (K2); lo destructivo corre en local o en un Render
+    repositorio privado aparte (`snavello/colm3na-seguridad`, ya creado), y acá
+    queda una ficha mínima por hallazgo (K2); lo destructivo corre en local o en un Render
     descartable, **nunca en Pruebas ni en la Demo** (K3); la sigla nueva vale
     solo hacia adelante, nada existente se renombra (K1); plazos de
     corrección de 7, 30 y 90 días para Crítico, Alto y Medio (K5); PBKDF2 a
@@ -1353,11 +1353,18 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     en cumple. El motor sigue puro: `hoy` le llega por parámetro. **Todo plan
     nuevo (`PLAN_*.md`) lleva una sección corta de seguridad**: rutas nuevas y
     su guardián, datos que toca, terceros, secretos y activo afectado.
-    **Falta**: lo de red del bloque 0 (perímetro, DNS, Cloudflare, Render), el
-    repositorio privado de hallazgos (SDN lo tiene que crear: la sesión no
-    tiene permiso), la tarea diaria de vigilancia, el resto del bloque 1 y los
-    bloques 3 a 6; ningún test nuevo se corrió todavía. Hasta que exista el
-    repositorio privado, las notas van en `xssk-trabajo/` (fuera de git).
+    **Falta**: lo de red del bloque 0 (perímetro, DNS, Cloudflare, Render), la
+    tarea diaria de vigilancia, el resto del bloque 1 y los bloques 3 a 6;
+    ningún test nuevo se corrió todavía.
+    **Fichas reservadas** (2026-12-02, Plataforma 0.92.01): un hallazgo con
+    `reservado: si` lleva solo la cabecera mínima (id, eje, estado, probabilidad,
+    daño, complejidad, fecha) y el cuerpo vacío; cuenta igual para riesgo, plazo
+    y salida, y la solapa Seguridad lo muestra como «Hallazgo reservado» más su
+    eje. `configuracion.md` con `registro_privado: si` y `reservado_desde` hace
+    que el motor rechace todo hallazgo abierto, o nuevo y sin verificar, que no
+    sea ficha reservada; al quedar verificado el detalle vuelve acá.
+    `test_xsk_reservado.py` vigila el registro real (18 fichas, ninguna con
+    cuerpo ni claves de más). El detalle vive en `snavello/colm3na-seguridad`.
     **Primer lote de arreglos** (2026-12-02, Trabajador 0.64.03, Admin
     0.81.05, Plataforma 0.91.02), cinco controles que quedan como regla:
     (1) **ninguna llamada a la IA fuerza la herramienta**: `tool_choice` va
