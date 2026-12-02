@@ -159,17 +159,14 @@ sentry_config.iniciar_desde_el_entorno(entorno.ENTORNO)
 app = FastAPI(title="Colm3na — validador de recibos")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-# Cookies con Secure + SameSite (XSK H-0006). `Secure` hace que el navegador
-# nunca mande la cookie por HTTP. Se activa en los entornos con datos reales
-# (demo/prod), que Render sirve por HTTPS. Se deja apagado en `local` (HTTP) y
-# en `pruebas`: pruebas tiene datos sintéticos y, además, el harness de tests
-# (TestClient) habla HTTP y no reenviaría una cookie Secure, lo que rompería
-# ~75 archivos de test. Mejora pendiente para cubrir pruebas también: arrancar
-# uvicorn en Render con `--proxy-headers --forwarded-allow-ips="*"` (ver
-# DESPLIEGUE_RENDER.md) y decidir `Secure` por `request.url.scheme == "https"`.
+# Cookies con Secure + SameSite. `Secure` hace que el navegador nunca mande la
+# cookie por HTTP. Va prendida en demo, prod y pruebas (los tres se sirven por
+# HTTPS en Render) y apagada en `local` (HTTP). El arnés de tests (TestClient
+# habla HTTP) la apaga en `pruebas` con COOKIES_HTTP_EN_PRUEBAS=1, variable
+# que se ignora en demo y prod (`entorno.cookies_seguras`).
 # `SameSite=Lax` acota el envío entre sitios y va en TODOS los entornos. Todo
 # set_cookie de sesión o identidad pasa por este helper, nunca `resp.set_cookie`.
-COOKIE_SECURE = entorno.ENTORNO in ("demo", "prod")
+COOKIE_SECURE = entorno.cookies_seguras()
 
 
 def set_cookie_segura(respuesta, nombre, valor, max_age=None, samesite="lax"):
@@ -513,7 +510,7 @@ async def cabeceras_de_seguridad(request: Request, call_next):
     respuesta.headers.setdefault("X-Frame-Options", "DENY")
     respuesta.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     respuesta.headers.setdefault("Content-Security-Policy", _csp_para(request.url.path))
-    if COOKIE_SECURE:      # demo/prod, servidos por HTTPS
+    if COOKIE_SECURE:      # entornos servidos por HTTPS
         respuesta.headers.setdefault(
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return respuesta
@@ -12244,8 +12241,13 @@ def api_laboratorio_clave(request: Request, payload: dict = Body(...)):
     """Pega (o borra, con clave vacía) la clave de un proveedor desde la
     pantalla, sin pasar por Render. Solo los proveedores del catálogo que no
     son Anthropic; si la variable existe en el entorno, manda esa. Nunca
-    vuelve la clave entera: solo la pista."""
+    vuelve la clave entera: solo la pista. Como escribe credenciales, exige
+    un usuario nominal de plataforma (el pase de la landing no alcanza) y deja
+    registrado quién tocó qué proveedor, sin el valor."""
     _exigir_herramientas(request)
+    sesion = sesion_actual(request, "plataforma")
+    if not sesion or not sesion.get("ident"):
+        raise HTTPException(403, "Guardar claves requiere ingresar como usuario de plataforma.")
     prov = laboratorio_modelos.proveedor(str(payload.get("proveedor") or ""))
     if prov is None or prov["id"] == laboratorio_modelos.ANTHROPIC:
         raise HTTPException(422, "Ese proveedor no admite clave desde acá.")
@@ -12253,6 +12255,8 @@ def api_laboratorio_clave(request: Request, payload: dict = Body(...)):
     if clave and (len(clave) < 8 or any(c.isspace() for c in clave)):
         raise HTTPException(422, "Eso no parece una clave: muy corta o con espacios.")
     db.set_clave_laboratorio(prov["variable"], clave)
+    db.registrar_log_plataforma("laboratorio_clave", sesion["ident"], objetivo=prov["id"],
+                                ip=_ip_de(request), detalle="guardada" if clave else "quitada")
     laboratorio_modelos.configurar_claves(db.claves_laboratorio())
     return {"ok": True, "configurado": laboratorio_modelos.configurado(prov),
             "origen": laboratorio_modelos.origen_clave(prov),

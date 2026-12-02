@@ -73,3 +73,26 @@ def verificar_pin(texto) -> bool:
     lo invalidan) en tiempo constante."""
     digitos = "".join(ch for ch in (texto or "") if ch.isdigit())
     return bool(digitos) and hmac.compare_digest(digitos, PIN_LANDING)
+
+
+def cookies_seguras(entorno: str | None = None, http_en_pruebas: str | None = None,
+                    en_render: str | None = None) -> bool:
+    """¿Las cookies de sesión llevan la marca de conexión segura (y se manda HSTS)?
+
+    Siempre en demo y prod; en pruebas también, salvo que el arnés de tests
+    (que habla HTTP) pida lo contrario con COOKIES_HTTP_EN_PRUEBAS=1. Esa
+    variable se ignora en demo y prod. En local va apagada (HTTP).
+
+    Y siempre que la app corra en Render, que sirve todo por HTTPS y pone la
+    variable RENDER en cada servicio: ahí la marca va aunque ENTORNO falte o
+    esté mal escrito, y la variable del arnés no la apaga."""
+    e = ENTORNO if entorno is None else entorno
+    if e in ("demo", "prod"):
+        return True
+    r = os.getenv("RENDER") if en_render is None else en_render
+    if (r or "").strip().lower() == "true":
+        return True
+    if e == "pruebas":
+        v = os.getenv("COOKIES_HTTP_EN_PRUEBAS") if http_en_pruebas is None else http_en_pruebas
+        return (v or "").strip() != "1"
+    return False

@@ -11921,3 +11921,46 @@ volver a pendiente; y faltaba poder correr los controles otra vez.
   no recupera esa decisión: hay que confirmarla de nuevo. Reverificar una
   tarea «no aplica» se acepta y registra «no pasa». El cartel «Control
   verificado recién» queda hasta la próxima reverificación.
+
+## XSSK: primer lote de arreglos (2026-12-02, Trabajador 0.64.03, Admin 0.81.05, Plataforma 0.91.02)
+
+Cinco controles que salieron de la comprobación del 2026-12-01 y que solo
+tocaban código. Desarrollo y QA independiente con agentes; el detalle de qué
+motivó cada uno no va en este repositorio (K2 de `PLAN_XSSK.md`).
+
+- **Herramientas de la IA sin forzar.** El asistente de trámites era el
+  último módulo que pedía la herramienta de forma obligatoria; los modelos
+  más nuevos rechazan ese pedido. Quedó como `escalas_lectura.py` y
+  `consulta_convenio_ia.py`: `tool_choice` en `auto`. El QA sumó que una
+  propuesta cortada por el tope de salida, o vacía, es un error con su gasto
+  registrado y no una propuesta en blanco. `test_tool_choice.py` recorre los
+  módulos con `ast` y reconoce el diccionario armado en una variable, con
+  `dict(...)` o dentro de un `**extra`.
+- **Marca de conexión segura en Pruebas.** `entorno.cookies_seguras()` decide
+  la marca `Secure` y el HSTS: `demo` y `prod` siempre, `pruebas` también, y
+  siempre que exista la variable `RENDER` (Render la pone en todo servicio),
+  para que un `ENTORNO` faltante o mal escrito no deje un servicio publicado
+  sin la marca. El problema práctico era el arnés: el CI corre con
+  `ENTORNO=pruebas` y `TestClient` habla HTTP, así que unas setenta suites
+  dejarían de reenviar la cookie. Se resolvió con `COOKIES_HTTP_EN_PRUEBAS`,
+  que ponen `conftest.py` y el hook de sesión, vale solo en `pruebas` fuera de
+  Render y se ignora en `demo` y `prod`. Verificado de punta a punta en un
+  subproceso con `https://testserver`: se ingresa, la cookie vuelve con la
+  marca y el pedido siguiente sigue autenticado. Las 29 cookies de la app
+  pasan por `set_cookie_segura`.
+- **Claves del Laboratorio de modelos.** Guardar o quitar una clave pide
+  sesión nominal de plataforma y deja una fila en `LogPlataforma` (acción,
+  quién y proveedor, sin el valor). Cifrarlas en la base queda para un paso
+  aparte: pide una clave nueva cargada en Render.
+- **Librerías de pantalla copiadas.** `ORIGEN.md` para Leaflet 1.9.4,
+  vis-network 9.1.9 y Chart.js 4.4.9, con versión, origen, licencia y SHA-256.
+  Los archivos se compararon byte por byte con los paquetes oficiales y
+  coinciden. `test_vendoreados.py` es de cierre: un archivo nuevo sin anotar,
+  una huella que no coincide o un archivo anotado que no existe lo hacen
+  fallar; solo queda exenta una licencia sin extensión o en `.txt` o `.md`.
+- **Skills de terceros.** Tabla de SHA-256 en el `ORIGEN.md` de
+  `emil-design-eng` e `impeccable` (con sus cuatro subagentes) y `ORIGEN.md`
+  nuevo para `frontend-design`, que dice sin vueltas que su commit de origen
+  no está registrado. `test_skills_terceros.py` compara. No se tocó el
+  contenido de ninguna skill ni los permisos de `.claude/settings.json`.
+

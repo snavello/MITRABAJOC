@@ -41,6 +41,8 @@ load_dotenv()
 # estas banderas al importarse.
 os.environ.setdefault("LOGIN_GENERICO", "1")
 os.environ.setdefault("PIN_ENTORNOS_HABILITADO", "1")
+# El TestClient habla HTTP: en `pruebas` la cookie Secure no se reenviaría.
+os.environ.setdefault("COOKIES_HTTP_EN_PRUEBAS", "1")
 
 _URL_BASE = os.getenv("DATABASE_URL", "").strip()
 if not _URL_BASE:
