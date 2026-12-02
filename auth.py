@@ -93,7 +93,10 @@ def verificar_clave(clave: str, clave_hash: str) -> bool:
         iteraciones = ITERACIONES_LEGADO
     else:
         return False
-    dk = hashlib.pbkdf2_hmac("sha256", clave.encode(), sal.encode(), iteraciones)
+    try:
+        dk = hashlib.pbkdf2_hmac("sha256", clave.encode(), sal.encode(), iteraciones)
+    except ValueError:                                   # iteraciones <= 0: hash mal formado
+        return False
     return hmac.compare_digest(dk.hex(), guardado)
 
 

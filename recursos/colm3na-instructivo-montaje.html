@@ -1365,7 +1365,7 @@ python cargar_bancaria.py</pre>
       <div class="pt">Entrar a plataforma por primera vez</div>
       <div class="entra">Entra: <b>SDN</b> con su usuario <b>de la app</b> <code>snavello</code> (es el usuario de plataforma de Colm3na, no el de GitHub aunque se llame igual) en <span class="url">colm3na-pruebas.onrender.com/plataforma</span></div>
       <ul class="campos">
-        <li>Estos dos usuarios los crea solo la base nueva, con una clave inicial que SDN y ARS ya conocen (la misma con la que estrenaron sus usuarios en la Pruebas vieja). La app obliga a cambiarla y a completar los datos en este primer ingreso. La clave nueva la guarda SDN.</li>
+        <li>Estos dos usuarios los crea solo la base nueva, <b>sin clave</b>: no entran hasta que se les genere la primera. Desde la Shell del servicio web de Render: <code>python clave_inicial_plataforma.py snavello --si --quien SDN</code> (imprime una clave transitoria, una sola vez; copiarla en ese momento). La app obliga a cambiarla y a completar los datos en este primer ingreso. La clave nueva la guarda SDN.</li>
         <li>Después <b>ARS</b> hace lo mismo en su navegador con su usuario de la app <code>arsantagati</code>.</li>
       </ul>
       <div class="ok">Verificar: SDN entra al panel de plataforma y ve los sindicatos de demostración (UOM, Gastronómica, La Bancaria).</div>

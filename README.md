@@ -62,6 +62,10 @@ uvicorn main:app --reload
 
 - Trabajador: http://localhost:8000/ingresar · Sindicato: /admin · Empresa:
   /ingresar-empresa · Plataforma: /plataforma · Landing interna: /entornos.
+- Plataforma en local: los usuarios iniciales (`snavello`, `arsantagati`) nacen
+  **sin clave**. Para tener la primera, `python clave_inicial_plataforma.py
+  snavello --si --quien TuNombre` imprime una clave transitoria (una sola vez);
+  el primer ingreso obliga a elegir una propia. Ver `DESPLIEGUE_RENDER.md`.
 - `python chequeo.py` revisa la instalación (`--api` prueba la clave de
   Anthropic; gasta créditos).
 - Para poblar un sindicato con datos sintéticos realistas (padrón, 5.000

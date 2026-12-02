@@ -462,6 +462,8 @@ la primera clave sale de uno de dos caminos:
    python clave_inicial_plataforma.py snavello --si --quien NOMBRE # aplica
    ```
 
+   Necesita las variables del servicio (`DATABASE_URL`, `SESSION_SECRET`,
+   `PLATAFORMA_PASSWORD`): la Shell de Render ya las tiene; en local, el `.env`.
    Genera una clave al azar, la muestra **una sola vez** por pantalla (copiarla
    en ese momento), obliga a elegir una propia en el primer ingreso y deja el
    hecho en la bitácora de plataforma, sin la clave. Solo sirve para un usuario

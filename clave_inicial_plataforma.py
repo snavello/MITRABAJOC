@@ -41,15 +41,17 @@ def aplicar(usuario: str, quien: str, confirmar: bool):
     if not fila.activo:
         raise ValueError(f"El usuario «{fila.usuario}» está inactivo.")
     if not confirmar:
+        aviso = (" ATENCIÓN: ya tiene una clave y la reemplazaría." if fila.clave_hash else "")
         return None, (f"Ensayo: le generaría una clave transitoria al azar a "
-                      f"«{fila.usuario}» (vence a los 7 días, obliga a cambiarla). "
-                      f"No se escribió nada. Para aplicarlo: --si --quien NOMBRE.")
-    if not (quien or "").strip():
+                      f"«{fila.usuario}» (vence a los 7 días, obliga a cambiarla)."
+                      f"{aviso} No se escribió nada. Para aplicarlo: --si --quien NOMBRE.")
+    quien = " ".join((quien or "").split())          # una línea, sin saltos ni espacios de más
+    if not quien:
         raise ValueError("Con --si hace falta --quien NOMBRE (queda en la bitácora).")
     clave = generar_clave()
     db.resetear_clave_plataforma(fila.id, auth.hashear_clave(clave))
     db.registrar_log_plataforma("reseteo", "consola", objetivo=fila.usuario,
-                                detalle=f"clave inicial por consola, a pedido de {quien.strip()}")
+                                detalle=f"clave inicial por consola, a pedido de {quien}")
     return clave, f"Listo. Clave transitoria de «{fila.usuario}» (se muestra una sola vez):"
 
 
