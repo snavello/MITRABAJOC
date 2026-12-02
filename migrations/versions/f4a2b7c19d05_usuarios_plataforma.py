@@ -2,9 +2,10 @@
 
 Tablas UsuarioPlataforma y LogPlataforma (db.py, SPRINT_R1.md): reemplazan la
 cuenta compartida por variable de entorno (XSK H-0002/H-0016). Siembra los dos
-superadmin iniciales (snavello, arsantagati) con clave transitoria de un solo
-uso, usando la MISMA definición de db.SUPERADMINS_INICIALES y el mismo hasheo
-de auth, sobre la conexión de la propia migración.
+superadmin iniciales (snavello, arsantagati) sin clave utilizable (hash
+vacío), usando la MISMA definición de db.SUPERADMINS_INICIALES, sobre la
+conexión de la propia migración. La primera clave la pone otro superadmin o
+`clave_inicial_plataforma.py`.
 
 Revision ID: f4a2b7c19d05
 Revises: e7b3c9a15f28
@@ -64,14 +65,13 @@ def upgrade() -> None:
     op.create_index(op.f('ix_logplataforma_usuario'), 'logplataforma', ['usuario'])
 
     # Siembra de los dos superadmin, sobre la conexión de la migración (misma
-    # transacción que el CREATE TABLE). Usa la definición y el hasheo únicos.
-    import auth
+    # transacción que el CREATE TABLE). Nacen sin clave utilizable.
     import db as _db
     import fechas
     ahora = fechas.ahora_texto()
     filas = [{
         "usuario": sa_["usuario"], "nombre": sa_["nombre"],
-        "clave_hash": auth.hashear_clave(sa_["clave"]),
+        "clave_hash": "",
         "rol": "superadmin", "activo": True,
         "debe_cambiar_clave": True, "clave_vence": None,
         "debe_completar_datos": True,
