@@ -50,6 +50,7 @@ corre solo en cada deploy** (Pre-Deploy Command), ya no a mano.
 |----------|------|---------|-------|
 | `DATABASE_URL` | Internal URL de `mitrabajo-db` | Internal URL de `mitrabajo-pruebas-db` | Si está, la app usa Postgres. |
 | `ENTORNO` | `demo` | `pruebas` | En `pruebas` la app muestra un distintivo fijo con entorno y versión; en `demo` no muestra nada. Sin la variable tampoco muestra nada. Ver `entorno.py`. |
+| `COOKIES_HTTP_EN_PRUEBAS` | no se carga | no se carga | Solo del arnés de tests (`conftest.py`, que habla HTTP): apaga la marca `Secure` de las cookies y el HSTS en `pruebas`. **No se carga en Render**; en `demo` y `prod` se ignora siempre. |
 | `ANTHROPIC_API_KEY` | clave del Workspace "Demo" | clave del Workspace "Pruebas" | Nunca la misma en los dos. |
 | `PLATAFORMA_CUIT` | `20000000000` | `20000000000` | |
 | `PLATAFORMA_PASSWORD` | propia | **distinta** de la de demo | |
