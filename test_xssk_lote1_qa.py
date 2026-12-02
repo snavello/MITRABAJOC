@@ -300,3 +300,18 @@ def test_skills_un_subagente_nuevo_de_impeccable_sin_anotar_falla(claude_copia):
     (claude_copia / "agents" / "impeccable-nuevo.md").write_text("x")
     with pytest.raises(AssertionError):
         tst.test_cada_archivo_de_las_skills_de_terceros_esta_anotado_y_coincide()
+
+
+def test_en_render_la_marca_de_conexion_segura_va_siempre():
+    """Corriendo en Render (variable RENDER en true) las cookies llevan la marca
+    con cualquier ENTORNO, también vacío o mal escrito, y la variable del arnés
+    no la apaga. Fuera de Render, un entorno desconocido queda como local."""
+    import entorno
+    for e in ("", "produccion", "local", "pruebas", "demo", "prod"):
+        assert entorno.cookies_seguras(e, "1", "true") is True, e
+        assert entorno.cookies_seguras(e, "", " TRUE ") is True, e
+    assert entorno.cookies_seguras("", "", "") is False
+    assert entorno.cookies_seguras("produccion", "", "false") is False
+    assert entorno.cookies_seguras("pruebas", "1", "") is False
+    assert entorno.cookies_seguras("pruebas", "", "") is True
+

@@ -1358,6 +1358,27 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     tiene permiso), la tarea diaria de vigilancia, el resto del bloque 1 y los
     bloques 3 a 6; ningún test nuevo se corrió todavía. Hasta que exista el
     repositorio privado, las notas van en `xssk-trabajo/` (fuera de git).
+    **Primer lote de arreglos** (2026-12-02, Trabajador 0.64.03, Admin
+    0.81.05, Plataforma 0.91.02), cinco controles que quedan como regla:
+    (1) **ninguna llamada a la IA fuerza la herramienta**: `tool_choice` va
+    siempre en `auto` y una respuesta sin herramienta, cortada o vacía es un
+    error con su gasto registrado (`test_tool_choice.py` recorre el código con
+    `ast`); (2) **las cookies llevan `Secure` y se manda HSTS en `pruebas`,
+    `demo` y `prod`, y siempre que la app corra en Render** (variable `RENDER`),
+    aunque `ENTORNO` falte: `entorno.cookies_seguras()`. El arnés de tests
+    habla HTTP y por eso `conftest.py` y el hook de sesión ponen
+    `COOKIES_HTTP_EN_PRUEBAS=1`, que solo vale en `pruebas` fuera de Render y
+    **no se carga en Render**; quien levante la app a mano en `pruebas` por
+    HTTP con un cliente que no sea navegador tiene que exportarla. Toda cookie
+    pasa por `set_cookie_segura` (un test con `ast` lo vigila); (3) **guardar
+    o quitar una clave del Laboratorio de modelos exige usuario nominal de
+    plataforma** (el pase de la landing no alcanza) y queda en `LogPlataforma`
+    sin el valor; (4) **todo archivo bajo `static/vendor/` y
+    `static/chart.umd.min.js` figura en un `ORIGEN.md` con su SHA-256**
+    (`test_vendoreados.py`, falla ante un archivo nuevo sin anotar); y (5) lo
+    mismo para las skills y subagentes de terceros de `.claude/`
+    (`test_skills_terceros.py`): actualizar una skill obliga a rehacer su tabla
+    de huellas.
 
 27. **Sala de mando: el esquema físico de la plataforma, vivo** (2026-09-21,
     rama `feature/esquema-fisico`): el boceto en papel de Sd llevado a una
