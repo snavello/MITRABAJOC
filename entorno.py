@@ -58,7 +58,7 @@ def hosts_permitidos():
     desplegados: los de `URLS`, el dominio propio de Pruebas y los que se
     sumen en la variable HOSTS_PERMITIDOS (separados por coma)."""
     nombres = {u.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower() for u in URLS.values()}
-    nombres.add("pruebas.micolmena.com.ar")
+    nombres.update(("pruebas.micolmena.com.ar", "demo.micolmena.com.ar"))
     # Nombres que no son de un dominio ajeno: local y el cliente de pruebas.
     nombres.update(("localhost", "127.0.0.1", "testserver"))
     publica = os.getenv("URL_PUBLICA", "").strip()
