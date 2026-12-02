@@ -1100,7 +1100,10 @@ CUIL/CUIT regularizados (cierra H-0020 en la práctica). La demo lleva
 responden 404 a propósito** (solo existen donde hay
 distintivo de entorno), y el login genérico de plataforma está apagado: se
 entra con usuario nominal. Detalle en BITACORA.md y en HISTORIAL.md
-("La demo, copia de Pruebas").
+("La demo, copia de Pruebas"). El 2026-12-02 se promovió `main` a la Demo
+(tag `demo-2026-12-02-v0.64.04`, Trabajador 0.64.04 / Admin 0.81.06 /
+Plataforma 0.92.08): solo código; los datos de la Demo no cambiaron salvo las
+migraciones.
 
 **SPRINT_REFORMA.md (adaptación a la Reforma Laboral, Dto 407/2026) —
 COMPLETO**, los 5 puntos de los dos sprints originales: extractor bi-formato
@@ -1801,7 +1804,7 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     bomba de píxeles y rechazo de SVG con script, ambos hallazgos del QA. Lo ya
     guardado se achica con `achicar_imagenes.py` (PR #215, merge 70a9452, con ensayo y `--si`; en
     Pruebas ya corrida: 13,14 MB en 75 imágenes a 5,75 MB, el logo de La
-    Bancaria de 996 KB a 28 KB; en la Demo con la próxima promoción).
+    Bancaria de 996 KB a 28 KB; en la Demo corrida el 2026-12-02).
     Detalle en HISTORIAL.md, «Toda imagen se achica al subirla: topes por tipo».
 
 44. **Las fotos de portada las sube el sindicato** (2026-11-06, Admin 0.78.01,
