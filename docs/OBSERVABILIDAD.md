@@ -65,7 +65,7 @@ el monitor de uptime sí. En el tablero un dato faltante es "SIN DATOS" en ámba
 
 | Clave | Dónde vive | Vence | Renovar |
 |---|---|---|---|
-| GitHub, disparador (grano fino, solo Actions del repo) | dentro del check de Grafana | **2027-01-30** (alerta 7 d antes) | token nuevo + `aplicar_disparador.py` |
+| GitHub, disparador (grano fino, solo Actions del repo) | dentro del check de Grafana | **2027-01-31** (alerta 7 d antes) | token nuevo + `aplicar_disparador.py` |
 | Grafana de la app: Viewer / Editor | Render: `GRAFANA_TOKEN_LECTURA` / `_CONFIG` | 2027-09-19 (alerta 30 d antes) | tokens nuevos, dos variables |
 | Grafana `metrics:write` | secreto de GitHub y Render: `GRAFANA_METRICS_TOKEN` | **a confirmar** | token nuevo, dos lugares |
 | API key de Render | secreto de GitHub, Render, fuente `render-vivo` de Grafana | no vence | rotar en 4 lugares; `aplicar_tablero.py` con la nueva |
@@ -158,5 +158,5 @@ API Token → Revoke, y actualizar la variable en Render (y volver a correr
 
 Resumen diario de errores por sindicato · métricas propias de la app (pool, cupo del panel, latencia por
 ruta; permitiría el detalle por sindicato) · replicar a Demo y Producción (§6) · Sentry "Prevent Storing
-of IP Addresses" (prioridad baja) · renovar el token de GitHub antes del 2027-01-30, confirmar el del
+of IP Addresses" (prioridad baja) · renovar el token de GitHub antes del 2027-01-31, confirmar el del
 `metrics:write` y revocar las credenciales de la construcción.

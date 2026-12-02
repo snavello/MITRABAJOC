@@ -1220,7 +1220,7 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     **El cron de GitHub no dispara** (más de 1 h en cero, aun en minutos no
     redondos): el colector tiene además un **disparador** (check de Grafana que le
     hace `workflow_dispatch` a GitHub cada 5 min, `aplicar_disparador.py`). Su token
-    de GitHub **vence el 2027-01-30** (renovado el 2026-12-01): hay alerta por mail 7 días antes
+    de GitHub **vence el 2027-01-31** (regenerado el 2026-12-02): hay alerta por mail 7 días antes
     (`aplicar_vencimientos.py`, `observabilidad/config.json` → `renovaciones`) y la
     pestaña lo muestra. Tabla completa de vencimientos en el plan de observabilidad.
     Se puede actualizar a pedido: enlace a GitHub en el tablero, botón en la pestaña
