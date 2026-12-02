@@ -307,3 +307,42 @@ def test_con_si_exige_quien():
     with pytest.raises(ValueError):
         script.aplicar("snavello", "  ", True)
     assert _hash_de("snavello") == ""
+
+
+def test_una_sesion_abierta_no_puede_completar_la_cuenta_si_ya_no_hay_clave_vigente():
+    """Quien tenía la sesión abierta cuando su clave dejó de valer no elige una
+    nueva desde esa sesión: se le cierra y vuelve al ingreso."""
+    _limpiar()
+    with db.get_session() as s:
+        s.add(UsuarioPlataforma(
+            usuario="pendiente", nombre="P", clave_hash=auth.hashear_clave("transitoria-de-prueba-1"),
+            rol="superadmin", activo=True, debe_cambiar_clave=True, clave_vence=None,
+            debe_completar_datos=True, creado_en="2026-01-01 00:00", creado_por="semilla"))
+        s.commit()
+    c = TestClient(main.app, follow_redirects=False)
+    r = c.post("/plataforma/login", data={"usuario": "pendiente", "clave": "transitoria-de-prueba-1"})
+    assert r.status_code == 303 and r.headers["location"] == "/plataforma/completar"
+    # La clave deja de valer con la sesión ya abierta.
+    with db.get_session() as s:
+        u = s.exec(select(UsuarioPlataforma).where(UsuarioPlataforma.usuario == "pendiente")).one()
+        u.clave_hash = ""
+        s.add(u); s.commit()
+    r = c.get("/plataforma/completar")
+    assert r.status_code == 303 and r.headers["location"] == "/plataforma"
+    # Con la cookie de la sesión vieja, el POST tampoco fija una clave.
+    c3 = TestClient(main.app, follow_redirects=False)
+    with db.get_session() as s:
+        u = s.exec(select(UsuarioPlataforma).where(UsuarioPlataforma.usuario == "pendiente")).one()
+        u.clave_hash = auth.hashear_clave("transitoria-de-prueba-2"); s.add(u); s.commit()
+    c3.post("/plataforma/login", data={"usuario": "pendiente", "clave": "transitoria-de-prueba-2"})
+    with db.get_session() as s:
+        u = s.exec(select(UsuarioPlataforma).where(UsuarioPlataforma.usuario == "pendiente")).one()
+        u.clave_hash = ""; s.add(u); s.commit()
+    r = c3.post("/plataforma/completar", data={
+        "clave_nueva": "una-clave-nueva-larga-9", "clave_repetir": "una-clave-nueva-larga-9",
+        "cuil": "20111111112", "dni": "11111111", "email": "p@example.com",
+        "direccion": "x", "telefono": "1"})
+    assert r.status_code == 303 and r.headers["location"] == "/plataforma"
+    with db.get_session() as s:
+        u = s.exec(select(UsuarioPlataforma).where(UsuarioPlataforma.usuario == "pendiente")).one()
+        assert u.clave_hash == "" and u.debe_cambiar_clave is True

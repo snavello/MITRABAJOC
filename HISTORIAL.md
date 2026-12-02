@@ -12005,3 +12005,6 @@ El repositorio es público y lo no verificado no se detalla acá (K2 de
   el valor (`db.resetear_clave_plataforma`, la misma función del panel).
 - **Control**: `test_usuarios_iniciales.py` recorre con `ast` `db.py`, `main.py`,
   `auth.py` y las migraciones y falla si un hasheo recibe un texto literal.
+- **Sesión que ya estaba abierta**: completar la cuenta exige una clave
+  vigente. Con `clave_hash` vacío, la pantalla y el envío de «completar la
+  cuenta» cierran la sesión y vuelven al ingreso (`main._sin_clave_vigente`).
