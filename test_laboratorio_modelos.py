@@ -680,3 +680,22 @@ def test_sin_diferencias_que_importen_el_analisis_dice_impacto_ninguno():
     assert a[0].startswith("Impacto en el sistema: NINGUNO") and "Confianza" in a[0]
     assert not any("Costo" in l or "Tiempo" in l for l in a)
     assert not any("se aparta" in l for l in a)
+
+
+def test_guardar_claves_exige_usuario_de_plataforma_no_alcanza_el_pase(monkeypatch):
+    import recursos
+    monkeypatch.delenv("MOONSHOT_API_KEY", raising=False)
+    db.set_clave_laboratorio("MOONSHOT_API_KEY", "")
+    c = TestClient(main.app)
+    c.cookies.set(recursos.COOKIE_PASE, recursos.crear_pase())
+    r = c.post(API + "/claves", json={"proveedor": "moonshot", "clave": "sk-kimi-1234abcd"})
+    assert r.status_code == 403 and "usuario de plataforma" in r.json()["detail"]
+    assert db.claves_laboratorio() == {}
+    # Con sesión nominal guarda y deja constancia sin el valor.
+    r = _con_plataforma("snavello").post(API + "/claves", json={"proveedor": "moonshot", "clave": "sk-kimi-1234abcd"})
+    assert r.status_code == 200 and db.claves_laboratorio() != {}
+    with Session(db.engine) as s:
+        fila = s.exec(select(db.LogPlataforma).where(db.LogPlataforma.accion == "laboratorio_clave")
+                      .order_by(db.LogPlataforma.id.desc())).first()
+    assert fila.usuario == "snavello" and fila.objetivo == "moonshot" and "sk-kimi" not in (fila.detalle or "")
+    db.set_clave_laboratorio("MOONSHOT_API_KEY", "")

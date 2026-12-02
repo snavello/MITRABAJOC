@@ -12241,8 +12241,13 @@ def api_laboratorio_clave(request: Request, payload: dict = Body(...)):
     """Pega (o borra, con clave vacía) la clave de un proveedor desde la
     pantalla, sin pasar por Render. Solo los proveedores del catálogo que no
     son Anthropic; si la variable existe en el entorno, manda esa. Nunca
-    vuelve la clave entera: solo la pista."""
+    vuelve la clave entera: solo la pista. Como escribe credenciales, exige
+    un usuario nominal de plataforma (el pase de la landing no alcanza) y deja
+    registrado quién tocó qué proveedor, sin el valor."""
     _exigir_herramientas(request)
+    sesion = sesion_actual(request, "plataforma")
+    if not sesion or not sesion.get("ident"):
+        raise HTTPException(403, "Guardar claves requiere ingresar como usuario de plataforma.")
     prov = laboratorio_modelos.proveedor(str(payload.get("proveedor") or ""))
     if prov is None or prov["id"] == laboratorio_modelos.ANTHROPIC:
         raise HTTPException(422, "Ese proveedor no admite clave desde acá.")
@@ -12250,6 +12255,8 @@ def api_laboratorio_clave(request: Request, payload: dict = Body(...)):
     if clave and (len(clave) < 8 or any(c.isspace() for c in clave)):
         raise HTTPException(422, "Eso no parece una clave: muy corta o con espacios.")
     db.set_clave_laboratorio(prov["variable"], clave)
+    db.registrar_log_plataforma("laboratorio_clave", sesion["ident"], objetivo=prov["id"],
+                                ip=_ip_de(request), detalle="guardada" if clave else "quitada")
     laboratorio_modelos.configurar_claves(db.claves_laboratorio())
     return {"ok": True, "configurado": laboratorio_modelos.configurado(prov),
             "origen": laboratorio_modelos.origen_clave(prov),
