@@ -60,6 +60,7 @@ export SESSION_SECRET="ci-secreto-descartable-larguisimo"
 export PLATAFORMA_PASSWORD="ci-plataforma-descartable"
 export PLATAFORMA_CUIT="20000000000"
 export ENTORNO="pruebas"
+export COOKIES_HTTP_EN_PRUEBAS="1"
 VARS
 fi
 

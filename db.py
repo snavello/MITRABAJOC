@@ -25,6 +25,7 @@ alta desde /plataforma (`cargar_seed_si_vacio()` solo a pedido explícito).
 """
 
 import os
+import re
 import csv
 import json
 import hashlib
@@ -37,7 +38,7 @@ from datetime import date, datetime, timedelta
 from dotenv import load_dotenv
 from typing import Any
 from sqlmodel import SQLModel, Field, create_engine, Session, select, Column, JSON, text
-from sqlalchemy import or_, bindparam, UniqueConstraint, Index, delete as sa_delete, event
+from sqlalchemy import or_, and_, bindparam, UniqueConstraint, Index, delete as sa_delete, event
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import NullPool
@@ -233,14 +234,12 @@ class Sindicato(SQLModel, table=True):
     # qué tarjetas ve el trabajador y qué pestañas ve el admin del sindicato
     # -- pensado para distintos modelos comerciales, no todos adoptan todo.
     modulos_habilitados: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
-    # Portada del trabajador: oscura (default, regla histórica) o clara.
-    # El encabezado (.enc) sigue siendo oscuro en las dos variantes -- lo
-    # que cambia es el fondo del cuerpo y las tarjetas. Default False =
-    # ningún sindicato existente cambia de aspecto el día del deploy.
+    # «Portada clara» del trabajador y del admin: SIN USO desde 2026-10-25
+    # (auditoría R2-03). Con los dos modelos de diseño (PLAN_TEMAS.md) la
+    # portada la define el modelo que elige cada persona; plataforma ya no
+    # ofrece las casillas, ninguna ruta las escribe y marca_sindicato() no
+    # las expone. Las columnas quedan en la base para no migrar.
     portada_clara: bool = Field(default=False)
-    # Portada de /admin (ver admin_portada.html): independiente de la del
-    # trabajador -- un sindicato puede querer, por ejemplo, oscura para el
-    # trabajador y clara para el admin. Mismo criterio visual, elegida aparte.
     admin_portada_clara: bool = Field(default=False)
     # ---- Cláusula de confidencialidad (Reportes, 2026-09-24) ----
     # Los recibos que el afiliado verificó pero NO envió le llegan al
@@ -266,6 +265,38 @@ class Sindicato(SQLModel, table=True):
     # registro a quien no tiene mail cargado mata la adopción. Lo edita
     # plataforma, como la cláusula de confidencialidad.
     acepta_mail_declarado: bool = Field(default=True)
+    # ---- Apariencia (PLAN_TEMAS.md, D3) ----
+    # El modelo de diseño con el que arrancan sus afiliados y sus operadores
+    # (cada persona puede cambiarlo a gusto: CuentaTrabajador/CuentaPanel.tema)
+    # y la paleta: "colm3na" (la del modelo) o "sindicato" (sus colores de
+    # marca). La paleta no la elige cada persona: es identidad del gremio.
+    tema_afiliados: str = "laguna"
+    tema_panel: str = "laguna"
+    paleta_tema: str = "colm3na"
+    # La foto de portada que eligió de la biblioteca de cada modelo:
+    # {"laguna": id de FotoTema, "noticiero": id}. Sin elegir = la primera
+    # publicada que tenga disponible.
+    fotos_portada: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    # Cuánto color muestra la foto de portada de cada modelo
+    # (`fotos_tema.SATURACIONES`): {"laguna": 0, "noticiero": 50}. 0 o sin
+    # elegir = la normalizada sola, como siempre; 100 = la original a todo
+    # color; en el medio, la de color fundida sobre la normalizada. Vale
+    # para la foto que tenga de portada; si esa foto no tiene versión en
+    # color (se subió antes del 2026-10-29), se muestra normalizada.
+    saturacion_fotos: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    # Lo mismo para las fotos de Noticias y Beneficios en la portada (la
+    # nota de tapa y el carrusel), por modelo: {"laguna": 0, "noticiero": 50}.
+    saturacion_publicaciones: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    # "Tu día" en la portada del afiliado (módulo opt-in `tu_dia`): qué rubros
+    # rotan, cada cuánto y sus opciones. NULL = los valores por defecto de
+    # tu_dia.py. Lo escribe solo `db.set_tu_dia`, que descarta lo que no está
+    # en el catálogo.
+    tu_dia: Optional[dict] = Field(default=None, sa_column=Column(JSON_TIPO, nullable=True))
+    # Convenio de la «Grilla salarial y convenio» de la app del afiliado
+    # (módulo `grilla_convenio`, PLAN_CONVENIO_ESCALAS.md D43): id de un
+    # convenio de `convenio_fichas` ("cct-18-75"); vacío = ninguno. Lo elige
+    # plataforma; nunca se deduce del nombre del sindicato.
+    convenio_grilla: str = Field(default="")
 
 
 class Seccional(SQLModel, table=True):
@@ -326,6 +357,8 @@ class Seccional(SQLModel, table=True):
     whatsapp: str = ""
     mail: str = ""
     horario_atencion: str = ""
+    # Quién responde por la seccional (texto libre, hasta 120 caracteres).
+    responsable: str = ""
 
 
 class Area(SQLModel, table=True):
@@ -458,8 +491,23 @@ class CuentaPanel(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     cuil: str = Field(index=True, unique=True)
     clave_hash: str = ""
-    # La clave la puso otra persona (el alta o un reseteo de plataforma).
+    # La clave la puso otra persona (el alta, o un reseteo de plataforma o del
+    # Super Admin del sindicato): es transitoria y `POST /admin/login` no abre
+    # la sesión hasta que la persona elija la suya (2026-11-06). La bandera
+    # vive ACÁ y no en `UsuarioSindicato.debe_cambiar_clave`, que solo es la
+    # puerta de entrada de un alta (`_mover_clave_a_la_cuenta`): la clave es
+    # una por persona y su estado también.
     debe_cambiar_clave: bool = True
+    # El modelo de diseño que eligió para el panel (PLAN_TEMAS.md, D2).
+    # "" = no eligió: vale el de su sindicato (Sindicato.tema_panel).
+    tema: str = ""
+    # Ingreso con Google al panel (google_auth.py). El mail es de la PERSONA, como
+    # la clave: lo carga quien da el alta (solo si la cuenta no tenía uno) o la
+    # propia persona en «Tu cuenta», y Google lo verifica. `google_sub` es la
+    # cuenta de Google con que ingresó la primera vez; restablecer la clave lo
+    # borra. Vacíos = sin mail / nunca ingresó con Google.
+    mail: str = Field(default="", index=True)
+    google_sub: str = Field(default="", index=True)
 
 
 @event.listens_for(UsuarioSindicato, "before_insert")
@@ -520,6 +568,10 @@ class UsuarioPlataforma(SQLModel, table=True):
     telefono: str = ""
     creado_en: str = ""                         # AAAA-MM-DD HH:MM (BA)
     creado_por: str = ""                        # usuario del superadmin, o "semilla"
+    # El modelo de diseño que eligió para el panel de plataforma (PLAN_TEMAS.md,
+    # D2). "" = no eligió: vale el por defecto (laguna). Plataforma no tiene
+    # sindicato, así que no hay un default intermedio ni paleta propia.
+    tema: str = ""
 
 
 class LogPlataforma(SQLModel, table=True):
@@ -643,6 +695,13 @@ class CuentaTrabajador(SQLModel, table=True):
     # ---- Foto de perfil (bytes en la base, mismo patrón que el logo del sindicato)
     foto_datos: Optional[bytes] = Field(default=None)
     foto_mime: str = ""
+    # El modelo de diseño que eligió para la app (PLAN_TEMAS.md, D2). Vive en
+    # la cuenta y no en el navegador para que se respete en cualquier aparato.
+    # "" = no eligió: vale el de su sindicato (Sindicato.tema_afiliados).
+    tema: str = ""
+    # El año en que ya vio el saludo de cumpleaños de "Tu día" ("2026"): se
+    # muestra una sola vez, ocho segundos, el día de su cumpleaños.
+    cumple_visto: str = ""
     # ---- Registro confirmado y niveles de fiabilidad (PLAN_REGISTRO.md) ----
     # Nivel 1 a 4 (R2). SUBE y no baja: `subir_nivel` es la única escritura.
     nivel_fiabilidad: int = Field(default=1)
@@ -655,6 +714,11 @@ class CuentaTrabajador(SQLModel, table=True):
     # de la persona real tiene que quedar intacto.
     mail_declarado: str = ""
     mail_declarado_confirmado: str = ""    # cuándo se confirmó con un código; vacío = no
+    # Ingreso con Google (google_auth.py): el `sub` de la cuenta de Google con
+    # que se ingresó la primera vez, para que las próximas veces la cuenta se
+    # reconozca por él aunque el mail cambie. "" = nunca ingresó con Google.
+    # Google solo identifica: no crea cuentas ni reemplaza la clave.
+    google_sub: str = Field(default="", index=True)
     # La puso el admin del sindicato al restablecer la clave: el primer
     # ingreso obliga a cambiarla.
     clave_temporal: bool = Field(default=False)
@@ -748,9 +812,18 @@ class CuentaEmpleador(SQLModel, table=True):
     # es un impostor, el mail de la empresa real tiene que quedar intacto.
     mail_declarado: str = ""
     mail_declarado_confirmado: str = ""    # cuándo se confirmó con un código; vacío = no
+    # Ingreso con Google (google_auth.py): el `sub` de la cuenta de Google con
+    # que se ingresó la primera vez, para que las próximas veces la cuenta se
+    # reconozca por él aunque el mail cambie. "" = nunca ingresó con Google.
+    # Google solo identifica: no crea cuentas ni reemplaza la clave.
+    google_sub: str = Field(default="", index=True)
     # La puso el admin del sindicato al restablecer la clave: el primer
     # ingreso obliga a cambiarla.
     clave_temporal: bool = Field(default=False)
+    # El modelo de diseño que eligió para su app (PLAN_TEMAS.md, D2), como el
+    # afiliado: vive en la cuenta y no en el navegador. "" = no eligió: vale
+    # el que el sindicato eligió para sus afiliados (Sindicato.tema_afiliados).
+    tema: str = ""
 
 
 class Empleador(SQLModel, table=True):
@@ -919,12 +992,22 @@ class Noticia(SQLModel, table=True):
     fecha_desde: str  # AAAA-MM-DD
     fecha_hasta: str  # AAAA-MM-DD
     creada: str = ""  # fecha y hora de alta ("AAAA-MM-DD HH:MM"), para ordenar y mostrar
+    # «On top»: mientras esté vigente va primera, antes que las más nuevas
+    # (ver noticias_vigentes). Varias marcadas: entre ellas, más nueva primero.
+    on_top: bool = False
     # Hasta 2 imágenes, mismo patrón que el logo del sindicato (bytes en la
     # base, Opción B -- ver Sindicato.logo_datos).
     imagen1_datos: Optional[bytes] = Field(default=None)
     imagen1_mime: str = ""
     imagen2_datos: Optional[bytes] = Field(default=None)
     imagen2_mime: str = ""
+    # La versión NORMALIZADA de cada imagen (gris, niveles y brillo parejos,
+    # webp; `fotos_tema.normalizar_imagen`), para que el sindicato elija
+    # cuánto color mostrar (`Sindicato.saturacion_publicaciones`,
+    # 2026-10-29). Se calcula al subir y, en las de antes, la primera vez
+    # que se pide (`db.imagen_normalizada`). NULL = todavía no se calculó.
+    imagen1_norm: Optional[bytes] = Field(default=None)
+    imagen2_norm: Optional[bytes] = Field(default=None)
     # Formulario "para iniciar" (TipoTramite) asociado: el trabajador ve un
     # ícono que abre ese formulario ("completá los datos haciendo click
     # acá" lo escribe el admin en el texto). Int SIN FK, mismo criterio que
@@ -955,6 +1038,8 @@ class Beneficio(SQLModel, table=True):
     creada: str = ""  # fecha y hora de alta ("AAAA-MM-DD HH:MM")
     imagen_datos: Optional[bytes] = Field(default=None)
     imagen_mime: str = ""
+    # La versión normalizada (como en Noticia.imagen1_norm).
+    imagen_norm: Optional[bytes] = Field(default=None)
     formulario_id: Optional[int] = None  # mismo criterio que Noticia.formulario_id
     # Destino: lista de Seccional.id a la(s) que se dirige. Lista vacía (el
     # default) = todas las seccionales, mismo criterio que Noticia.
@@ -996,6 +1081,52 @@ class UsoIA(SQLModel, table=True):
     # estimado con los precios de hoy, y la pantalla lo dice.
     precio_entrada: float = 0.0
     precio_salida: float = 0.0
+    # Caché de prompt (EXTRACTOR_CACHE=1). `tokens_entrada` es lo que la API
+    # llama input_tokens y NO incluye estos dos: la entrada total de la
+    # llamada es entrada + cache_lectura + cache_escritura. 0 en todo lo
+    # anterior y en lo que corre sin caché (la pantalla lo lee como «—»).
+    tokens_cache_lectura: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    tokens_cache_escritura: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+
+
+class FotoTema(SQLModel, table=True):
+    """Una foto de la biblioteca de un modelo de diseño (PLAN_TEMAS.md, D5).
+
+    La carga plataforma (biblioteca global) o el Super Admin del sindicato
+    (fotos propias, ver `sindicato_id`) y se guarda en dos versiones del mismo tamaño
+    (`fotos_tema.normalizar`): `datos` es la NORMALIZADA (gris, niveles y
+    brillo parejos, webp), a la que el modelo le pone el color al mostrarla;
+    `datos_color` es la ORIGINAL en color (solo orientada y acotada), que el
+    sindicato puede fundir encima según `Sindicato.saturacion_fotos`. NULL
+    en `datos_color` = foto subida antes del 2026-10-29, solo en gris, hasta
+    que plataforma la vuelva a subir. Bytes en la base, como el logo.
+    `foco_x`/`foco_y` (0 a 1) es el punto de interés: el recorte de cada
+    pantalla se centra ahí. Un borrador no lo ve ningún sindicato;
+    publicada, la ven todos o solo los de `sindicatos`.
+
+    `sindicato_id` (2026-11-06, pedido de SDN): NULL = foto de la biblioteca
+    GLOBAL de plataforma (todas las de antes); con valor = foto PROPIA de ese
+    sindicato, que solo él lista, edita, borra y puede elegir de portada. La
+    sube el Super Admin en Apariencia y está disponible desde el primer
+    momento: se guarda `publicada=True` y `sindicatos=[sindicato_id]` por
+    coherencia, pero nada de eso se edita (no hay borrador ni alcance)."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    tema: str = Field(index=True)
+    sindicato_id: Optional[int] = Field(default=None, foreign_key="sindicato.id", index=True)
+    datos: bytes
+    mime: str = "image/webp"
+    datos_color: Optional[bytes] = None
+    mime_color: str = "image/webp"
+    ancho: int = 0
+    alto: int = 0
+    foco_x: float = 0.5
+    foco_y: float = 0.5
+    descripcion: str = ""              # texto alternativo para lectores de pantalla
+    publicada: bool = False
+    todos_los_sindicatos: bool = True
+    sindicatos: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
+    creada: str = ""                   # "AAAA-MM-DD HH:MM", hora de Buenos Aires
+    subida_por: str = ""               # usuario de plataforma
 
 
 class ConfiguracionPlataforma(SQLModel, table=True):
@@ -1029,6 +1160,13 @@ class ConfiguracionPlataforma(SQLModel, table=True):
     modelo_convenio: str = ""
     modelo_asistente: str = ""
     modelo_asistente_tramites: str = ""   # Asistente de trámites (Herramientas de /entornos)
+    modelo_grilla_salarial: str = ""      # Lectura de la grilla salarial (Convenio y escalas)
+    modelo_xsii: str = ""                 # «Preguntame» de XSII (Implementación inteligente)
+    # Claves de los OTROS proveedores del Laboratorio de modelos (Kimi, Qwen),
+    # {variable: clave}, pegadas desde la propia pantalla (2026-10-29): es un
+    # módulo de evaluación y SDN pidió no tener que ir a Render por cada una.
+    # Una variable de entorno con el mismo nombre manda sobre lo guardado acá.
+    claves_laboratorio: Optional[dict] = Field(default=None, sa_column=Column(JSON_TIPO, nullable=True))
     # Marca de la plataforma "Mi Trabajo" (pantallas de login y panel de
     # plataforma, antes de entrar a un sindicato en particular). Mismo patrón
     # que Sindicato: logo en la base (Opción B), colores editables. Si no se
@@ -1049,11 +1187,9 @@ class ConfiguracionPlataforma(SQLModel, table=True):
     logo_oscuro: str = ""
     logo_datos_oscuro: Optional[bytes] = Field(default=None)
     logo_mime_oscuro: str = ""
-    # Portada de /plataforma (ver plataforma_portada.html): oscura (default)
-    # o clara, mismo criterio que Sindicato.portada_clara -- pero acá NO hay
-    # un color_base aparte validado como oscuro, se reusa color_primario tal
-    # cual (a diferencia de Sindicato: la plataforma es una única instancia,
-    # no multi-tenant, así que no hace falta la misma red de seguridad).
+    # «Portada clara» de /plataforma: SIN USO desde 2026-10-25 (auditoría
+    # R2-03), igual que Sindicato.portada_clara. La portada la pinta el
+    # modelo de diseño del usuario; la columna queda en la base sin migrar.
     portada_clara: bool = Field(default=False)
 
 
@@ -1417,6 +1553,23 @@ class TramiteLog(SQLModel, table=True):
     creado: str = ""
 
 
+class DescargaListado(SQLModel, table=True):
+    """Cada descarga del listado de trámites con sus respuestas (CSV desde
+    la pestaña Trámites, 2026-10-28). Está acá y no en un log del servidor
+    por lo mismo que EventoEncuesta: los nombres y documentos de familiares
+    son dato sensible, y si alguna vez circula una planilla que no debía,
+    hay a quién preguntarle. `filtros` es el texto de lo que se pidió.
+    `tipo_tramite_id` en NULL = se bajó sin elegir formulario (2026-10-29:
+    el formulario es un filtro más de la bandeja)."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    sindicato_id: int = Field(foreign_key="sindicato.id", index=True)
+    tipo_tramite_id: Optional[int] = Field(default=None, foreign_key="tipotramite.id", index=True)
+    usuario_id: Optional[int] = Field(default=None, foreign_key="usuariosindicato.id")
+    filtros: str = ""
+    filas: int = 0
+    fecha: str = ""     # "AAAA-MM-DD HH:MM"
+
+
 class TipoTramiteEmpleador(SQLModel, table=True):
     """Mirror de TipoTramite, para formularios "externos" que el sindicato
     pone a disposición de las empresas (Fase 5 del plan de Empleadores) --
@@ -1556,9 +1709,18 @@ def guardar_recurso(titulo: str, descripcion: str, fecha: date, tipo: str, url: 
 
 
 def recurso(recurso_id: int) -> Optional[Recurso]:
-    """El recurso entero, bytes incluidos: solo para servirlo."""
+    """El recurso con el ARCHIVO (los bytes quedan diferidos por defecto):
+    solo para servirlo. La miniatura, aparte: `recurso_miniatura`."""
+    from sqlalchemy.orm import undefer
     with Session(engine) as s:
-        return s.get(Recurso, recurso_id)
+        return s.get(Recurso, recurso_id, options=[undefer(Recurso.archivo_datos)])
+
+
+def recurso_miniatura(recurso_id: int) -> Optional[Recurso]:
+    """El recurso con SOLO la miniatura (sin el archivo, que puede pesar MB)."""
+    from sqlalchemy.orm import undefer
+    with Session(engine) as s:
+        return s.get(Recurso, recurso_id, options=[undefer(Recurso.miniatura_datos)])
 
 
 def borrar_recurso(recurso_id: int) -> bool:
@@ -1885,13 +2047,14 @@ def superadmins_activos() -> int:
             UsuarioPlataforma.activo == True)).all())
 
 
-# Los dos superadmin iniciales (SPRINT_R1.md). Clave de un solo uso, sin
-# vencimiento: valen hasta que la persona entre la primera vez y cambie la
-# clave + cargue sus datos. La siembra es la ÚNICA fuente de estos datos: la
-# usan la migración (al crear la tabla) y el test.
+# Los dos superadmin iniciales (SPRINT_R1.md). Nacen SIN clave utilizable
+# (`clave_hash` vacío: no entran por ninguna puerta). La primera clave la
+# pone otro superadmin desde /plataforma/usuarios o, si ninguno puede entrar,
+# `clave_inicial_plataforma.py` desde la consola del servidor. La siembra es
+# la ÚNICA fuente de estos datos: la usan la migración y los tests.
 SUPERADMINS_INICIALES = [
-    {"usuario": "snavello", "nombre": "Sandro Navello", "clave": "snaSandro"},
-    {"usuario": "arsantagati", "nombre": "Alejandro Santagati", "clave": "arsAlejandro"},
+    {"usuario": "snavello", "nombre": "Sandro Navello"},
+    {"usuario": "arsantagati", "nombre": "Alejandro Santagati"},
 ]
 
 
@@ -2007,9 +2170,8 @@ def completar_usuario_plataforma(uid: int, clave_hash: str, cuil: str, dni: str,
 
 def sembrar_superadmins_iniciales() -> int:
     """Crea los superadmin iniciales que falten (idempotente). Devuelve
-    cuántos creó. La clave inicial es transitoria (debe_cambiar_clave) y sin
-    vencimiento (clave_vence=None); los datos quedan por completar."""
-    import auth
+    cuántos creó. Nacen sin clave utilizable (`clave_hash` vacío, que
+    `auth.verificar_clave` nunca acepta); los datos quedan por completar."""
     creados = 0
     with Session(engine) as s:
         for sa_ in SUPERADMINS_INICIALES:
@@ -2019,7 +2181,7 @@ def sembrar_superadmins_iniciales() -> int:
                 continue
             s.add(UsuarioPlataforma(
                 usuario=sa_["usuario"], nombre=sa_["nombre"],
-                clave_hash=auth.hashear_clave(sa_["clave"]),
+                clave_hash="",
                 rol="superadmin", activo=True,
                 debe_cambiar_clave=True, clave_vence=None,
                 debe_completar_datos=True,
@@ -2051,6 +2213,83 @@ class GeoCache(SQLModel, table=True):
     respuesta_json: list = Field(default=[], sa_column=Column(JSON_TIPO))
     # "AAAA-MM-DD HH:MM" de Buenos Aires, igual que el resto del proyecto.
     creado: str = ""
+
+
+class CacheExterna(SQLModel, table=True):
+    """Respuestas de servicios públicos de afuera (clima, dólar oficial,
+    centroides de localidad) para "Tu día". En la base y no en memoria:
+    Render corre un proceso por núcleo y cada uno pediría lo suyo.
+
+    Como `GeoCache`, **no tiene `sindicato_id` a propósito**: lo que se guarda
+    es el clima de una celda de ~1 km o la cotización del día, que no son de
+    nadie. La clave dice qué es ("clima|-33.13|-64.35", "dolar|2026-10-24").
+    `vence` es una marca de tiempo (segundos de época): una fila vencida se
+    reescribe la próxima vez que alguien la pide."""
+    clave: str = Field(primary_key=True)
+    valor: Optional[dict] = Field(default=None, sa_column=Column(JSON_TIPO, nullable=True))
+    vence: float = 0
+
+
+def cache_externa_leer(clave: str, ahora: float):
+    """(True, valor) si hay una fila vigente; (False, None) si no."""
+    with Session(engine) as s:
+        fila = s.get(CacheExterna, clave)
+        if fila and fila.vence > ahora:
+            return True, fila.valor
+    return False, None
+
+
+def cache_externa_guardar(clave: str, valor, vence: float) -> None:
+    with Session(engine) as s:
+        fila = s.get(CacheExterna, clave)
+        if fila:
+            fila.valor, fila.vence = valor, vence
+        else:
+            fila = CacheExterna(clave=clave, valor=valor, vence=vence)
+        s.add(fila)
+        try:
+            s.commit()
+        except Exception:
+            s.rollback()      # dos procesos guardando lo mismo a la vez: gana uno, da igual
+
+
+def tu_dia_de(sindicato_id: int) -> Optional[dict]:
+    with Session(engine) as s:
+        sind = s.get(Sindicato, sindicato_id)
+        return dict(sind.tu_dia) if sind and sind.tu_dia else None
+
+
+def set_tu_dia(sindicato_id: int, config: dict) -> bool:
+    """Guarda la configuración de "Tu día" ya normalizada por
+    `tu_dia.normalizar_config` (lo que no está en el catálogo no entra)."""
+    import tu_dia
+    with Session(engine) as s:
+        sind = s.get(Sindicato, sindicato_id)
+        if not sind:
+            return False
+        sind.tu_dia = tu_dia.normalizar_config(config)
+        s.add(sind)
+        s.commit()
+        return True
+
+
+def cumple_de(cuil: str) -> dict:
+    """{"fecha_nacimiento", "cumple_visto", "nombre"} de la persona."""
+    with Session(engine) as s:
+        c = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
+        if not c:
+            return {}
+        return {"fecha_nacimiento": c.fecha_nacimiento, "cumple_visto": c.cumple_visto or "",
+                "nombre": c.nombre or ""}
+
+
+def marcar_cumple_visto(cuil: str, anio: str) -> None:
+    with Session(engine) as s:
+        c = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
+        if c:
+            c.cumple_visto = anio
+            s.add(c)
+            s.commit()
 
 
 def geocache_leer(clave: str) -> Optional[dict]:
@@ -2540,6 +2779,32 @@ def init_db():
 
 
 # ---------- Accesos de conveniencia ----------
+# --- Los bytes no viajan si nadie los pide --------------------------------
+# Todas las columnas de bytes de todos los modelos (logos, firmas, contratos,
+# fotos de perfil, imágenes de noticias y beneficios, fotos de los modelos de
+# diseño, adjuntos) quedan DIFERIDAS: un `s.get(Sindicato, id)` o un
+# `select(Noticia)` traen la fila sin ellas, y recién se piden a la base si
+# el código lee el atributo (adentro de la sesión, como hacen las rutas que
+# sirven cada imagen). Antes, la fila del sindicato de La Bancaria (logo de
+# 1 MB + firma + contrato) se leía entera en cada pantalla, varias veces por
+# portada: con 200 personas navegando, la base se pasaba el tiempo mandando
+# bytes que nadie usaba (medido el 2026-11-05, PLAN_PRUEBAS_BANCARIA.md).
+# `test_paginas_sin_bytes.py` vigila que ninguna pantalla los traiga.
+# Para saber si hay imagen sin traerla: octet_length en SQL (ver
+# `marca_sindicato`, `tiene_foto_trabajador`, `_hay_bytes`).
+from sqlalchemy import LargeBinary as _LargeBinary
+from sqlalchemy.orm import Mapper as _Mapper
+
+
+@event.listens_for(_Mapper, "before_configured", once=True)
+def _diferir_columnas_de_bytes() -> None:
+    for mapper in list(SQLModel._sa_registry.mappers):
+        for prop in mapper.column_attrs:
+            if isinstance(prop.columns[0].type, _LargeBinary) and not prop.deferred:
+                prop.deferred = True
+                prop.strategy_key = (("deferred", True), ("instrument", True))
+
+
 def get_session() -> Session:
     return Session(engine)
 
@@ -2791,10 +3056,219 @@ def sindicatos_de_cuil(cuil: str) -> list:
         empadronamientos = s.exec(select(Trabajador).where(Trabajador.cuil == cuil)).all()
         resultado = []
         for e in empadronamientos:
-            sind = s.get(Sindicato, e.sindicato_id)
+            sind = s.get(Sindicato, e.sindicato_id, options=_sin_bytes(Sindicato))
             if sind and sind.activo:
                 resultado.append({"id": sind.id, "nombre": sind.nombre, "slug": sind.slug})
         return resultado
+
+
+# ---------- Ingreso con Google: qué cuenta es la de este mail ----------
+# Google solo IDENTIFICA (google_auth.py): nunca crea una cuenta. La verificación
+# del mail la hace Google (`email_verified`); la app acepta ese mail contra
+# CUALQUIERA de los mails que la cuenta ya tiene en su ficha -- el declarado
+# (confirmado o no), el del padrón y el de contacto -- siempre que sea de UNA
+# sola cuenta entre todas las del rol. Cambio del 2026-11-06 (Pruebas): con el
+# canal de mail apagado nadie tiene `mail_declarado_confirmado`, y pedirlo dejaba
+# a Google sin uso. Al entrar, el mail queda declarado y confirmado
+# (`entrar_con_google`). El panel del sindicato queda afuera: CuentaPanel y
+# UsuarioSindicato no tienen mail.
+_CUENTA_GOOGLE = {"trabajador": ("CuentaTrabajador", "cuil"),
+                  "empleador": ("CuentaEmpleador", "cuit"),
+                  "panel": ("CuentaPanel", "cuil")}
+
+
+# Una persona, una identidad (SSO del panel): la cuenta de afiliado del MISMO CUIL
+# identifica a la operadora, pero solo si esa cuenta de afiliado está respaldada
+# por algo más que lo que escribió quien se registró: el mail del padrón (lo cargó
+# el sindicato), un recibo propio leído por la IA o la confirmación presencial.
+# Un afiliado de nivel 1/2 por `mail_declarado` (un mail tipeado o un ingreso con
+# Google con un mail de contacto) NO alcanza: el CUIL es público y, con el canal
+# de mail apagado, cualquiera se registra como afiliado con el CUIL de un operador
+# y le cuelga su Gmail. Si SDN decide aflojarlo, es esta tupla.
+SSO_ORIGENES_VALIDOS = ("mail_padron", "recibo_propio", "presencial")
+
+
+def _cuil_con_identidad_probada(c) -> bool:
+    """¿La cuenta de afiliado `c` prueba quién es la persona (ver arriba)?"""
+    return bool(c and c.clave_hash and (c.nivel_origen or "") in SSO_ORIGENES_VALIDOS)
+
+
+def mail_sso_de(cuil: str) -> str:
+    """El mail CONFIRMADO de la cuenta de afiliado de ese CUIL, si esa cuenta
+    prueba la identidad: es el que el panel reconoce sin que la persona lo cargue
+    de nuevo. "" si no hay."""
+    with Session(engine) as s:
+        c = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
+        if _cuil_con_identidad_probada(c) and (c.mail_declarado_confirmado or ""):
+            return (c.mail_declarado or "").strip()
+    return ""
+
+
+def _cuentas_panel_con_mail(s, mail: str, sub: str = "") -> list:
+    """Las cuentas del PANEL (con clave y con algún usuario activo en un
+    sindicato activo) a las que corresponde `mail`: el de la propia cuenta
+    (`CuentaPanel.mail`), el que cargó el sindicato en el padrón
+    (`CuentaTrabajador.mail_padron`) de esa persona, SOLO si está empadronada en
+    alguno de los sindicatos donde ella es operadora, o -- una persona, una
+    identidad -- la cuenta de AFILIADO del mismo CUIL cuando ya ingresó con ese
+    mismo `sub` de Google o tiene ese mail declarado y confirmado, siempre que esa
+    cuenta de afiliado pruebe la identidad (`SSO_ORIGENES_VALIDOS`).
+
+    Deliberadamente NO cuenta el mail de contacto (`CuentaTrabajador.mail`) ni
+    el declarado sin confirmar: los escribe quien se registre primero como
+    afiliado con ese CUIL (que es público), y con ellos cualquiera entraría al
+    panel de otro."""
+    from sqlalchemy import func as _func
+    activos: dict = {}
+    for cuil, sid in s.exec(select(UsuarioSindicato.cuil, UsuarioSindicato.sindicato_id).join(
+            Sindicato, Sindicato.id == UsuarioSindicato.sindicato_id).where(
+            UsuarioSindicato.activo == True, Sindicato.activo == True,  # noqa: E712
+            UsuarioSindicato.cuil != "")).all():
+        activos.setdefault(cuil, set()).add(sid)
+    propias = {c.cuil for c in s.exec(select(CuentaPanel).where(
+        CuentaPanel.clave_hash != "", _func.lower(_func.trim(CuentaPanel.mail)) == mail)).all()}
+    del_padron = set()
+    for cuil in s.exec(select(CuentaTrabajador.cuil).where(
+            _func.lower(_func.trim(CuentaTrabajador.mail_padron)) == mail,
+            CuentaTrabajador.cuil.in_(list(activos) or [""]))).all():
+        if s.exec(select(Trabajador.id).where(
+                Trabajador.cuil == cuil, Trabajador.sindicato_id.in_(list(activos[cuil])))).first():
+            del_padron.add(cuil)
+    del_afiliado = set()
+    if sub:
+        del_afiliado |= {c for c in s.exec(select(CuentaTrabajador.cuil).where(
+            CuentaTrabajador.google_sub == sub, CuentaTrabajador.clave_hash != "",
+            CuentaTrabajador.nivel_origen.in_(SSO_ORIGENES_VALIDOS))).all()}
+    del_afiliado |= {c for c in s.exec(select(CuentaTrabajador.cuil).where(
+        _func.lower(_func.trim(CuentaTrabajador.mail_declarado)) == mail,
+        CuentaTrabajador.mail_declarado_confirmado != "", CuentaTrabajador.clave_hash != "",
+        CuentaTrabajador.nivel_origen.in_(SSO_ORIGENES_VALIDOS))).all()}
+    cuils = [c for c in (propias | del_padron | del_afiliado) if c in activos]
+    if not cuils:
+        return []
+    return s.exec(select(CuentaPanel).where(
+        CuentaPanel.cuil.in_(cuils), CuentaPanel.clave_hash != "")).all()
+
+
+def _cuentas_con_mail(s, rol: str, mail: str, sub: str = "") -> list:
+    """Todas las cuentas REGISTRADAS (con clave) del rol que tienen `mail` en
+    alguno de sus campos de mail, normalizado (minúsculas, sin espacios). Una
+    fila del padrón sin clave todavía no es una cuenta: Google no la abre."""
+    from sqlalchemy import func as _func
+
+    def igual(col):
+        return _func.lower(_func.trim(col)) == mail
+    if rol == "panel":
+        return _cuentas_panel_con_mail(s, mail, sub)
+    if rol == "trabajador":
+        return s.exec(select(CuentaTrabajador).where(
+            CuentaTrabajador.clave_hash != "",
+            or_(igual(CuentaTrabajador.mail_declarado), igual(CuentaTrabajador.mail_padron),
+                igual(CuentaTrabajador.mail)))).all()
+    # Empresa: el declarado vive en la cuenta; el del padrón y el de contacto, en
+    # sus altas por sindicato (`Empleador`, unidas por CUIT).
+    cuits = {e for e in s.exec(select(Empleador.cuit).where(
+        or_(igual(Empleador.mail_padron), igual(Empleador.mail)))).all()}
+    return s.exec(select(CuentaEmpleador).where(
+        CuentaEmpleador.clave_hash != "",
+        or_(igual(CuentaEmpleador.mail_declarado), CuentaEmpleador.cuit.in_(cuits)))).all()
+
+
+def cuenta_para_google(rol: str, mail: str, sub: str) -> tuple[str, int, str]:
+    """(estado, cuenta_id, identificador) de la cuenta que le corresponde a una
+    identidad de Google. `estado`:
+    - "ok": una y una sola cuenta;
+    - "ninguna": no hay ninguna con ese mail, o su cuenta ya está atada a OTRA
+      cuenta de Google (no se reasigna sola: el mail pudo cambiar de manos);
+    - "varias": el mail está en más de una cuenta del rol, en cualquiera de sus
+      campos (no se adivina);
+    - "temporal": la cuenta tiene clave temporal (el sindicato la restableció y
+      el primer ingreso obliga a elegir clave): por Google no se saltea eso.
+    Primero se busca por `google_sub` (sobrevive a un cambio de mail) y recién
+    después por el mail, en minúsculas y sin espacios."""
+    nombre_modelo, campo = _CUENTA_GOOGLE[rol]
+    modelo = globals()[nombre_modelo]
+    mail = (mail or "").strip().lower()
+    sub = (sub or "").strip()
+    if not mail or not sub:
+        return "ninguna", 0, ""
+    with Session(engine) as s:
+        cuentas = s.exec(select(modelo).where(
+            modelo.google_sub == sub, modelo.clave_hash != "")).all()
+        if rol == "panel" and cuentas:
+            # Una cuenta del panel sin ningún usuario activo no entra a nada.
+            cuentas = [c for c in cuentas if sindicatos_del_operador(c.cuil)]
+        if not cuentas:
+            cuentas = _cuentas_con_mail(s, rol, mail, sub)
+            # La unicidad se cuenta sobre TODAS las cuentas; recién después se
+            # descarta la que ya tiene otro `sub`.
+            if len(cuentas) == 1 and (cuentas[0].google_sub or ""):
+                return "ninguna", 0, ""
+        if not cuentas:
+            return "ninguna", 0, ""
+        if len(cuentas) > 1:
+            return "varias", 0, ""
+        c = cuentas[0]
+        # La clave transitoria (la puso otra persona) obliga a elegir la propia
+        # antes de abrir nada: por Google no se saltea.
+        if getattr(c, "clave_temporal", False) or getattr(c, "debe_cambiar_clave", False):
+            return "temporal", 0, ""
+        return "ok", c.id, getattr(c, campo)
+
+
+def entrar_con_google(rol: str, cuenta_id: int, sub: str, mail: str) -> None:
+    """Deja asentado el ingreso con Google en la cuenta: el `sub` la primera vez
+    (nunca lo pisa) y el mail, verificado por Google, como declarado y
+    confirmado -- solo si `mail_declarado` está vacío o ya es ese mail; un
+    declarado confirmado DISTINTO no se pisa. El nivel sube por el origen que
+    corresponde: `mail_padron` si Google probó el mail que cargó el sindicato,
+    y `mail_declarado` solo si la política de los sindicatos de la persona
+    acepta mails declarados (misma regla que el registro)."""
+    nombre_modelo, campo = _CUENTA_GOOGLE[rol]
+    modelo = globals()[nombre_modelo]
+    mail = (mail or "").strip().lower()
+    with Session(engine) as s:
+        c = s.get(modelo, cuenta_id)
+        if not c:
+            return
+        if sub and not (c.google_sub or ""):
+            c.google_sub = sub
+        if rol == "panel":
+            # El operador no tiene niveles ni mail declarado: si la cuenta no
+            # tenía mail, queda el que Google verificó.
+            if mail and not (c.mail or "").strip():
+                c.mail = mail
+            s.add(c)
+            s.commit()
+            return
+        declarado = (c.mail_declarado or "").strip().lower()
+        if mail and declarado in ("", mail):
+            c.mail_declarado = mail
+            if not (c.mail_declarado_confirmado or ""):
+                c.mail_declarado_confirmado = fechas.ahora_texto()
+            numero = getattr(c, campo)
+            if rol == "trabajador":
+                del_padron = (c.mail_padron or "").strip().lower() == mail
+                acepta = acepta_mail_declarado(s, numero)
+            else:
+                del_padron = any((e.mail_padron or "").strip().lower() == mail for e in s.exec(
+                    select(Empleador).where(Empleador.cuit == numero)).all())
+                acepta = acepta_mail_declarado_empresa(s, numero)
+            if del_padron:
+                subir_nivel(s, c, "mail_padron")
+            elif acepta:
+                subir_nivel(s, c, "mail_declarado")
+        s.add(c)
+        if rol == "trabajador" and sub and _cuil_con_identidad_probada(c):
+            # Una persona, una identidad de Google: si la misma persona tiene
+            # cuenta del panel sin vincular, queda atada al mismo `sub`. Solo si
+            # esta cuenta de afiliado PRUEBA quién es (ver SSO_ORIGENES_VALIDOS):
+            # si no, un afiliado registrado con el CUIL ajeno se ataría el panel.
+            cp = s.exec(select(CuentaPanel).where(CuentaPanel.cuil == c.cuil)).first()
+            if cp and cp.clave_hash and not (cp.google_sub or ""):
+                cp.google_sub = c.google_sub or sub
+                s.add(cp)
+        s.commit()
 
 
 def importar_cuits_de_conceptos(sindicato_id: int, invalidos: Optional[list] = None) -> int:
@@ -3099,10 +3573,18 @@ def guardar_foto_empleador(cuit: str, datos: bytes, mime: str) -> bool:
 
 def marca_sindicato(sindicato_id: int) -> dict:
     """Devuelve la marca (nombre, logo, colores) de un sindicato para pintar la app."""
+    from sqlalchemy import func
     with Session(engine) as s:
-        sind = s.get(Sindicato, sindicato_id)
-        if not sind:
+        # Sin el logo, la firma ni el contrato: esta función corre en cada
+        # pantalla. El largo en bytes lo calcula la base.
+        fila = s.exec(select(Sindicato,
+                             func.coalesce(func.octet_length(Sindicato.logo_datos), 0),
+                             func.coalesce(func.octet_length(Sindicato.firma_datos), 0))
+                      .options(*_sin_bytes(Sindicato))
+                      .where(Sindicato.id == sindicato_id)).first()
+        if not fila:
             return {}
+        sind, logo_v, firma_v = fila
         return {
             "id": sind.id, "nombre": sind.nombre, "logo": sind.logo,
             # Sello de versión (largo del binario) para romper el cache del
@@ -3110,19 +3592,413 @@ def marca_sindicato(sindicato_id: int) -> dict:
             # y /firma/{id} son la MISMA url antes y después de subir uno nuevo,
             # y el Cache-Control:max-age=3600 de esas rutas seguía sirviendo la
             # imagen vieja hasta que expiraba solo.
-            "logo_v": len(sind.logo_datos or b""), "firma_v": len(sind.firma_datos or b""),
+            "logo_v": logo_v, "firma_v": firma_v,
             "color_primario": sind.color_primario,
             "color_secundario": sind.color_secundario,
             "color_acento": sind.color_acento,
             "color_base": sind.color_base,
             "color_destacado": sind.color_destacado or "#E5188F",
-            "portada_clara": sind.portada_clara,
-            "admin_portada_clara": sind.admin_portada_clara,
             # Para la credencial sindical del trabajador
             "autoridad": sind.autoridad, "cargo_autoridad": sind.cargo_autoridad,
             "firma": sind.firma,
             "direccion": sind.direccion, "telefonos": sind.telefonos,
         }
+
+
+def _cuenta_con_tema(rol: str):
+    """La tabla y la columna que identifican a la persona de cada rol con su
+    modelo de diseño guardado: el afiliado y el operador por CUIL, la empresa
+    por CUIT."""
+    if rol == "panel":
+        return CuentaPanel, CuentaPanel.cuil
+    if rol == "empresa":
+        return CuentaEmpleador, CuentaEmpleador.cuit
+    return CuentaTrabajador, CuentaTrabajador.cuil
+
+
+def apariencia_de(sindicato_id, cuil: str = "", rol: str = "afiliado", uid=None) -> dict:
+    """El modelo de diseño y la paleta con que se pinta una página
+    (PLAN_TEMAS.md). `rol` es "afiliado", "panel" o "empresa": cada uno tiene
+    su propia elección guardada en su cuenta. El default del panel es
+    `Sindicato.tema_panel`; el del afiliado y el de la empresa (un actor
+    externo, con una app que se parece a la del afiliado) es
+    `Sindicato.tema_afiliados`. Para la empresa, `cuil` es su CUIT. Abre su
+    sesión: la llaman las rutas de página, que no tienen una abierta."""
+    import temas
+    with Session(engine) as s:
+        sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato)) if sindicato_id else None
+        defecto = (sind.tema_panel if rol == "panel" else sind.tema_afiliados) if sind else None
+        propio = ""
+        if not cuil and uid and rol == "panel":
+            usuario = s.get(UsuarioSindicato, uid)
+            cuil = usuario.cuil if usuario else ""
+        if cuil:
+            modelo, columna = _cuenta_con_tema(rol)
+            cuenta = s.exec(select(modelo).options(*_sin_bytes(modelo)).where(columna == cuil)).first()
+            propio = cuenta.tema if cuenta else ""
+        return {
+            "tema": temas.resolver_tema(propio, defecto),
+            "paleta": temas.resolver_paleta(sind.paleta_tema if sind else None),
+            "elegido": temas.tema_valido(propio) or "",
+            "defecto": temas.resolver_tema(None, defecto),
+        }
+
+
+def guardar_tema_persona(cuil: str, tema: str, rol: str = "afiliado") -> bool:
+    """Guarda en la CUENTA el modelo que eligió la persona (D2). "" vuelve al
+    del sindicato. False si el modelo no existe o la persona no tiene cuenta:
+    nunca se guarda un valor fuera del catálogo. Para `rol="empresa"`, `cuil`
+    es el CUIT de la cuenta del empleador."""
+    import temas
+    valor = "" if tema in ("", None) else temas.tema_valido(tema)
+    if valor is None:
+        return False
+    modelo, columna = _cuenta_con_tema(rol)
+    with Session(engine) as s:
+        cuenta = s.exec(select(modelo).where(columna == cuil)).first()
+        if not cuenta:
+            return False
+        cuenta.tema = valor
+        s.add(cuenta)
+        s.commit()
+        return True
+
+
+def apariencia_plataforma(uid) -> dict:
+    """El modelo y la paleta del panel de plataforma para el usuario `uid`
+    (PLAN_TEMAS.md). La paleta es SIEMPRE la de Colm3na: plataforma no tiene
+    sindicato. El genérico de transición (uid 0) no tiene cuenta propia y ve
+    el modelo por defecto. Abre su sesión: la llaman las rutas de página
+    después de cerrar la suya."""
+    import temas
+    propio = ""
+    if uid:
+        with Session(engine) as s:
+            u = s.get(UsuarioPlataforma, uid)
+            propio = u.tema if u else ""
+    return {
+        "tema": temas.resolver_tema(propio),
+        "paleta": temas.PALETA_DEFECTO,
+        "elegido": temas.tema_valido(propio) or "",
+        "defecto": temas.TEMA_DEFECTO,
+    }
+
+
+def guardar_tema_plataforma(uid, tema: str) -> bool:
+    """Guarda el modelo que eligió un usuario de plataforma. "" vuelve al por
+    defecto. False si el modelo no existe o el usuario no está: nunca se
+    guarda un valor fuera del catálogo."""
+    import temas
+    valor = "" if tema in ("", None) else temas.tema_valido(tema)
+    if valor is None or not uid:
+        return False
+    with Session(engine) as s:
+        u = s.get(UsuarioPlataforma, uid)
+        if not u:
+            return False
+        u.tema = valor
+        s.add(u)
+        s.commit()
+        return True
+
+
+def set_apariencia_sindicato(sindicato_id: int, tema_afiliados=None, tema_panel=None, paleta=None) -> bool:
+    """Los defaults de apariencia del sindicato (D3). Solo cambia lo que viene
+    y valida contra el catálogo: un valor desconocido no se guarda."""
+    import temas
+    cambios = {}
+    for campo, valor, validar in (("tema_afiliados", tema_afiliados, temas.tema_valido),
+                                  ("tema_panel", tema_panel, temas.tema_valido),
+                                  ("paleta_tema", paleta, temas.paleta_valida)):
+        if valor is None:
+            continue
+        v = validar(valor)
+        if v is None:
+            return False
+        cambios[campo] = v
+    with Session(engine) as s:
+        sind = s.get(Sindicato, sindicato_id)
+        if not sind:
+            return False
+        for campo, v in cambios.items():
+            setattr(sind, campo, v)
+        s.add(sind)
+        s.commit()
+        return True
+
+
+def crear_foto_tema(tema: str, normalizada: dict, descripcion: str = "", subida_por: str = "",
+                    foco_x: float = 0.5, foco_y: float = 0.5, sindicato_id: Optional[int] = None) -> int:
+    """Guarda una foto YA normalizada. Sin `sindicato_id` es de la biblioteca
+    global de plataforma y queda como borrador del modelo; con `sindicato_id`
+    es PROPIA de ese sindicato y queda disponible para él desde ya."""
+    with Session(engine) as s:
+        f = FotoTema(tema=tema, datos=normalizada["datos"], mime=normalizada["mime"],
+                     datos_color=normalizada.get("datos_color"),
+                     mime_color=normalizada.get("mime_color") or "image/webp",
+                     ancho=normalizada["ancho"], alto=normalizada["alto"],
+                     foco_x=_entre_0_y_1(foco_x), foco_y=_entre_0_y_1(foco_y),
+                     descripcion=(descripcion or "").strip()[:300],
+                     creada=fechas.ahora_texto(), subida_por=subida_por)
+        if sindicato_id is not None:
+            f.sindicato_id = sindicato_id
+            f.publicada, f.todos_los_sindicatos, f.sindicatos = True, False, [sindicato_id]
+        s.add(f)
+        s.commit()
+        s.refresh(f)
+        return f.id
+
+
+def _entre_0_y_1(v) -> float:
+    try:
+        return min(1.0, max(0.0, float(v)))
+    except (TypeError, ValueError):
+        return 0.5
+
+
+def _foto_dict(f: "FotoTema", v: int, v_color: int) -> dict:
+    """`v` y `v_color` son los largos en bytes calculados en SQL (sello de
+    versión de la url y «¿tiene color?»): la lista no trae las fotos."""
+    return {"id": f.id, "tema": f.tema, "ancho": f.ancho, "alto": f.alto,
+            "foco_x": f.foco_x, "foco_y": f.foco_y, "descripcion": f.descripcion,
+            "publicada": f.publicada, "todos_los_sindicatos": f.todos_los_sindicatos,
+            "sindicatos": list(f.sindicatos or []), "creada": f.creada,
+            "subida_por": f.subida_por, "v": v or 0,
+            "color": bool(v_color), "v_color": v_color or 0,
+            "propia": f.sindicato_id is not None}
+
+
+def _foto_del_ambito(s, foto_id: int, sindicato_id: Optional[int]):
+    """La fila `foto_id` SOLO si pertenece al ámbito pedido: `sindicato_id`
+    None = la biblioteca global de plataforma; un id = las propias de ese
+    sindicato. Una foto de otro ámbito es como si no existiera (None): así
+    ni plataforma toca las propias de un sindicato por la ruta de la
+    biblioteca, ni un sindicato toca las ajenas o las globales."""
+    f = s.get(FotoTema, foto_id)
+    if f is None or f.sindicato_id != sindicato_id:
+        return None
+    return f
+
+
+def reemplazar_archivo_foto_tema(foto_id: int, normalizada: dict, sindicato_id: Optional[int] = None) -> bool:
+    """Se vuelve a subir el archivo de una foto que ya existe (las
+    de antes del 2026-10-29 no tienen versión en color): cambian las dos
+    versiones y el tamaño; quedan el id, el foco, la descripción, la
+    publicación y la disponibilidad, así los sindicatos que la eligieron
+    no tienen que volver a elegirla. `sindicato_id`: el ámbito, ver
+    `_foto_del_ambito`."""
+    with Session(engine) as s:
+        f = _foto_del_ambito(s, foto_id, sindicato_id)
+        if not f:
+            return False
+        f.datos, f.mime = normalizada["datos"], normalizada["mime"]
+        f.datos_color = normalizada.get("datos_color")
+        f.mime_color = normalizada.get("mime_color") or "image/webp"
+        f.ancho, f.alto = normalizada["ancho"], normalizada["alto"]
+        s.add(f)
+        s.commit()
+        return True
+
+
+def fotos_de_tema(tema: str, sindicato_id: Optional[int] = None) -> list:
+    """Las fotos de un modelo, sin los bytes. Sin `sindicato_id`, la
+    biblioteca global de plataforma (las propias de los sindicatos NO
+    entran); con un id, solo las propias de ese sindicato."""
+    from sqlalchemy import func
+    with Session(engine) as s:
+        consulta = select(FotoTema,
+                          func.coalesce(func.octet_length(FotoTema.datos), 0),
+                          func.coalesce(func.octet_length(FotoTema.datos_color), 0)).where(FotoTema.tema == tema)
+        consulta = consulta.where(FotoTema.sindicato_id.is_(None) if sindicato_id is None
+                                  else FotoTema.sindicato_id == sindicato_id)
+        filas = s.exec(consulta.order_by(FotoTema.id.desc())).all()
+        return [_foto_dict(f, v, v_color) for f, v, v_color in filas]
+
+
+def fotos_disponibles(sindicato_id: int, tema: str) -> list:
+    """Las fotos de un modelo que puede usar un sindicato: primero las
+    PROPIAS (las más nuevas arriba) y después las de la biblioteca global
+    que están publicadas para él."""
+    globales = [f for f in fotos_de_tema(tema)
+                if f["publicada"] and (f["todos_los_sindicatos"] or sindicato_id in f["sindicatos"])]
+    return fotos_de_tema(tema, sindicato_id) + globales
+
+
+def foto_tema(foto_id: int):
+    """La fila completa (CON los bytes, que por defecto quedan diferidos) o
+    None. Es la que usan las rutas que sirven la foto."""
+    from sqlalchemy.orm import undefer
+    with Session(engine) as s:
+        return s.get(FotoTema, foto_id, options=[undefer(FotoTema.datos), undefer(FotoTema.datos_color)])
+
+
+def editar_foto_tema(foto_id: int, sindicato_id: Optional[int] = None, **campos) -> bool:
+    """Cambia descripción, foco, publicación y disponibilidad. Los ids de
+    sindicatos que no existen se descartan. `sindicato_id`: el ámbito (ver
+    `_foto_del_ambito`); en una foto propia solo valen descripción y foco:
+    no hay borrador ni alcance que cambiar."""
+    with Session(engine) as s:
+        f = _foto_del_ambito(s, foto_id, sindicato_id)
+        if not f:
+            return False
+        if "descripcion" in campos:
+            f.descripcion = (campos["descripcion"] or "").strip()[:300]
+        for eje in ("foco_x", "foco_y"):
+            if eje in campos:
+                setattr(f, eje, _entre_0_y_1(campos[eje]))
+        if sindicato_id is None:
+            if "publicada" in campos:
+                f.publicada = bool(campos["publicada"])
+            if "todos_los_sindicatos" in campos:
+                f.todos_los_sindicatos = bool(campos["todos_los_sindicatos"])
+            if "sindicatos" in campos:
+                pedidos = {int(x) for x in (campos["sindicatos"] or []) if str(x).isdigit()}
+                existentes = set(s.exec(select(Sindicato.id).where(Sindicato.id.in_(pedidos))).all()) if pedidos else set()
+                f.sindicatos = sorted(existentes)
+        s.add(f)
+        s.commit()
+        return True
+
+
+def borrar_foto_tema(foto_id: int, sindicato_id: Optional[int] = None) -> bool:
+    """Borra la foto y la saca de las portadas que la usaban. `sindicato_id`:
+    el ámbito (ver `_foto_del_ambito`)."""
+    with Session(engine) as s:
+        f = _foto_del_ambito(s, foto_id, sindicato_id)
+        if not f:
+            return False
+        for sind in s.exec(select(Sindicato)).all():
+            portadas = dict(sind.fotos_portada or {})
+            if foto_id in portadas.values():
+                sind.fotos_portada = {k: v for k, v in portadas.items() if v != foto_id}
+                s.add(sind)
+        s.delete(f)
+        s.commit()
+        return True
+
+
+def elegir_foto_portada(sindicato_id: int, tema: str, foto_id) -> bool:
+    """El sindicato elige su foto de portada para un modelo. None la saca.
+    Solo vale una foto publicada, de ese modelo y disponible para él."""
+    import temas
+    if temas.tema_valido(tema) is None:
+        return False
+    if foto_id is not None and foto_id not in {f["id"] for f in fotos_disponibles(sindicato_id, tema)}:
+        return False
+    with Session(engine) as s:
+        sind = s.get(Sindicato, sindicato_id)
+        if not sind:
+            return False
+        portadas = dict(sind.fotos_portada or {})
+        if foto_id is None:
+            portadas.pop(tema, None)
+        else:
+            portadas[tema] = foto_id
+        sind.fotos_portada = portadas
+        s.add(sind)
+        s.commit()
+        return True
+
+
+def _elegir_nivel_color(sindicato_id: int, campo: str, tema: str, nivel) -> bool:
+    import fotos_tema
+    import temas
+    n = fotos_tema.saturacion_valida(nivel)
+    if temas.tema_valido(tema) is None or n is None:
+        return False
+    with Session(engine) as s:
+        sind = s.get(Sindicato, sindicato_id)
+        if not sind:
+            return False
+        niveles = dict(getattr(sind, campo) or {})
+        niveles[tema] = n
+        setattr(sind, campo, niveles)
+        s.add(sind)
+        s.commit()
+        return True
+
+
+def _nivel_color_de(sindicato_id: int, campo: str, tema: str) -> int:
+    import fotos_tema
+    with Session(engine) as s:
+        sind = s.get(Sindicato, sindicato_id)
+        guardado = (getattr(sind, campo) or {}).get(tema) if sind else None
+    n = fotos_tema.saturacion_valida(guardado)
+    return fotos_tema.SATURACION_DEFECTO if n is None else n
+
+
+def elegir_saturacion_foto(sindicato_id: int, tema: str, nivel) -> bool:
+    """El sindicato elige cuánto color muestra la foto de portada de un
+    modelo (`fotos_tema.SATURACIONES`). Un nivel fuera del catálogo o un
+    modelo que no existe no se guardan."""
+    return _elegir_nivel_color(sindicato_id, "saturacion_fotos", tema, nivel)
+
+
+def saturacion_foto_de(sindicato_id: int, tema: str) -> int:
+    """El nivel de color elegido para un modelo; un valor que no está en el
+    catálogo (o nada) vale el por defecto, la normalizada sola."""
+    return _nivel_color_de(sindicato_id, "saturacion_fotos", tema)
+
+
+def elegir_saturacion_publicaciones(sindicato_id: int, tema: str, nivel) -> bool:
+    """Lo mismo para las fotos de Noticias y Beneficios en la portada."""
+    return _elegir_nivel_color(sindicato_id, "saturacion_publicaciones", tema, nivel)
+
+
+def saturacion_publicaciones_de(sindicato_id: int, tema: str) -> int:
+    return _nivel_color_de(sindicato_id, "saturacion_publicaciones", tema)
+
+
+def normalizada_o_none(datos) -> Optional[bytes]:
+    """La versión normalizada de una imagen de noticia o beneficio, o None
+    si no hay imagen o no se pudo leer (la pantalla cae a la de color)."""
+    import fotos_tema
+    if not datos:
+        return None
+    try:
+        return fotos_tema.normalizar_imagen(datos)["datos"]
+    except fotos_tema.FotoInvalida:
+        return None
+
+
+def imagen_normalizada(modelo, fila_id: int, campo: str):
+    """Los bytes normalizados de `campo` (imagen1 / imagen2 / imagen) de una
+    Noticia o un Beneficio. Las filas de antes del 2026-10-29 no los tienen:
+    se calculan la primera vez que se piden y quedan guardados. Devuelve
+    (datos, mime) o (None, "") sin imagen; si la imagen no se pudo leer,
+    devuelve la de color tal cual (la hoja del modelo la pasa a gris)."""
+    with Session(engine) as s:
+        fila = s.get(modelo, fila_id)
+        if not fila:
+            return None, ""
+        original = getattr(fila, f"{campo}_datos")
+        if not original:
+            return None, ""
+        norm = getattr(fila, f"{campo}_norm")
+        if not norm:
+            norm = normalizada_o_none(original)
+            if norm:
+                setattr(fila, f"{campo}_norm", norm)
+                s.add(fila)
+                s.commit()
+        if norm:
+            return norm, "image/webp"
+        return original, getattr(fila, f"{campo}_mime") or "application/octet-stream"
+
+
+def foto_portada_de(sindicato_id: int, tema: str):
+    """La foto de portada que se muestra: la elegida si sigue disponible; si
+    no, la más nueva publicada para ese sindicato; None si no hay ninguna."""
+    disponibles = fotos_disponibles(sindicato_id, tema)
+    if not disponibles:
+        return None
+    with Session(engine) as s:
+        sind = s.get(Sindicato, sindicato_id)
+        elegida = (sind.fotos_portada or {}).get(tema) if sind else None
+    for f in disponibles:
+        if f["id"] == elegida:
+            return f
+    return disponibles[0]
 
 
 def modulos_habilitados(sindicato_id: int) -> list:
@@ -3131,6 +4007,14 @@ def modulos_habilitados(sindicato_id: int) -> list:
     with Session(engine) as s:
         sind = s.get(Sindicato, sindicato_id)
         return list(sind.modulos_habilitados or []) if sind else []
+
+
+def convenio_grilla_de(sindicato_id: int) -> str:
+    """El convenio que plataforma asignó al sindicato para la «Grilla salarial
+    y convenio» del afiliado ("" = ninguno). No valida contra el catálogo."""
+    with Session(engine) as s:
+        sind = s.get(Sindicato, sindicato_id)
+        return (sind.convenio_grilla or "") if sind else ""
 
 
 def modulo_habilitado(sindicato_id: int, modulo: str) -> bool:
@@ -3269,6 +4153,16 @@ def contar_super_admins(sindicato_id: int, excluyendo: int = 0) -> int:
         return len([u for u in filas if u.id != excluyendo])
 
 
+def en_alcance(alcance, seccional_id) -> bool:
+    """None alcanza todo; un set alcanza solo lo que contiene. Una fila sin
+    seccional NO la alcanza nadie salvo quien tiene alcance total -- es el
+    lado seguro: un dato incompleto no puede terminar en más permisos.
+    (`main._en_alcance` delega acá; la carga compartida del padrón la usa.)"""
+    if alcance is None:
+        return True
+    return bool(seccional_id) and seccional_id in alcance
+
+
 def alcance_seccional(usuario_id: int):
     """Sobre qué seccionales trabaja este usuario.
 
@@ -3362,6 +4256,8 @@ def modelos_ia() -> dict:
             "convenio": (cfg.modelo_convenio if cfg else "") or "",
             "asistente": (cfg.modelo_asistente if cfg else "") or "",
             "asistente_tramites": (cfg.modelo_asistente_tramites if cfg else "") or "",
+            "grilla_salarial": (cfg.modelo_grilla_salarial if cfg else "") or "",
+            "xsii": (cfg.modelo_xsii if cfg else "") or "",
         }
     return {uso: elegidos.get(uso) or precios_ia.default_de(uso) for uso in precios_ia.USOS}
 
@@ -3383,10 +4279,34 @@ def set_modelos_ia(elegidos: dict) -> None:
         cfg = s.get(ConfiguracionPlataforma, 1) or ConfiguracionPlataforma(id=1)
         for uso, columna in (("recibos", "modelo_recibos"), ("convenio", "modelo_convenio"),
                              ("asistente", "modelo_asistente"),
-                             ("asistente_tramites", "modelo_asistente_tramites")):
+                             ("asistente_tramites", "modelo_asistente_tramites"),
+                             ("grilla_salarial", "modelo_grilla_salarial"),
+                             ("xsii", "modelo_xsii")):
             valor = (elegidos.get(uso) or "").strip()
             if valor and precios_ia.modelo_valido(valor):
                 setattr(cfg, columna, valor)
+        s.add(cfg)
+        s.commit()
+
+
+def claves_laboratorio() -> dict:
+    """{variable: clave} guardadas para el Laboratorio de modelos. Se lee en
+    cada pedido (Render corre un worker por núcleo)."""
+    with Session(engine) as s:
+        cfg = s.get(ConfiguracionPlataforma, 1)
+        return dict((cfg.claves_laboratorio if cfg else None) or {})
+
+
+def set_clave_laboratorio(variable: str, clave: str) -> None:
+    """Guarda (o borra, con clave vacía) la clave de un proveedor."""
+    with Session(engine) as s:
+        cfg = s.get(ConfiguracionPlataforma, 1) or ConfiguracionPlataforma(id=1)
+        claves = dict(cfg.claves_laboratorio or {})
+        if clave:
+            claves[variable] = clave
+        else:
+            claves.pop(variable, None)
+        cfg.claves_laboratorio = claves
         s.add(cfg)
         s.commit()
 
@@ -3407,24 +4327,21 @@ def marca_plataforma() -> dict:
     """Marca de 'Mi Trabajo' para las pantallas sin sindicato (logins, panel de
     plataforma): degrada a los colores/logo de siempre si no se configuró nada."""
     with Session(engine) as s:
-        cfg = s.get(ConfiguracionPlataforma, 1)
+        cfg = s.get(ConfiguracionPlataforma, 1, options=_sin_bytes(ConfiguracionPlataforma))
         if not cfg:
             return {"logo": "", "logo_oscuro": "", "color_primario": "#152238",
-                    "color_secundario": "#1a7a6b", "color_acento": "#b23a2e",
-                    "portada_clara": False}
+                    "color_secundario": "#1a7a6b", "color_acento": "#b23a2e"}
         return {
             "logo": cfg.logo,
             "logo_oscuro": cfg.logo_oscuro,
             "color_primario": cfg.color_primario or "#152238",
             "color_secundario": cfg.color_secundario or "#1a7a6b",
             "color_acento": cfg.color_acento or "#b23a2e",
-            "portada_clara": cfg.portada_clara,
         }
 
 
 def set_marca_plataforma(color_primario: str, color_secundario: str, color_acento: str,
                           logo_datos: bytes = None, logo_mime: str = "", logo_flag: str = "",
-                          portada_clara: bool = False,
                           logo_datos_oscuro: bytes = None, logo_mime_oscuro: str = "",
                           logo_oscuro_flag: str = ""):
     with Session(engine) as s:
@@ -3434,7 +4351,6 @@ def set_marca_plataforma(color_primario: str, color_secundario: str, color_acent
         cfg.color_primario = color_primario or "#152238"
         cfg.color_secundario = color_secundario or "#1a7a6b"
         cfg.color_acento = color_acento or "#b23a2e"
-        cfg.portada_clara = portada_clara
         if logo_datos:
             cfg.logo_datos, cfg.logo_mime, cfg.logo = logo_datos, logo_mime, logo_flag
         if logo_datos_oscuro:
@@ -3461,7 +4377,7 @@ PROVINCIAS_AR = [
 # escriben columnas a mano: es lo que impide que vuelvan a existir dos
 # versiones del mismo domicilio (ver CuentaTrabajador).
 
-def asegurar_cuenta(s: Session, cuil: str) -> CuentaTrabajador:
+def asegurar_cuenta(s: Session, cuil: str, existente: "CuentaTrabajador" = None) -> CuentaTrabajador:
     """La fila de la PERSONA, creándola si el CUIL todavía no tenía ninguna.
 
     Recibe la sesión abierta y no abre la suya: un request nunca toma más de
@@ -3472,8 +4388,11 @@ def asegurar_cuenta(s: Session, cuil: str) -> CuentaTrabajador:
 
     Nace vacía a propósito: los datos se escriben con
     `guardar_datos_personales`, que es la única función que decide qué pisa y
-    qué no."""
-    c = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
+    qué no.
+
+    `existente`: la fila que quien llama ya trajo (la carga masiva del padrón la
+    trae por lotes, para no hacer una consulta por persona); si viene, no se busca."""
+    c = existente or s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
     if not c:
         c = CuentaTrabajador(cuil=cuil)
         s.add(c)
@@ -3485,7 +4404,8 @@ def guardar_datos_personales(s: Session, cuil: str, nombre: str = None,
                              domicilio: dict = None, telefono: str = None,
                              mail: str = None,
                              mail_padron: str = None,
-                             fecha_nacimiento: str = None) -> CuentaTrabajador:
+                             fecha_nacimiento: str = None,
+                             cuenta: "CuentaTrabajador" = None) -> CuentaTrabajador:
     """Escribe el bloque personal de un CUIL. Lo que llega en `None` no se
     toca -- así una pantalla que edita solo el domicilio no borra el teléfono
     que cargó otra.
@@ -3508,7 +4428,7 @@ def guardar_datos_personales(s: Session, cuil: str, nombre: str = None,
 
     `fecha_nacimiento` llega ya normalizada a ISO (o "" para borrarla): quien
     la recibe de un formulario la pasa antes por `listas.normalizar_fecha`."""
-    c = asegurar_cuenta(s, cuil)
+    c = asegurar_cuenta(s, cuil, cuenta)
     if nombre is not None and nombre.strip():
         c.nombre = nombre.strip()[:200]
     for campo, valor in (domicilio or {}).items():
@@ -3569,42 +4489,105 @@ def padron_del_sindicato(s: Session, sindicato_id: int, alcance=None) -> list:
     así que lo que no entra acá no viaja a ninguna pantalla."""
     if alcance is not None and not alcance:
         return []
+    filas = s.exec(_consulta_padron(sindicato_id, alcance)
+                   .order_by(Trabajador.activo.desc(), CuentaTrabajador.nombre)).all()
+    return [_fila_padron(t, c) for t, c in filas]
+
+
+def _consulta_padron(sindicato_id: int, alcance=None):
+    """El SELECT del padrón con la persona unida por CUIL y el recorte de
+    seccional EN LA CONSULTA. Lo comparten el padrón entero y su página
+    (`pagina_del_padron`): un solo lugar donde se recorta."""
     q = (select(Trabajador, CuentaTrabajador)
          .join(CuentaTrabajador, CuentaTrabajador.cuil == Trabajador.cuil, isouter=True)
          .where(Trabajador.sindicato_id == sindicato_id))
     if alcance is not None:
-        q = q.where(Trabajador.seccional_id.in_(list(alcance)))
-    filas = s.exec(q.order_by(Trabajador.activo.desc(), CuentaTrabajador.nombre)).all()
-    salida = []
+        q = q.where(Trabajador.seccional_id.in_(list(alcance) or [-1]))
+    return q
+
+
+# Tildes y eñes afuera para buscar por nombre en el SQL, como normTexto() del
+# panel: "Pérez" se encuentra escribiendo "perez".
+_CON_TILDE, _SIN_TILDE = "áéíóúüñàèìòù", "aeiouunaeiou"
+
+
+def pagina_del_padron(s: Session, sindicato_id: int, alcance=None, cuil: str = "",
+                      nombre: str = "", declarados: bool = False,
+                      pagina: int = 1, por_pagina: int = 50) -> dict:
+    """Una página del padrón para la pestaña Trabajadores (auditoría G4-19):
+    el listado ya no dibuja los miles de un gremio real juntos. Busca en el
+    servidor (CUIL por dígitos, nombre sin tildes ni mayúsculas palabra por
+    palabra, y los "declarados sin recibo") y pagina con LIMIT/OFFSET.
+
+    El recorte por seccional es el mismo de `padron_del_sindicato`
+    (`_consulta_padron`). Devuelve además `activos` y `sin_registrar` del
+    alcance entero, sin los filtros: son los números del título."""
+    from sqlalchemy import func
+    vacio = {"filas": [], "total": 0, "pagina": 1, "paginas": 1, "por_pagina": por_pagina,
+             "activos": 0, "sin_registrar": 0}
+    if alcance is not None and not alcance:
+        return vacio
+    base = _consulta_padron(sindicato_id, alcance)
+    q = base
+    digitos = "".join(ch for ch in (cuil or "") if ch.isdigit())
+    if digitos:
+        q = q.where(Trabajador.cuil.contains(digitos))
+    for palabra in _sin_tildes(nombre).split():
+        q = q.where(func.translate(func.lower(func.coalesce(CuentaTrabajador.nombre, "")),
+                                   _CON_TILDE, _SIN_TILDE).contains(palabra, autoescape=True))
+    if declarados:
+        q = q.where(func.coalesce(CuentaTrabajador.clave_hash, "") != "",
+                    CuentaTrabajador.nivel_fiabilidad == 2,
+                    CuentaTrabajador.nivel_origen == "mail_declarado")
+    total = s.exec(select(func.count()).select_from(q.subquery())).one()
+    paginas = max(1, -(-total // por_pagina))
+    pagina = min(max(1, pagina), paginas)
+    filas = s.exec(q.order_by(Trabajador.activo.desc(), CuentaTrabajador.nombre, Trabajador.id)
+                   .offset((pagina - 1) * por_pagina).limit(por_pagina)).all()
+    sub = base.subquery()
+    activos, sin_registrar = s.exec(select(
+        func.count().filter(sub.c.activo),
+        func.count().filter(sub.c.activo & ~sub.c.registrado))).one()
+    return {"filas": [_fila_padron(t, c) for t, c in filas], "total": total,
+            "pagina": pagina, "paginas": paginas, "por_pagina": por_pagina,
+            "activos": activos or 0, "sin_registrar": sin_registrar or 0}
+
+
+def _sin_tildes(texto: str) -> str:
+    """Minúsculas y sin tildes, para comparar nombres (ver _CON_TILDE)."""
+    t = (texto or "").lower()
+    return t.translate(str.maketrans(_CON_TILDE, _SIN_TILDE))
+
+
+def _fila_padron(t: "Trabajador", c: Optional["CuentaTrabajador"]) -> dict:
+    """Una fila del padrón: el empadronamiento y la persona, en un dict."""
     vacios = {campo: "" for campo in ("nombre", *geo.CAMPOS_DOMICILIO)}
     vacios.update({"latitud": None, "longitud": None, "precision_geo": "sin_geo",
                    "telefono": "", "mail": "", "fecha_nacimiento": None})
-    for t, c in filas:
-        # Un afiliado sin fila de persona no debería existir (la crea el
-        # alta), pero si alguna vez pasara la pantalla tiene que mostrar la
-        # fila igual, vacía, y no romperse: un padrón que no se puede abrir
-        # es peor que un renglón incompleto.
-        fila = dict(_dict_personales(c) if c else vacios)
-        fila.update({
-            "id": t.id, "cuil": t.cuil, "sindicato_id": t.sindicato_id,
-            "registrado": t.registrado, "activo": t.activo,
-            "codigo_credencial": t.codigo_credencial,
-            "vigencia_credencial": t.vigencia_credencial,
-            "fecha_afiliacion": t.fecha_afiliacion,
-            "seccional_id": t.seccional_id,
-            "es_empleado_sindicato": t.es_empleado_sindicato,
-            "cuit_empleador": t.cuit_empleador,
-            # Nivel de fiabilidad de la cuenta (PLAN_REGISTRO.md): solo tiene
-            # sentido si la persona ya eligió clave.
-            "tiene_cuenta": bool(c and c.clave_hash),
-            # ¿Este sindicato responde por esa cuenta? (ver `responde_por`).
-            # Si no, la pantalla no muestra su nivel ni sus botones.
-            "responde": responde_por(bool(c and c.clave_hash), t.registrado),
-            "nivel_fiabilidad": (c.nivel_fiabilidad or 1) if c else 1,
-            "nivel_origen": (c.nivel_origen or "") if c else "",
-        })
-        salida.append(fila)
-    return salida
+    # Un afiliado sin fila de persona no debería existir (la crea el
+    # alta), pero si alguna vez pasara la pantalla tiene que mostrar la
+    # fila igual, vacía, y no romperse: un padrón que no se puede abrir
+    # es peor que un renglón incompleto.
+    fila = dict(_dict_personales(c) if c else vacios)
+    fila.update({
+        "id": t.id, "cuil": t.cuil, "sindicato_id": t.sindicato_id,
+        "registrado": t.registrado, "activo": t.activo,
+        "codigo_credencial": t.codigo_credencial,
+        "vigencia_credencial": t.vigencia_credencial,
+        "fecha_afiliacion": t.fecha_afiliacion,
+        "seccional_id": t.seccional_id,
+        "es_empleado_sindicato": t.es_empleado_sindicato,
+        "cuit_empleador": t.cuit_empleador,
+        # Nivel de fiabilidad de la cuenta (PLAN_REGISTRO.md): solo tiene
+        # sentido si la persona ya eligió clave.
+        "tiene_cuenta": bool(c and c.clave_hash),
+        # ¿Este sindicato responde por esa cuenta? (ver `responde_por`).
+        # Si no, la pantalla no muestra su nivel ni sus botones.
+        "responde": responde_por(bool(c and c.clave_hash), t.registrado),
+        "nivel_fiabilidad": (c.nivel_fiabilidad or 1) if c else 1,
+        "nivel_origen": (c.nivel_origen or "") if c else "",
+    })
+    return fila
 
 
 # ---------- ¿Este sindicato responde por la cuenta de esta persona? ----------
@@ -3689,7 +4672,7 @@ def nombre_trabajador(cuil: str, sindicato_id: int = None) -> str:
     porque lo pasan una docena de llamadas y sacarlo de todas en el mismo
     cambio que mueve las columnas haría ilegible el diff."""
     with Session(engine) as s:
-        c = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
+        c = s.exec(select(CuentaTrabajador).options(*_sin_bytes(CuentaTrabajador)).where(CuentaTrabajador.cuil == cuil)).first()
         return c.nombre if c else ""
 
 
@@ -3703,7 +4686,7 @@ def perfil_trabajador(cuil: str, sindicato_id: int) -> Optional[dict]:
             Trabajador.cuil == cuil, Trabajador.sindicato_id == sindicato_id)).first()
         if not t:
             return None
-        c = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
+        c = s.exec(select(CuentaTrabajador).options(*_sin_bytes(CuentaTrabajador)).where(CuentaTrabajador.cuil == cuil)).first()
         return _dict_personales(c) if c else None
 
 
@@ -3752,6 +4735,16 @@ def actualizar_dato_personal(cuil: str, dato: str, valor: str) -> bool:
             return False
         s.commit()
         return True
+
+
+def tiene_foto_trabajador(cuil: str) -> bool:
+    """Si la persona tiene foto de perfil, sin traerla (las portadas solo
+    dibujan el círculo; la foto la sirve la ruta de la foto, aparte)."""
+    from sqlalchemy import func
+    with Session(engine) as s:
+        largo = s.exec(select(func.coalesce(func.octet_length(CuentaTrabajador.foto_datos), 0))
+                       .where(CuentaTrabajador.cuil == cuil)).first()
+        return bool(largo)
 
 
 def foto_trabajador(cuil: str) -> Optional[dict]:
@@ -3892,12 +4885,54 @@ def noticia_vigente(n: "Noticia | dict", hoy: str) -> bool:
     return bool(desde) and bool(hasta) and desde <= hoy <= hasta
 
 
-def _noticia_a_dict(n: "Noticia") -> dict:
+def _hay_bytes(columna):
+    """Expresión SQL: la columna de bytes tiene contenido. Para preguntar por
+    una imagen sin traerla."""
+    from sqlalchemy import func
+    return func.coalesce(func.octet_length(columna), 0) > 0
+
+
+def _sin_bytes(modelo):
+    """Opciones de carga que dejan AFUERA todas las columnas de bytes del
+    modelo (logos, firmas, contratos, fotos, imágenes y sus copias
+    normalizadas). Van en `s.get(Modelo, id, options=_sin_bytes(Modelo))` o
+    en `select(Modelo).options(*_sin_bytes(Modelo))`. Un `s.get(Sindicato)`
+    pelado trae el logo, la firma y el contrato (1,2 MB en La Bancaria), y
+    la fila del sindicato se lee en CADA pantalla: medido el 2026-11-05 con
+    200 personas navegando, la base se pasaba el tiempo mandando esos bytes
+    (PLAN_PRUEBAS_BANCARIA.md). Si una función necesita los bytes, los pide
+    aparte o accede al atributo adentro de la sesión (se cargan solos)."""
+    from sqlalchemy import LargeBinary
+    from sqlalchemy.orm import defer
+    return [defer(getattr(modelo, c.key)) for c in modelo.__table__.columns
+            if isinstance(c.type, LargeBinary)]
+
+
+_sin_imagenes = _sin_bytes
+
+
+def _ids_con_bytes(s, columna, ids) -> set:
+    """Ids (de la tabla de `columna`) cuya columna de bytes tiene contenido,
+    en UNA consulta y sin traer los bytes. Es la respuesta a «¿tiene
+    adjunto?» de una lista: `bool(fila.adjunto_datos)` dispara un SELECT por
+    fila con el adjunto entero (N+1 de blobs)."""
+    ids = list(ids)
+    if not ids:
+        return set()
+    tabla = columna.class_
+    return set(s.exec(select(tabla.id).where(tabla.id.in_(ids), _hay_bytes(columna))).all())
+
+
+def _noticia_a_dict(n: "Noticia", tiene_imagen1: bool = None, tiene_imagen2: bool = None) -> dict:
+    """`tiene_imagen1/2` vienen calculados en SQL cuando la noticia se cargó
+    sin las imágenes (las listas); si no se pasan, se miran los bytes."""
     return {
         "id": n.id, "sindicato_id": n.sindicato_id, "titulo": n.titulo,
         "bajada": n.bajada, "texto_completo": n.texto_completo,
         "fecha_desde": n.fecha_desde, "fecha_hasta": n.fecha_hasta, "creada": n.creada,
-        "tiene_imagen1": bool(n.imagen1_datos), "tiene_imagen2": bool(n.imagen2_datos),
+        "on_top": bool(n.on_top),
+        "tiene_imagen1": bool(n.imagen1_datos) if tiene_imagen1 is None else bool(tiene_imagen1),
+        "tiene_imagen2": bool(n.imagen2_datos) if tiene_imagen2 is None else bool(tiene_imagen2),
         "destino_seccionales": n.destino_seccionales or [],
         "formulario_id": n.formulario_id,
         "encuesta_id": n.encuesta_id,
@@ -3930,14 +4965,23 @@ def noticias_del_sindicato(sindicato_id: int, alcance=None) -> list:
     primero. Con `alcance`, solo las que le llegan a la gente de esas
     seccionales (`publicacion_visible`), y cada una dice si quien mira puede
     editarla o borrarla (`propia`, ver `publicacion_en_alcance`)."""
+    # Las imágenes NO se traen: la lista solo necesita saber si existen
+    # (`tiene_imagen1/2`), y la portada del afiliado lee esta lista en cada
+    # pedido. Con las 37 noticias de La Bancaria eran 3 MB de la base por
+    # pedido (el doble desde que existe la copia normalizada), y con 200
+    # personas navegando la base se pasaba el tiempo mandando bytes que nadie
+    # usaba (medido el 2026-11-05, PLAN_PRUEBAS_BANCARIA.md). Las fotos se
+    # sirven por /noticia-imagen/{id}/{n}, de a una.
     with Session(engine) as s:
-        noticias = s.exec(select(Noticia).where(Noticia.sindicato_id == sindicato_id)
-                          .order_by(Noticia.creada.desc(), Noticia.id.desc())).all()
+        filas = s.exec(select(Noticia, _hay_bytes(Noticia.imagen1_datos), _hay_bytes(Noticia.imagen2_datos))
+                       .options(*_sin_imagenes(Noticia))
+                       .where(Noticia.sindicato_id == sindicato_id)
+                       .order_by(Noticia.creada.desc(), Noticia.id.desc())).all()
         salida = []
-        for n in noticias:
+        for n, tiene1, tiene2 in filas:
             if not publicacion_visible(n.destino_seccionales or [], alcance):
                 continue
-            d = _noticia_a_dict(n)
+            d = _noticia_a_dict(n, tiene1, tiene2)
             d["propia"] = publicacion_en_alcance(n.destino_seccionales or [], alcance)
             salida.append(d)
         return salida
@@ -3945,18 +4989,22 @@ def noticias_del_sindicato(sindicato_id: int, alcance=None) -> list:
 
 def noticias_vigentes(sindicato_id: int, seccional_id: Optional[int] = None, limite: int = None) -> list:
     """Noticias vigentes HOY de un sindicato, dirigidas a la seccional del
-    trabajador (o a todas), más recientes primero."""
+    trabajador (o a todas): primero las marcadas «On top», después las demás,
+    y dentro de cada grupo las más recientes primero."""
     hoy = fechas.hoy_texto()
     todas = noticias_del_sindicato(sindicato_id)
     vigentes = [n for n in todas if noticia_vigente(n, hoy)
                 and visible_para_seccional(n["destino_seccionales"], seccional_id)]
+    # sorted es estable: conserva el orden cronológico dentro de cada grupo.
+    vigentes = sorted(vigentes, key=lambda n: not n["on_top"])
     return vigentes[:limite] if limite else vigentes
 
 
 def noticia_por_id(noticia_id: int) -> Optional[dict]:
     with Session(engine) as s:
-        n = s.get(Noticia, noticia_id)
-        return _noticia_a_dict(n) if n else None
+        fila = s.exec(select(Noticia, _hay_bytes(Noticia.imagen1_datos), _hay_bytes(Noticia.imagen2_datos))
+                      .where(Noticia.id == noticia_id)).first()
+        return _noticia_a_dict(fila[0], fila[1], fila[2]) if fila else None
 
 
 def beneficio_vigente(b: "Beneficio | dict", hoy: str) -> bool:
@@ -3967,12 +5015,12 @@ def beneficio_vigente(b: "Beneficio | dict", hoy: str) -> bool:
     return bool(desde) and bool(hasta) and desde <= hoy <= hasta
 
 
-def _beneficio_a_dict(b: "Beneficio") -> dict:
+def _beneficio_a_dict(b: "Beneficio", tiene_imagen: bool = None) -> dict:
     return {
         "id": b.id, "sindicato_id": b.sindicato_id, "rubro": b.rubro,
         "descripcion": b.descripcion, "link": b.link,
         "fecha_desde": b.fecha_desde, "fecha_hasta": b.fecha_hasta, "creada": b.creada,
-        "tiene_imagen": bool(b.imagen_datos),
+        "tiene_imagen": bool(b.imagen_datos) if tiene_imagen is None else bool(tiene_imagen),
         "destino_seccionales": b.destino_seccionales or [],
         "formulario_id": b.formulario_id,
     }
@@ -3981,14 +5029,17 @@ def _beneficio_a_dict(b: "Beneficio") -> dict:
 def beneficios_del_sindicato(sindicato_id: int, alcance=None) -> list:
     """Los beneficios del sindicato para el panel de admin, más recientes
     primero. Mismo recorte y misma marca `propia` que noticias_del_sindicato."""
+    # Sin las imágenes, por lo mismo que noticias_del_sindicato.
     with Session(engine) as s:
-        beneficios = s.exec(select(Beneficio).where(Beneficio.sindicato_id == sindicato_id)
-                            .order_by(Beneficio.creada.desc(), Beneficio.id.desc())).all()
+        filas = s.exec(select(Beneficio, _hay_bytes(Beneficio.imagen_datos))
+                       .options(*_sin_imagenes(Beneficio))
+                       .where(Beneficio.sindicato_id == sindicato_id)
+                       .order_by(Beneficio.creada.desc(), Beneficio.id.desc())).all()
         salida = []
-        for b in beneficios:
+        for b, tiene in filas:
             if not publicacion_visible(b.destino_seccionales or [], alcance):
                 continue
-            d = _beneficio_a_dict(b)
+            d = _beneficio_a_dict(b, tiene)
             d["propia"] = publicacion_en_alcance(b.destino_seccionales or [], alcance)
             salida.append(d)
         return salida
@@ -4005,8 +5056,9 @@ def beneficios_vigentes(sindicato_id: int, seccional_id: Optional[int] = None) -
 
 def beneficio_por_id(beneficio_id: int) -> Optional[dict]:
     with Session(engine) as s:
-        b = s.get(Beneficio, beneficio_id)
-        return _beneficio_a_dict(b) if b else None
+        fila = s.exec(select(Beneficio, _hay_bytes(Beneficio.imagen_datos))
+                      .where(Beneficio.id == beneficio_id)).first()
+        return _beneficio_a_dict(fila[0], fila[1]) if fila else None
 
 
 def _seccional_a_dict(sec: "Seccional") -> dict:
@@ -4022,7 +5074,7 @@ def _seccional_a_dict(sec: "Seccional") -> dict:
         "latitud": sec.latitud, "longitud": sec.longitud,
         "precision_geo": sec.precision_geo, "geo_actualizado": sec.geo_actualizado,
         "telefono": sec.telefono, "whatsapp": sec.whatsapp, "mail": sec.mail,
-        "horario_atencion": sec.horario_atencion,
+        "horario_atencion": sec.horario_atencion, "responsable": sec.responsable,
     }
 
 
@@ -4303,15 +5355,60 @@ def cuenta_panel(cuil: str):
 
 def fijar_clave_panel(cuil: str, clave_hash: str, debe_cambiar: bool) -> None:
     """Única escritura de la clave del panel: la crea si no existe. La
-    llaman el reseteo de plataforma y el cambio de clave de la persona."""
+    llaman el reseteo de plataforma, el reseteo del Super Admin de un
+    sindicato (los dos con `debe_cambiar=True`: la clave la puso otro) y el
+    cambio de clave de la propia persona (`debe_cambiar=False`)."""
     with Session(engine) as s:
         c = s.exec(select(CuentaPanel).where(CuentaPanel.cuil == cuil)).first()
         if not c:
             c = CuentaPanel(cuil=cuil)
         c.clave_hash = clave_hash
         c.debe_cambiar_clave = debe_cambiar
+        if debe_cambiar:
+            # La clave la puso otro (alta o restablecimiento): se corta el
+            # vínculo con Google. El mail de la cuenta se deja.
+            c.google_sub = ""
         s.add(c)
         s.commit()
+
+
+def guardar_mail_panel(cuil: str, mail: str, solo_si_vacio: bool) -> bool:
+    """El mail de la CUENTA del operador (de la persona, como la clave). Con
+    `solo_si_vacio` (altas y ediciones de un sindicato) no pisa uno ya cargado:
+    un sindicato no le cambia a la persona el mail con que entra a otro panel.
+    Sin él (la persona misma, en «Tu cuenta») lo reemplaza, y al cambiar se
+    suelta el vínculo con Google. Devuelve si escribió. La validez del mail la
+    mira quien llama (`correo.destino_valido`)."""
+    mail = (mail or "").strip().lower()
+    with Session(engine) as s:
+        c = s.exec(select(CuentaPanel).where(CuentaPanel.cuil == cuil)).first()
+        if not c:
+            return False
+        if solo_si_vacio and ((c.mail or "").strip() or not mail):
+            return False
+        if (c.mail or "").strip().lower() != mail:
+            c.google_sub = ""
+        c.mail = mail
+        s.add(c)
+        s.commit()
+        return True
+
+
+def mail_panel_de(cuil: str) -> str:
+    c = cuenta_panel(cuil) if cuil else None
+    return (c.mail or "") if c else ""
+
+
+def trabaja_en_otro_sindicato(cuil: str, sindicato_id: int) -> bool:
+    """¿Esa persona tiene un usuario del panel en algún sindicato que NO es
+    este, activo o no? Si sí, su clave (una sola, `CuentaPanel`) también abre
+    ese otro panel, y por eso un sindicato no puede restablecerla: quien la
+    fijara entraría al otro gremio con ella. Cuenta también las filas dadas de
+    baja, porque se pueden reactivar sin que nadie pase por acá."""
+    with Session(engine) as s:
+        return s.exec(select(UsuarioSindicato.id).where(
+            UsuarioSindicato.cuil == cuil,
+            UsuarioSindicato.sindicato_id != sindicato_id)).first() is not None
 
 
 def sindicatos_del_operador(cuil: str) -> list:
@@ -4319,21 +5416,21 @@ def sindicatos_del_operador(cuil: str) -> list:
     con lo que el selector de después del login necesita mostrar. Ordenado
     por nombre del sindicato: el orden de la base no es un criterio."""
     with Session(engine) as s:
-        filas = s.exec(select(UsuarioSindicato, Sindicato).where(
+        filas = s.exec(select(UsuarioSindicato, Sindicato, _hay_bytes(Sindicato.logo_datos)).where(
             UsuarioSindicato.cuil == cuil, UsuarioSindicato.activo == True,
             Sindicato.id == UsuarioSindicato.sindicato_id,
             Sindicato.activo == True)).all()
         areas = {a.id: a.nombre for a in s.exec(select(Area).where(
-            Area.id.in_([u.area_id for u, _ in filas if u.area_id] or [0]))).all()}
+            Area.id.in_([u.area_id for u, _, _ in filas if u.area_id] or [0]))).all()}
         secs = {x.id: x.nombre for x in s.exec(select(Seccional).where(
-            Seccional.id.in_([u.seccional_id for u, _ in filas if u.seccional_id] or [0]))).all()}
+            Seccional.id.in_([u.seccional_id for u, _, _ in filas if u.seccional_id] or [0]))).all()}
         salida = [{
             "usuario_id": u.id, "sindicato_id": sind.id, "sindicato": sind.nombre,
-            "logo": bool(sind.logo_datos),
+            "logo": bool(logo),
             "rol": ("Super Admin" if u.es_super_admin else
                     "Admin de Seccional" if u.es_admin_seccional else "Usuario de área"),
             "area": areas.get(u.area_id, ""), "seccional": secs.get(u.seccional_id, ""),
-        } for u, sind in filas]
+        } for u, sind, logo in filas]
     return sorted(salida, key=lambda x: x["sindicato"].lower())
 
 
@@ -4696,7 +5793,8 @@ def razon_social_de_cuit(sindicato_id: Optional[int], cuit: str) -> Optional[str
 
 def registrar_uso_ia(sindicato_id: Optional[int], cuil: str, tipo: str,
                       modelo: str, tokens_entrada: int, tokens_salida: int,
-                      duracion_ms: int = 0) -> None:
+                      duracion_ms: int = 0, tokens_cache_lectura: int = 0,
+                      tokens_cache_escritura: int = 0) -> None:
     """Guarda una fila de consumo de la API por cada llamada real -- se llama
     en el mismo request que hace la llamada (extraer/extraer_aportes), nunca
     se re-arma después, para que el conteo no dependa de que el trabajador
@@ -4713,6 +5811,8 @@ def registrar_uso_ia(sindicato_id: Optional[int], cuil: str, tipo: str,
             tokens_entrada=tokens_entrada, tokens_salida=tokens_salida,
             fecha=fechas.ahora_texto(), duracion_ms=duracion_ms or 0,
             precio_entrada=p[0], precio_salida=p[1],
+            tokens_cache_lectura=tokens_cache_lectura or 0,
+            tokens_cache_escritura=tokens_cache_escritura or 0,
         ))
         s.commit()
 
@@ -4740,10 +5840,12 @@ def _uso_ia_fila(f: UsoIA, nombres: dict) -> dict:
     duracion = 0 if f.modelo == precios_ia.MOCK else f.duracion_ms
     if f.precio_entrada or f.precio_salida:
         costo = precios_ia.costo(f.tokens_entrada, f.tokens_salida,
-                                 f.precio_entrada, f.precio_salida)
+                                 f.precio_entrada, f.precio_salida,
+                                 f.tokens_cache_lectura, f.tokens_cache_escritura)
         exacto = True
     else:
-        costo = precios_ia.costo_estimado(f.modelo, f.tokens_entrada, f.tokens_salida)
+        costo = precios_ia.costo_estimado(f.modelo, f.tokens_entrada, f.tokens_salida,
+                                          f.tokens_cache_lectura, f.tokens_cache_escritura)
         exacto = False
     return {
         "id": f.id, "sindicato": nombres.get(f.sindicato_id, "—"),
@@ -4751,6 +5853,8 @@ def _uso_ia_fila(f: UsoIA, nombres: dict) -> dict:
         "modelo": f.modelo, "modelo_nombre": precios_ia.nombre(f.modelo),
         "tokens_entrada": f.tokens_entrada,
         "tokens_salida": f.tokens_salida, "fecha": f.fecha,
+        "tokens_cache_lectura": f.tokens_cache_lectura or 0,
+        "tokens_cache_escritura": f.tokens_cache_escritura or 0,
         "duracion_ms": duracion, "duracion_txt": precios_ia.segundos(duracion),
         "costo": costo, "costo_exacto": exacto and costo is not None,
         "costo_txt": precios_ia.usd(costo),
@@ -4908,13 +6012,14 @@ def notificaciones_del_sindicato(sindicato_id: int, usuario_id: Optional[int] = 
                 select(NotificacionDestinatario)).all() if d.cuil in propios}
             filas = [n for n in filas if n.id in visibles]
         resultado = []
+        con_adjunto = _ids_con_bytes(s, Notificacion.adjunto_datos, [n.id for n in filas])
         for n in filas:
             dests = s.exec(select(NotificacionDestinatario).where(
                 NotificacionDestinatario.notificacion_id == n.id)).all()
             leidos = sum(1 for d in dests if d.leida_en)
             resultado.append({
                 "id": n.id, "remitente": n.remitente, "texto": n.texto,
-                "tiene_adjunto": bool(n.adjunto_datos), "adjunto_nombre": n.adjunto_nombre,
+                "tiene_adjunto": n.id in con_adjunto, "adjunto_nombre": n.adjunto_nombre,
                 "criterio": n.criterio, "criterio_valores": n.criterio_valores or [],
                 "origen": n.origen, "enviado_en": n.enviado_en,
                 "cantidad_destinatarios": n.cantidad_destinatarios,
@@ -4951,7 +6056,14 @@ def notificacion_destinatarios(notificacion_id: int, usuario_id: Optional[int] =
 
 def notificaciones_de_trabajador(cuil: str, sindicato_id: int) -> list:
     """Notificaciones que le llegaron a este CUIL en este sindicato, más
-    nuevas primero -- para el modal de la portada."""
+    nuevas primero -- para la portada y la bandeja del afiliado.
+
+    "Más nueva" es por FECHA DE ENVÍO, no por id: un aviso programado o
+    cargado con fecha tiene un id que no dice cuándo salió, y la bandeja es
+    una línea de tiempo que muestra esa fecha -- ordenada por id saltaba
+    para atrás y para adelante (29/09, 16/08, 06/08, 01/09...). El id
+    desempata dos avisos del mismo minuto. `enviado_en` es texto
+    "AAAA-MM-DD HH:MM", que ordena igual que la fecha."""
     with Session(engine) as s:
         dests = s.exec(select(NotificacionDestinatario).where(
             NotificacionDestinatario.cuil == cuil)).all()
@@ -4960,7 +6072,7 @@ def notificaciones_de_trabajador(cuil: str, sindicato_id: int) -> list:
         por_id = {d.notificacion_id: d for d in dests}
         notifs = s.exec(select(Notificacion).where(
             Notificacion.id.in_(por_id.keys()), Notificacion.sindicato_id == sindicato_id)
-            .order_by(Notificacion.id.desc())).all()
+            .order_by(Notificacion.enviado_en.desc(), Notificacion.id.desc())).all()
         # el ícono "completá los datos" solo se muestra si el formulario
         # referido sigue siendo un tipo activo del sindicato
         forms_ref = {n.formulario_id for n in notifs if n.formulario_id}
@@ -4977,9 +6089,10 @@ def notificaciones_de_trabajador(cuil: str, sindicato_id: int) -> list:
             Encuesta.sindicato_id == sindicato_id)).all()
             if encuestas.acepta_respuestas(e.publicada, e.fecha_desde, e.fecha_hasta,
                                             hoy, e.cerrada_en)} if encuestas_ref else set()
+        con_adjunto = _ids_con_bytes(s, Notificacion.adjunto_datos, [n.id for n in notifs])
         return [{
             "id": n.id, "remitente": n.remitente, "texto": n.texto,
-            "tiene_adjunto": bool(n.adjunto_datos), "adjunto_nombre": n.adjunto_nombre,
+            "tiene_adjunto": n.id in con_adjunto, "adjunto_nombre": n.adjunto_nombre,
             "enviado_en": n.enviado_en, "leida_en": por_id[n.id].leida_en,
             "formulario_id": n.formulario_id if n.formulario_id in activos else None,
             "encuesta_id": n.encuesta_id if n.encuesta_id in abiertas else None,
@@ -5124,13 +6237,14 @@ def notificaciones_empleador_del_sindicato(sindicato_id: int) -> list:
             NotificacionEmpleador.sindicato_id == sindicato_id)
             .order_by(NotificacionEmpleador.id.desc())).all()
         resultado = []
+        con_adjunto = _ids_con_bytes(s, NotificacionEmpleador.adjunto_datos, [n.id for n in filas])
         for n in filas:
             dests = s.exec(select(NotificacionEmpleadorDestinatario).where(
                 NotificacionEmpleadorDestinatario.notificacion_empleador_id == n.id)).all()
             leidos = sum(1 for d in dests if d.leida_en)
             resultado.append({
                 "id": n.id, "remitente": n.remitente, "texto": n.texto,
-                "tiene_adjunto": bool(n.adjunto_datos), "adjunto_nombre": n.adjunto_nombre,
+                "tiene_adjunto": n.id in con_adjunto, "adjunto_nombre": n.adjunto_nombre,
                 "criterio": n.criterio, "criterio_valores": n.criterio_valores or [],
                 "origen": n.origen, "enviado_en": n.enviado_en,
                 "cantidad_destinatarios": n.cantidad_destinatarios,
@@ -5169,9 +6283,10 @@ def notificaciones_de_empleador(cuit: str, sindicato_id: int) -> list:
             TipoTramiteEmpleador.id.in_(forms_ref),
             TipoTramiteEmpleador.sindicato_id == sindicato_id,
             TipoTramiteEmpleador.activo == True)).all()} if forms_ref else set()  # noqa: E712
+        con_adjunto = _ids_con_bytes(s, NotificacionEmpleador.adjunto_datos, [n.id for n in notifs])
         return [{
             "id": n.id, "remitente": n.remitente, "texto": n.texto,
-            "tiene_adjunto": bool(n.adjunto_datos), "adjunto_nombre": n.adjunto_nombre,
+            "tiene_adjunto": n.id in con_adjunto, "adjunto_nombre": n.adjunto_nombre,
             "enviado_en": n.enviado_en, "leida_en": por_id[n.id].leida_en,
             "formulario_id": n.formulario_id if n.formulario_id in activos else None,
         } for n in notifs]
@@ -5487,6 +6602,37 @@ def _log_tramite(s: Session, tramite_id: int, evento: str, detalle: str) -> None
     ))
 
 
+def sin_tildes(texto: str) -> str:
+    """El texto sin tildes ni diéresis (Ó -> O, Ñ -> N), para lo que una
+    persona tiene que tipear o dictar: un código no lleva vocales acentuadas."""
+    import unicodedata
+    return unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode("ascii")
+
+
+def prefijo_expediente(codigo_tipo: str) -> str:
+    """El prefijo del número de expediente, sacado del código del tipo de
+    trámite: mayúsculas, letras y números y SIN TILDES (auditoría G3-08: la
+    sigla de "Unión…" daba "UNIÓF04-2026-000384", un código que hay que
+    tipear en "Buscar expediente" o dictar por teléfono)."""
+    return "".join(ch for ch in sin_tildes(codigo_tipo).upper() if ch.isalnum()) or "TRAM"
+
+
+def _buscar_por_expediente(s: Session, modelo, numero: str):
+    """La fila con ese número de expediente. Si no está tal cual, prueba sin
+    tildes de los dos lados: así encuentra "UNIOF04-2026-000384" (como lo
+    tipea la gente) aunque el número viejo se haya emitido con la Ó, y al
+    revés. Los candidatos salen del correlativo, que no lleva tildes."""
+    fila = s.exec(select(modelo).where(modelo.numero_expediente == numero)).first()
+    if fila or not numero or "-" not in numero:
+        return fila
+    buscado = sin_tildes(numero).upper()
+    cola = numero.split("-", 1)[1]
+    for cand in s.exec(select(modelo).where(modelo.numero_expediente.like(f"%-{cola}"))).all():
+        if sin_tildes(cand.numero_expediente).upper() == buscado:
+            return cand
+    return None
+
+
 def _proximo_numero_expediente(s: Session, modelo, prefijo: str, anio: str) -> str:
     """Siguiente correlativo LIBRE para ese prefijo+año, mirando los números
     que YA existen (no la cantidad de trámites del tipo).
@@ -5521,7 +6667,7 @@ def crear_tramite(sindicato_id: int, tipo_tramite_id: int, cuil: str, respuestas
         tipo = s.get(TipoTramite, tipo_tramite_id)
         if not tipo or tipo.sindicato_id != sindicato_id or not tipo.activo:
             return None
-        prefijo = "".join(ch for ch in tipo.codigo.upper() if ch.isalnum()) or "TRAM"
+        prefijo = prefijo_expediente(tipo.codigo)
         anio = fechas.ahora().strftime("%Y")
         ahora = fechas.ahora_texto()
         numero = _proximo_numero_expediente(s, Tramite, prefijo, anio)
@@ -5644,7 +6790,8 @@ def agregar_nota_tramite(tramite_id: int, autor: str, texto: str,
 
 
 def _tramite_resumen(s: Session, tr: "Tramite", titulos_tipo: dict,
-                     ultimas_notas: Optional[dict] = None) -> dict:
+                     ultimas_notas: Optional[dict] = None,
+                     ultimas_con_adjunto: Optional[set] = None) -> dict:
     """`ultimas_notas` (tramite_id -> NotaTramite) lo pasa
     tramites_de_trabajador para la tarjeta "Necesita tu atención" de la
     pestaña Trámites (rediseño "Hilo", 2026-09-03): el último mensaje del
@@ -5659,7 +6806,7 @@ def _tramite_resumen(s: Session, tr: "Tramite", titulos_tipo: dict,
         "novedad": not tr.visto_trabajador_en,
         "ultimo_mensaje": {
             "autor": ultima.autor, "texto": ultima.texto, "creado": ultima.creado,
-            "tiene_adjunto": bool(ultima.adjunto_datos), "formulario_id": ultima.formulario_id,
+            "tiene_adjunto": ultima.id in (ultimas_con_adjunto or ()), "formulario_id": ultima.formulario_id,
         } if ultima else None,
     }
 
@@ -5768,7 +6915,123 @@ def tramites_del_sindicato(sindicato_id: int, estado: str = None, tipo_tramite_i
         tramites = s.exec(q.order_by(Tramite.id.desc())).all()
         titulos_tipo = {t.id: t.titulo for t in s.exec(
             select(TipoTramite).where(TipoTramite.sindicato_id == sindicato_id)).all()}
-        return [_tramite_resumen(s, tr, titulos_tipo) for tr in tramites]
+        # El nombre de la persona, de su cuenta (el dueño de los datos
+        # personales), en UNA consulta para toda la bandeja: el operador
+        # busca y recuerda por nombre, no por CUIL (auditoría G5-15).
+        cuils = list({tr.cuil for tr in tramites})
+        nombres = dict(s.exec(select(CuentaTrabajador.cuil, CuentaTrabajador.nombre).where(
+            CuentaTrabajador.cuil.in_(cuils))).all()) if cuils else {}
+        # La seccional del afiliado (del padrón, por CUIL), para que la
+        # bandeja filtre por seccional sin otra consulta (2026-10-29).
+        secs = dict(s.exec(select(Trabajador.cuil, Trabajador.seccional_id).where(
+            Trabajador.sindicato_id == sindicato_id, Trabajador.cuil.in_(cuils))).all()) if cuils else {}
+        salida = []
+        for tr in tramites:
+            r = _tramite_resumen(s, tr, titulos_tipo)
+            r["nombre"] = nombres.get(tr.cuil) or ""
+            r["seccional_id"] = secs.get(tr.cuil)
+            salida.append(r)
+        return salida
+
+
+GRUPOS_TRAMITE = {
+    # Las mismas pastillas de la bandeja (GRUPOS_TRAMITE en admin.html): el
+    # CSV baja lo que la pantalla muestra, así que el grupo se define una
+    # vez acá y la plantilla lo lee.
+    "abiertos": [e for e in ESTADOS_TRAMITE if e != "terminado"],
+    "sindicato": ["iniciado", "en_tratamiento"],
+    "afiliado": ["respondido", "espera_info"],
+    "terminados": ["terminado"],
+    "todos": list(ESTADOS_TRAMITE),
+}
+
+
+def listado_tramites(sindicato_id: int, usuario_id: Optional[int], tipo_tramite_id: Optional[int] = None,
+                     estado: str = "", seccional_id: Optional[int] = None, q: str = "",
+                     expediente: str = "", grupo: str = "") -> Optional[dict]:
+    """Lo que la bandeja de Trámites tiene filtrado, con las respuestas,
+    para el CSV (2026-10-28; desde el 29 el formulario es un filtro más y no
+    una condición: SDN, «ponés los filtros para todo el listado y con lo
+    filtrado bajás a CSV»). Dentro del alcance del operador (área y
+    seccional, _recortar_tramites: el recorte va en la consulta), con los
+    mismos filtros que la pantalla: formulario, estado o grupo de la
+    pastilla, seccional del afiliado, nombre o CUIL y expediente. Con un
+    formulario elegido sale una columna por pregunta; sin formulario, las
+    columnas comunes más el nombre del formulario. None si el tipo pedido
+    no es de este sindicato. Las respuestas de archivo salen como el nombre
+    del archivo, nunca los bytes."""
+    with Session(engine) as s:
+        tipo = None
+        if tipo_tramite_id:
+            tipo = s.get(TipoTramite, tipo_tramite_id)
+            if not tipo or tipo.sindicato_id != sindicato_id:
+                return None
+        q_ = select(Tramite).where(Tramite.sindicato_id == sindicato_id)
+        if tipo:
+            q_ = q_.where(Tramite.tipo_tramite_id == tipo.id)
+        if estado:
+            q_ = q_.where(Tramite.estado == estado)
+        elif grupo and grupo in GRUPOS_TRAMITE:
+            q_ = q_.where(Tramite.estado.in_(GRUPOS_TRAMITE[grupo]))
+        if expediente:
+            q_ = q_.where(Tramite.numero_expediente.ilike(f"%{expediente.strip()}%"))
+        q_ = _recortar_tramites(s, q_, sindicato_id, usuario_id)
+        padron = {t.cuil: t.seccional_id for t in s.exec(select(Trabajador).where(
+            Trabajador.sindicato_id == sindicato_id)).all()}
+        if seccional_id:
+            cuiles = [c for c, sec in padron.items() if sec == seccional_id]
+            q_ = q_.where(Tramite.cuil.in_(cuiles)) if cuiles else q_.where(False)
+        tramites = s.exec(q_.order_by(Tramite.id)).all()
+        cuils = list({tr.cuil for tr in tramites})
+        nombres = dict(s.exec(select(CuentaTrabajador.cuil, CuentaTrabajador.nombre).where(
+            CuentaTrabajador.cuil.in_(cuils))).all()) if cuils else {}
+        # Nombre o CUIL, con la misma regla que la pantalla: si lo escrito
+        # son solo dígitos (con o sin puntos y guiones) busca en el CUIL,
+        # si no en el nombre.
+        q = (q or "").strip()
+        if q:
+            digitos = re.sub(r"\D", "", q)
+            por_cuil = bool(digitos) and len(digitos) == len(re.sub(r"[\s.\-]", "", q))
+            if por_cuil:
+                tramites = [tr for tr in tramites if digitos in re.sub(r"\D", "", tr.cuil)]
+            else:
+                tramites = [tr for tr in tramites if q.lower() in (nombres.get(tr.cuil) or "").lower()]
+        campos = s.exec(select(CampoTramite).where(CampoTramite.tipo_tramite_id == tipo.id)
+                        .order_by(CampoTramite.orden)).all() if tipo else []
+        ids = [tr.id for tr in tramites]
+        respuestas = {}
+        if ids and campos:
+            filas_r = s.exec(select(RespuestaTramite).where(RespuestaTramite.tramite_id.in_(ids))).all()
+            con_archivo = _ids_con_bytes(s, RespuestaTramite.archivo_datos, [r.id for r in filas_r])
+            for r in filas_r:
+                respuestas[(r.tramite_id, r.campo_tramite_id)] = r.archivo_nombre if r.id in con_archivo else r.valor_texto
+        titulos = {t.id: t.titulo for t in s.exec(select(TipoTramite).where(TipoTramite.sindicato_id == sindicato_id)).all()}
+        secs = {x.id: x.nombre for x in s.exec(select(Seccional).where(Seccional.sindicato_id == sindicato_id)).all()}
+        areas = {a.id: a.nombre for a in s.exec(select(Area).where(Area.sindicato_id == sindicato_id)).all()}
+        filas = []
+        for tr in tramites:
+            filas.append({
+                "expediente": tr.numero_expediente, "formulario": titulos.get(tr.tipo_tramite_id, ""),
+                "creado": tr.creado, "actualizado": tr.actualizado,
+                "estado": ESTADOS_TRAMITE_LABEL.get(tr.estado, tr.estado), "cuil": tr.cuil,
+                "nombre": nombres.get(tr.cuil) or "", "seccional": secs.get(padron.get(tr.cuil), ""),
+                "area": areas.get(tr.area_a_cargo_id, ""),
+                "respuestas": [respuestas.get((tr.id, c.id), "") for c in campos],
+            })
+        return {"tipo": {"id": tipo.id, "titulo": tipo.titulo, "codigo": tipo.codigo} if tipo else None,
+                "campos": [c.etiqueta + (" (retirado)" if c.retirado else "") for c in campos
+                           if c.tipo_dato != "separador"],
+                "indices": [i for i, c in enumerate(campos) if c.tipo_dato != "separador"],
+                "filas": filas}
+
+
+def registrar_descarga_listado(sindicato_id: int, tipo_tramite_id: Optional[int], usuario_id: Optional[int],
+                               filtros: str, filas: int) -> None:
+    with Session(engine) as s:
+        s.add(DescargaListado(sindicato_id=sindicato_id, tipo_tramite_id=tipo_tramite_id or None,
+                              usuario_id=usuario_id or None, filtros=filtros[:300], filas=filas,
+                              fecha=fechas.ahora_texto()))
+        s.commit()
 
 
 # ---------- Pase entre áreas (decisión N8) ----------
@@ -5955,12 +7218,136 @@ def contar_tramites_nuevos(sindicato_id: int, usuario_id: Optional[int] = None) 
         return len(s.exec(q).all())
 
 
+def estado_portada_panel(sindicato_id: int, usuario_id: int, modulos, permisos,
+                         tramites_nuevos: int = 0) -> dict:
+    """La línea de estado de cada acceso de la portada del panel (auditoría
+    de diseño 2026-10, G4-01): un dato real en vez de una descripción fija
+    -- «206 activos · 38 sin registrar», «3 vigentes». El operador entra
+    todos los días y tiene que enterarse de algo sin abrir cada pestaña.
+
+    Cada número se cuenta con el MISMO recorte que la pestaña a la que lleva
+    (alcance de seccional, área de los trámites, cláusula de Reportes): un
+    número que no coincide con lo que se ve al entrar es peor que ninguno.
+    Solo se cuenta lo que la persona puede abrir (módulo y permiso); un
+    acceso sin dato (Reglas, Convenio...) no aparece y la portada deja su
+    descripción. Todo son COUNT en SQL; los trámites usan la misma ruta que
+    el globo (`_recortar_tramites`)."""
+    import formato_ar as fa
+    from sqlalchemy import func
+
+    def puede(*x):
+        return any(p in permisos for p in x)
+
+    alcance = alcance_seccional(usuario_id)
+    super_admin = es_super_admin(usuario_id)
+    hoy = fechas.hoy_texto()
+    sal: dict = {}
+    recibos = "recibos" in modulos
+    with Session(engine) as s:
+        if recibos and puede("reportes"):
+            sind = s.get(Sindicato, sindicato_id)
+            q = select(func.count(), func.count().filter(ReciboVerificado.estado != "OK")) \
+                .select_from(ReciboVerificado).where(ReciboVerificado.sindicato_id == sindicato_id)
+            if not (sind and sind.clausula_confidencialidad):
+                q = q.where(ReciboVerificado.enviado_sindicato == True)  # noqa: E712
+            if alcance is not None:
+                cuiles = select(Trabajador.cuil).where(
+                    Trabajador.sindicato_id == sindicato_id,
+                    Trabajador.seccional_id.in_(list(alcance) or [-1]))
+                q = q.where(ReciboVerificado.cuil.in_(cuiles))
+            total, con_dif = s.exec(q).one()
+            sal["reportes"] = (fa.contar(total, "recibo", "recibos") + " · "
+                               + fa.porcentaje(round(100 * con_dif / total)) + " con diferencias"
+                               ) if total else "Todavía no hay recibos verificados"
+        if recibos and puede("conceptos"):
+            total, pend = s.exec(select(func.count(), func.count().filter(Concepto.pendiente_revision))
+                                 .where(Concepto.sindicato_id == sindicato_id)).one()
+            sal["conceptos"] = (fa.contar(total, "concepto", "conceptos")
+                                + (f" · {fa.miles(pend)} por revisar" if pend else "")
+                                ) if total else "El catálogo está vacío"
+        if puede("trabajadores"):
+            sub = _consulta_padron(sindicato_id, alcance).subquery() \
+                if alcance is None or alcance else None
+            if sub is None:
+                activos = sin_reg = 0
+            else:
+                activos, sin_reg = s.exec(select(
+                    func.count().filter(sub.c.activo),
+                    func.count().filter(sub.c.activo & ~sub.c.registrado))).one()
+            sal["trabajadores"] = (fa.contar(activos, "activo", "activos")
+                                   + (f" · {fa.miles(sin_reg)} sin registrar" if sin_reg
+                                      else ", todos registrados")
+                                   ) if activos else "Todavía no hay afiliados cargados"
+        for clave, modelo, sing, plur in (("noticias", Noticia, "vigente", "vigentes"),
+                                          ("beneficios", Beneficio, "vigente", "vigentes")):
+            if clave in modulos and puede(clave):
+                n = sum(1 for x in s.exec(select(modelo).where(
+                            modelo.sindicato_id == sindicato_id,
+                            modelo.fecha_desde <= hoy, modelo.fecha_hasta >= hoy)).all()
+                        if publicacion_visible(x.destino_seccionales or [], alcance))
+                ninguna = "Ninguna vigente" if clave == "noticias" else "Ninguno vigente"
+                sal[clave] = fa.contar(n, sing, plur) if n else ninguna
+        if "encuestas" in modulos and puede("encuestas", "encuestas_resultados"):
+            q = select(Encuesta).where(Encuesta.sindicato_id == sindicato_id,
+                                       Encuesta.publicada == True)  # noqa: E712
+            if alcance is not None:
+                q = q.where(or_(Encuesta.seccional_id.in_(list(alcance) or [-1]),
+                                Encuesta.seccional_id == None))   # noqa: E711
+            abiertas = sum(1 for e in s.exec(q).all() if encuestas.estado(
+                e.publicada, e.fecha_desde, e.fecha_hasta, hoy, e.cerrada_en) == encuestas.ABIERTA)
+            sal["encuestas"] = fa.contar(abiertas, "abierta", "abiertas") if abiertas \
+                else "Ninguna abierta"
+        if puede("seccionales"):
+            q = select(func.count(), func.count().filter(
+                Seccional.precision_geo.not_in(list(geo.PRECISIONES_SECCIONAL)))) \
+                .where(Seccional.sindicato_id == sindicato_id)
+            if alcance is not None:
+                q = q.where(Seccional.id.in_(list(alcance) or [-1]))
+            total, sin_ubicar = s.exec(q).one()
+            if total:
+                sal["seccionales"] = (fa.contar(total, "seccional", "seccionales")
+                                      + (f" · {fa.miles(sin_ubicar)} sin ubicar" if sin_ubicar else ""))
+        if puede("listas"):
+            q = select(func.count()).select_from(ListaSindicato).where(
+                ListaSindicato.sindicato_id == sindicato_id)
+            if alcance is not None:
+                q = q.where(ListaSindicato.seccional_id.in_(list(alcance) or [-1]))
+            n = s.exec(q).one()
+            sal["listas"] = fa.contar(n, "lista cargada", "listas cargadas") if n \
+                else "Ninguna lista cargada"
+        if "empleadores" in modulos and puede("emp_empresas"):
+            n = s.exec(select(func.count()).select_from(Empleador).where(
+                Empleador.sindicato_id == sindicato_id, Empleador.activo == True)).one()  # noqa: E712
+            sal["empleadores"] = fa.contar(n, "empresa activa", "empresas activas") if n \
+                else "Ninguna empresa cargada"
+        if super_admin:
+            n = s.exec(select(func.count()).select_from(UsuarioSindicato).where(
+                UsuarioSindicato.sindicato_id == sindicato_id,
+                UsuarioSindicato.activo == True)).one()  # noqa: E712
+            sal["usuarios"] = fa.contar(n, "usuario activo", "usuarios activos")
+    if "tramites" in modulos and puede("tramites_recibidos"):
+        with Session(engine) as s:
+            q = select(Tramite.estado).where(Tramite.sindicato_id == sindicato_id,
+                                             Tramite.estado.not_in(["iniciado", "terminado"]))
+            en_curso = len(s.exec(_recortar_tramites(s, q, sindicato_id, usuario_id)).all())
+        partes = []
+        if tramites_nuevos:
+            partes.append(f"{fa.miles(tramites_nuevos)} sin leer")
+        if en_curso:
+            partes.append(f"{fa.miles(en_curso)} en curso")
+        sal["tramites"] = " · ".join(partes) or "Nada pendiente"
+    return sal
+
+
 def tramites_de_trabajador(cuil: str, sindicato_id: int) -> list:
-    """Los trámites que presentó ESTE trabajador en ESTE sindicato, más
-    recientes primero -- para "Mis trámites"."""
+    """Los trámites que presentó ESTE trabajador en ESTE sindicato, con el
+    último movimiento más nuevo primero -- para "Mis trámites". Es la fecha
+    que muestra cada fila: ordenar por alta hacía que las fechas saltaran
+    (auditoría G3-04)."""
     with Session(engine) as s:
         tramites = s.exec(select(Tramite).where(
-            Tramite.cuil == cuil, Tramite.sindicato_id == sindicato_id).order_by(Tramite.id.desc())).all()
+            Tramite.cuil == cuil, Tramite.sindicato_id == sindicato_id).order_by(
+                Tramite.actualizado.desc(), Tramite.id.desc())).all()
         titulos_tipo = {t.id: t.titulo for t in s.exec(
             select(TipoTramite).where(TipoTramite.sindicato_id == sindicato_id)).all()}
         # último mensaje de cada hilo, en una sola consulta (ordenada por id:
@@ -5970,7 +7357,8 @@ def tramites_de_trabajador(cuil: str, sindicato_id: int) -> list:
             for n in s.exec(select(NotaTramite).where(
                     NotaTramite.tramite_id.in_([t.id for t in tramites])).order_by(NotaTramite.id)).all():
                 ultimas[n.tramite_id] = n
-        return [_tramite_resumen(s, tr, titulos_tipo, ultimas) for tr in tramites]
+        con_adjunto = _ids_con_bytes(s, NotaTramite.adjunto_datos, [n.id for n in ultimas.values()])
+        return [_tramite_resumen(s, tr, titulos_tipo, ultimas, con_adjunto) for tr in tramites]
 
 
 def _orden_de_notas(notas: list, log: list) -> dict:
@@ -6025,6 +7413,8 @@ def _tramite_detalle_completo(s: Session, tr: "Tramite") -> dict:
         if forms_ref else {}
 
     orden_de_nota = _orden_de_notas(notas, log)
+    resp_con_archivo = _ids_con_bytes(s, RespuestaTramite.archivo_datos, [r.id for r in respuestas])
+    nota_con_adjunto = _ids_con_bytes(s, NotaTramite.adjunto_datos, [n.id for n in notas])
 
     # Trámites encadenados: el que ORIGINÓ este (el trabajador lo inició
     # desde el formulario adjunto en aquel chat) y los DERIVADOS que se
@@ -6049,13 +7439,13 @@ def _tramite_detalle_completo(s: Session, tr: "Tramite") -> dict:
             "campo_id": r.campo_tramite_id,
             "etiqueta": campos_por_id[r.campo_tramite_id].etiqueta if r.campo_tramite_id in campos_por_id else "—",
             "tipo_dato": campos_por_id[r.campo_tramite_id].tipo_dato if r.campo_tramite_id in campos_por_id else "texto",
-            "valor_texto": r.valor_texto, "tiene_archivo": bool(r.archivo_datos),
+            "valor_texto": r.valor_texto, "tiene_archivo": r.id in resp_con_archivo,
             "archivo_nombre": r.archivo_nombre, "respuesta_id": r.id,
         } for r in respuestas],
         "notas": [{
             "id": n.id, "autor": n.autor, "texto": n.texto, "creado": n.creado,
             "orden": orden_de_nota.get(n.id, 0),
-            "tiene_adjunto": bool(n.adjunto_datos), "adjunto_nombre": n.adjunto_nombre,
+            "tiene_adjunto": n.id in nota_con_adjunto, "adjunto_nombre": n.adjunto_nombre,
             "formulario_id": n.formulario_id,
             # El estado que fijó ESE mensaje (N9): el chat lo pinta pegado a
             # la burbuja en vez de como un movimiento aparte.
@@ -6094,7 +7484,7 @@ def tramite_detalle(tramite_id: int, usuario_id: Optional[int] = None) -> Option
 
 def tramite_por_numero_expediente(numero_expediente: str) -> Optional[dict]:
     with Session(engine) as s:
-        tr = s.exec(select(Tramite).where(Tramite.numero_expediente == numero_expediente)).first()
+        tr = _buscar_por_expediente(s, Tramite, numero_expediente)
         return _tramite_detalle_completo(s, tr) if tr else None
 
 
@@ -6244,7 +7634,7 @@ def crear_tramite_empleador(sindicato_id: int, tipo_tramite_id: int, cuit: str, 
         tipo = s.get(TipoTramiteEmpleador, tipo_tramite_id)
         if not tipo or tipo.sindicato_id != sindicato_id or not tipo.activo:
             return None
-        prefijo = "".join(ch for ch in tipo.codigo.upper() if ch.isalnum()) or "TRAM"
+        prefijo = prefijo_expediente(tipo.codigo)
         anio = fechas.ahora().strftime("%Y")
         ahora = fechas.ahora_texto()
         # Mismo criterio que crear_tramite (ver _proximo_numero_expediente):
@@ -6377,6 +7767,8 @@ def _tramite_empleador_detalle_completo(s: Session, tr: "TramiteEmpleador") -> d
     log = s.exec(select(TramiteEmpleadorLog).where(TramiteEmpleadorLog.tramite_id == tr.id)
                  .order_by(TramiteEmpleadorLog.id)).all()
     orden_de_nota = _orden_de_notas(notas, log)
+    resp_con_archivo = _ids_con_bytes(s, RespuestaTramiteEmpleador.archivo_datos, [r.id for r in respuestas])
+    nota_con_adjunto = _ids_con_bytes(s, NotaTramiteEmpleador.adjunto_datos, [n.id for n in notas])
     forms_ref = {n.formulario_id for n in notas if n.formulario_id}
     formularios = {t.id: t for t in s.exec(select(TipoTramiteEmpleador).where(
         TipoTramiteEmpleador.id.in_(forms_ref),
@@ -6403,13 +7795,13 @@ def _tramite_empleador_detalle_completo(s: Session, tr: "TramiteEmpleador") -> d
             "campo_id": r.campo_tramite_id,
             "etiqueta": campos_por_id[r.campo_tramite_id].etiqueta if r.campo_tramite_id in campos_por_id else "—",
             "tipo_dato": campos_por_id[r.campo_tramite_id].tipo_dato if r.campo_tramite_id in campos_por_id else "texto",
-            "valor_texto": r.valor_texto, "tiene_archivo": bool(r.archivo_datos),
+            "valor_texto": r.valor_texto, "tiene_archivo": r.id in resp_con_archivo,
             "archivo_nombre": r.archivo_nombre, "respuesta_id": r.id,
         } for r in respuestas],
         "notas": [{
             "id": n.id, "autor": n.autor, "texto": n.texto, "creado": n.creado,
             "orden": orden_de_nota.get(n.id, 0),
-            "tiene_adjunto": bool(n.adjunto_datos), "adjunto_nombre": n.adjunto_nombre,
+            "tiene_adjunto": n.id in nota_con_adjunto, "adjunto_nombre": n.adjunto_nombre,
             "formulario_id": n.formulario_id,
             "formulario_titulo": formularios[n.formulario_id].titulo
                 if n.formulario_id in formularios else None,
@@ -6429,8 +7821,7 @@ def tramite_empleador_detalle(tramite_id: int) -> Optional[dict]:
 
 def tramite_empleador_por_numero_expediente(numero_expediente: str) -> Optional[dict]:
     with Session(engine) as s:
-        tr = s.exec(select(TramiteEmpleador).where(
-            TramiteEmpleador.numero_expediente == numero_expediente)).first()
+        tr = _buscar_por_expediente(s, TramiteEmpleador, numero_expediente)
         return _tramite_empleador_detalle_completo(s, tr) if tr else None
 
 
@@ -6513,6 +7904,810 @@ class CasoHerramienta(SQLModel, table=True):
 ESTADOS_CASO = ("nuevo", "revisado", "aplicado", "descartado")
 
 
+# ---------------------------------------------------------------- grillas salariales
+# PLAN_CONVENIO_ESCALAS.md D8/D17: las grillas de un convenio viven en la base
+# (antes eran solo archivos de data/grillas_bancarias/, y cada mes exigía un
+# despliegue). Tabla genérica por convenio, SIN sindicato_id: una grilla es
+# del convenio, no de un gremio. `grilla_bancaria.py` sigue puro: la app le
+# pasa las publicadas con `grilla_bancaria.registrar`.
+CONVENIO_BANCARIO = "cct-18-75"
+ESTADOS_GRILLA = ("publicada", "retenida", "reemplazada", "descartada")
+ORIGENES_GRILLA = ("semilla", "automatica", "manual")
+
+
+class GrillaSalarial(SQLModel, table=True):
+    """Una grilla de un mes para un convenio. Estados: `publicada` (la que
+    usan las herramientas; una sola por convenio y período, lo fuerza el
+    índice único parcial), `retenida` (leída pero que falló algún control o
+    espera una persona), `reemplazada` (fue publicada y salió una nueva del
+    mismo período) y `descartada`. `contenido` es el mismo JSON de
+    `data/grillas_bancarias/AAAA-MM.json`; `controles` el resultado de cada
+    control. Hechos, no derivados: nada de esto se recalcula."""
+    __table_args__ = (
+        Index("uq_grillasalarial_publicada", "convenio", "periodo", unique=True,
+              postgresql_where=text("estado = 'publicada'")),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    convenio: str = Field(default=CONVENIO_BANCARIO, index=True)
+    periodo: str                                  # "AAAA-MM"
+    estado: str = "retenida"
+    contenido: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    fuente_nota: str = ""                         # URL de la nota del sindicato
+    fuente_pdf: str = ""                          # URL del PDF de la grilla
+    publicada_sindicato: str = ""                 # fecha ISO en que la publicó el sindicato
+    origen: str = "manual"                        # semilla | automatica | manual
+    controles: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    creada: str = Field(default_factory=fechas.ahora_texto)
+    resuelta_por: str = ""
+    resuelta_en: str = ""
+    nota: str = ""
+
+
+def grillas_publicadas(convenio: str = CONVENIO_BANCARIO) -> dict:
+    """{periodo: contenido} de las grillas publicadas del convenio."""
+    with Session(engine) as s:
+        filas = s.exec(select(GrillaSalarial.periodo, GrillaSalarial.contenido).where(
+            GrillaSalarial.convenio == convenio,
+            GrillaSalarial.estado == "publicada")).all()
+        return {p: c for p, c in filas}
+
+
+def sembrar_grillas(convenio: str = CONVENIO_BANCARIO) -> int:
+    """Inserta como `publicada` / origen `semilla` cada archivo de
+    data/grillas_bancarias/ cuyo período todavía no tenga una publicada.
+    Idempotente y segura con dos procesos a la vez: el INSERT ... ON CONFLICT
+    DO NOTHING se apoya en el índice único parcial, así que el segundo que
+    llega no duplica ni falla. Devuelve cuántas insertó. Solo para el
+    convenio bancario (los archivos son suyos)."""
+    if convenio != CONVENIO_BANCARIO:
+        return 0
+    import grilla_bancaria
+    insertadas = 0
+    ahora = fechas.ahora_texto()
+    with Session(engine) as s:
+        for periodo, contenido in sorted(grilla_bancaria.grillas_semilla().items()):
+            stmt = postgresql.insert(GrillaSalarial.__table__).values(
+                convenio=convenio, periodo=periodo, estado="publicada",
+                contenido=contenido, fuente_nota="", fuente_pdf="",
+                publicada_sindicato=str(contenido.get("firmada") or ""),
+                origen="semilla", controles={}, creada=ahora,
+                resuelta_por="", resuelta_en="", nota="Semilla de data/grillas_bancarias/.",
+            ).on_conflict_do_nothing(
+                index_elements=["convenio", "periodo"],
+                index_where=text("estado = 'publicada'")
+            ).returning(GrillaSalarial.__table__.c.id)
+            # rowcount no es confiable con ON CONFLICT: se cuentan las filas devueltas.
+            insertadas += len(s.exec(stmt).all())
+        s.commit()
+    return insertadas
+
+
+def sello_grillas(convenio: str = CONVENIO_BANCARIO) -> str:
+    """Una cadena barata que cambia cuando cambian las grillas publicadas del
+    convenio (cuántas, el id más alto, la suma de ids y la última resolución).
+    Sirve para que cada proceso sepa si tiene que volver a leerlas."""
+    from sqlalchemy import func as _fn
+    with Session(engine) as s:
+        n, mayor, suma, resuelta = s.exec(select(
+            _fn.count(GrillaSalarial.id), _fn.max(GrillaSalarial.id),
+            _fn.sum(GrillaSalarial.id), _fn.max(GrillaSalarial.resuelta_en)).where(
+            GrillaSalarial.convenio == convenio, GrillaSalarial.estado == "publicada")).one()
+        return f"{n or 0}:{mayor or 0}:{suma or 0}:{resuelta or ''}"
+
+
+def _fila_grilla(s, grilla_id: int):
+    """La fila bloqueada para escribir, o None."""
+    return s.exec(select(GrillaSalarial).where(GrillaSalarial.id == grilla_id).with_for_update()).first()
+
+
+def _reemplazar_publicada(s, convenio: str, periodo: str, quien: str, excepto_id: int = None) -> None:
+    """Marca `reemplazada` la publicada vigente de ese período (si la hay).
+    El candado de transacción por (convenio, período) pone en fila a dos
+    publicaciones simultáneas: sin él, cuando todavía no hay publicada no hay
+    fila que bloquear y la que pierde choca contra el índice único."""
+    s.exec(text("SELECT pg_advisory_xact_lock(hashtext(:clave))").bindparams(clave=f"grilla:{convenio}:{periodo}"))
+    previas = s.exec(select(GrillaSalarial).where(
+        GrillaSalarial.convenio == convenio, GrillaSalarial.periodo == periodo,
+        GrillaSalarial.estado == "publicada").with_for_update()).all()
+    for p in previas:
+        if p.id != excepto_id:
+            p.estado = "reemplazada"
+            p.resuelta_por = quien
+            p.resuelta_en = fechas.ahora_con_segundos()
+            s.add(p)
+    s.flush()                                     # el índice único se mira ya, antes de publicar la nueva
+
+
+def guardar_grilla(periodo: str, contenido: dict, *, estado: str = "retenida",
+                   convenio: str = CONVENIO_BANCARIO, origen: str = "automatica",
+                   controles: dict = None, fuente_nota: str = "", fuente_pdf: str = "",
+                   publicada_sindicato: str = "", quien: str = "", nota: str = "") -> int:
+    """Guarda una grilla nueva y devuelve su id. `estado` es `retenida`
+    (espera una persona) o `publicada`: en ese caso la publicada anterior del
+    mismo período pasa a `reemplazada`, en la misma transacción."""
+    if estado not in ("retenida", "publicada"):
+        raise ValueError("Una grilla nueva nace retenida o publicada.")
+    if origen not in ORIGENES_GRILLA:
+        raise ValueError("Origen desconocido.")
+    with Session(engine) as s:
+        if estado == "publicada":
+            _reemplazar_publicada(s, convenio, periodo, quien)
+        g = GrillaSalarial(
+            convenio=convenio, periodo=periodo, estado=estado, contenido=contenido,
+            fuente_nota=fuente_nota, fuente_pdf=fuente_pdf,
+            publicada_sindicato=publicada_sindicato, origen=origen,
+            controles=controles or {}, nota=nota,
+            resuelta_por=quien if estado == "publicada" else "",
+            resuelta_en=fechas.ahora_con_segundos() if estado == "publicada" else "")
+        s.add(g)
+        s.commit()
+        s.refresh(g)
+        return g.id
+
+
+def publicar_grilla(grilla_id: int, quien: str, nota: str = "") -> bool:
+    """Publica una grilla `retenida` (después de corregirla o aprobarla). La
+    publicada anterior del mismo período pasa a `reemplazada`. False si no
+    existe o no está retenida. Registra quién y cuándo."""
+    with Session(engine) as s:
+        g = _fila_grilla(s, grilla_id)
+        if not g or g.estado != "retenida":
+            return False
+        _reemplazar_publicada(s, g.convenio, g.periodo, quien, excepto_id=g.id)
+        g.estado = "publicada"
+        g.resuelta_por = quien
+        g.resuelta_en = fechas.ahora_con_segundos()
+        if nota:
+            g.nota = nota
+        s.add(g)
+        s.commit()
+        return True
+
+
+def descartar_grilla(grilla_id: int, quien: str, nota: str = "") -> bool:
+    """Descarta una grilla `retenida`. False si no existe o no está retenida
+    (una publicada no se descarta: se la reemplaza con otra)."""
+    with Session(engine) as s:
+        g = _fila_grilla(s, grilla_id)
+        if not g or g.estado != "retenida":
+            return False
+        g.estado = "descartada"
+        g.resuelta_por = quien
+        g.resuelta_en = fechas.ahora_con_segundos()
+        if nota:
+            g.nota = nota
+        s.add(g)
+        s.commit()
+        return True
+
+
+def listar_grillas(convenio: str = CONVENIO_BANCARIO, estados: tuple = None) -> list:
+    """Las grillas del convenio (sin el contenido, que es grande), de la más
+    nueva a la más vieja, con lo necesario para una vista de estado."""
+    with Session(engine) as s:
+        q = select(GrillaSalarial).where(GrillaSalarial.convenio == convenio)
+        if estados:
+            q = q.where(GrillaSalarial.estado.in_(estados))
+        filas = s.exec(q.order_by(GrillaSalarial.periodo.desc(), GrillaSalarial.id.desc())).all()
+        return [{"id": g.id, "convenio": g.convenio, "periodo": g.periodo, "estado": g.estado,
+                 "origen": g.origen, "controles": g.controles, "fuente_nota": g.fuente_nota,
+                 "fuente_pdf": g.fuente_pdf, "publicada_sindicato": g.publicada_sindicato,
+                 "creada": g.creada, "resuelta_por": g.resuelta_por,
+                 "resuelta_en": g.resuelta_en, "nota": g.nota} for g in filas]
+
+
+# ---------------------------------------------------------------- actualización automática de las grillas
+# PLAN_CONVENIO_ESCALAS.md, bloque 5 (D9, D19, D20, D23). Lo que el proceso
+# diario VIO en el sitio del sindicato (comunicados y notas de grillas), para
+# no leer dos veces una nota, no pasarse de intentos y poder decir en la
+# consulta «hay una actualización publicada el dd/mm, la estamos cargando»
+# sin llamar al sitio en cada pedido.
+TIPOS_NOVEDAD = ("comunicado", "grillas")
+MAX_INTENTOS_LECTURA = 3
+
+
+class EscalaNovedad(SQLModel, table=True):
+    """Una nota del sitio del sindicato que el proceso ya vio. `intentos` cuenta
+    las lecturas que se empezaron (cada una gasta IA); `resultado` es
+    publicada | retenida | error | salto | sin_comunicado según cómo terminó."""
+    __table_args__ = (UniqueConstraint("convenio", "tipo", "post_id", name="uq_escalanovedad_post"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    convenio: str = Field(default=CONVENIO_BANCARIO, index=True)
+    tipo: str                                    # comunicado | grillas
+    post_id: int
+    titulo: str = ""
+    url: str = ""
+    publicada: str = ""                          # fecha ISO de la nota en el sitio
+    periodo: str = ""                            # AAAA-MM (comunicado, o el de su par en una nota de grillas)
+    datos: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    visto: str = Field(default_factory=fechas.ahora_con_segundos)
+    intentos: int = 0
+    resultado: str = ""
+    ultimo_error: str = ""
+    grilla_id: Optional[int] = None
+
+
+def guardar_novedades(items: list, convenio: str = CONVENIO_BANCARIO) -> int:
+    """Inserta o actualiza lo visto (titulo, url, fecha, período, datos) SIN pisar
+    `intentos`, `resultado` ni `grilla_id`. Seguro con dos procesos a la vez
+    (ON CONFLICT DO UPDATE). Devuelve cuántas filas tocó."""
+    if not items:
+        return 0
+    ahora = fechas.ahora_con_segundos()
+    with Session(engine) as s:
+        for it in items:
+            stmt = postgresql.insert(EscalaNovedad.__table__).values(
+                convenio=convenio, tipo=it["tipo"], post_id=int(it["post_id"]), titulo=it.get("titulo", ""),
+                url=it.get("url", ""), publicada=it.get("publicada", ""), periodo=it.get("periodo", "") or "",
+                datos=it.get("datos") or {}, visto=ahora, intentos=0, resultado="", ultimo_error="")
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["convenio", "tipo", "post_id"],
+                set_={"titulo": stmt.excluded.titulo, "url": stmt.excluded.url, "publicada": stmt.excluded.publicada,
+                      "periodo": stmt.excluded.periodo, "datos": stmt.excluded.datos})
+            s.exec(stmt)
+        s.commit()
+    return len(items)
+
+
+def _novedad_dict(n: "EscalaNovedad") -> dict:
+    return {"id": n.id, "convenio": n.convenio, "tipo": n.tipo, "post_id": n.post_id, "titulo": n.titulo, "url": n.url,
+            "publicada": n.publicada, "periodo": n.periodo, "datos": n.datos or {}, "visto": n.visto,
+            "intentos": n.intentos, "resultado": n.resultado, "ultimo_error": n.ultimo_error, "grilla_id": n.grilla_id}
+
+
+def listar_novedades(convenio: str = CONVENIO_BANCARIO, tipo: str = None) -> list:
+    with Session(engine) as s:
+        q = select(EscalaNovedad).where(EscalaNovedad.convenio == convenio)
+        if tipo:
+            q = q.where(EscalaNovedad.tipo == tipo)
+        return [_novedad_dict(n) for n in s.exec(q.order_by(EscalaNovedad.publicada.desc(), EscalaNovedad.post_id.desc())).all()]
+
+
+class PreguntaConvenio(SQLModel, table=True):
+    """Cada pregunta hecha a la consulta con IA del convenio (D34, D37.6), con su
+    resultado. SIN ninguna identidad: ni CUIL, ni IP, ni usuario. `resultado` es
+    respondida | fija | error; `enviada` marca el botón «Envianos tu consulta»
+    (la lista que ve el equipo). Distinta de `ConsultaConvenio` (piloto RAG)."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    convenio: str = Field(default=CONVENIO_BANCARIO, index=True)
+    pregunta: str = ""
+    resultado: str = "fija"
+    motivo: str = ""
+    articulos: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
+    frecuentes: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
+    respuesta: str = ""
+    enviada: bool = Field(default=False, index=True)
+    enviada_en: str = ""
+    creada: str = Field(default_factory=fechas.ahora_con_segundos)
+    modelo: str = ""
+
+
+def guardar_pregunta_convenio(pregunta: str, resultado: str, motivo: str, articulos: list, frecuentes: list,
+                              respuesta: str, modelo: str, convenio: str = CONVENIO_BANCARIO) -> int:
+    with Session(engine) as s:
+        p = PreguntaConvenio(convenio=convenio, pregunta=pregunta, resultado=resultado, motivo=motivo or "",
+                             articulos=list(articulos or []), frecuentes=list(frecuentes or []),
+                             respuesta=respuesta or "", modelo=modelo or "")
+        s.add(p)
+        s.commit()
+        s.refresh(p)
+        return p.id
+
+
+def enviar_pregunta_convenio(pregunta_id: int) -> bool:
+    """Marca la pregunta como enviada al equipo. Idempotente: la fecha es la del
+    primer envío. False si no existe."""
+    with Session(engine) as s:
+        p = s.get(PreguntaConvenio, pregunta_id)
+        if not p:
+            return False
+        if not p.enviada:
+            p.enviada, p.enviada_en = True, fechas.ahora_con_segundos()
+            s.add(p)
+            s.commit()
+        return True
+
+
+# ---- Preguntas frecuentes del convenio en la base (PLAN_CONVENIO_ESCALAS.md D41) ----
+# Los archivos data/convenios/<convenio>-faq*.json son la SEMILLA (como las grillas):
+# al arrancar, si el convenio no tiene ninguna fila, se siembran. Después manda la
+# base, que es lo que edita la pantalla de curado. Sin identidad de afiliados: solo
+# quién del equipo cambió qué y cuándo.
+ESTADOS_FAQ = ("sin_revisar", "revisada", "retirada")
+# `eliminada` (D48) no es un estado que se pida por /estado: se llega solo con eliminar_pregunta y
+# la fila queda (con su historial) pero ninguna lectura ni escritura la ve.
+ESTADO_ELIMINADA = "eliminada"
+ACCIONES_FAQ = ("crear", "editar", "revisar", "retirar", "reponer", "reordenar", "eliminar")
+CONTENIDO_FAQ = ("tema", "orden", "pregunta", "en_corto", "respuesta", "articulos", "segun_ley", "normas",
+                 "por_banco", "fuentes_banco", "nota_curador", "inspirada_en")
+
+
+class PreguntaFrecuente(SQLModel, table=True):
+    """Una pregunta frecuente de un convenio. `clave` es el id slug que citan la IA
+    y la pantalla; `estado` es sin_revisar | revisada | retirada (la retirada no la
+    ve el afiliado ni la IA y puede estar incompleta). `version` sube con cada
+    cambio: sirve de sello para que cada proceso sepa si tiene que releer."""
+    __table_args__ = (UniqueConstraint("convenio", "clave", name="uq_preguntafrecuente_clave"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    convenio: str = Field(default=CONVENIO_BANCARIO, index=True)
+    clave: str
+    tema: str = Field(default="", index=True)
+    orden: float = 999.0
+    estado: str = Field(default="sin_revisar", index=True)
+    pregunta: str = ""
+    en_corto: str = ""
+    respuesta: str = ""
+    articulos: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
+    segun_ley: str = ""
+    normas: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
+    por_banco: str = ""
+    fuentes_banco: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
+    nota_curador: str = ""
+    inspirada_en: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
+    motivo_retiro: str = ""
+    detalle_retiro: str = ""
+    version: int = 1
+    creada: str = Field(default_factory=fechas.ahora_con_segundos)
+    modificada: str = ""
+    modificada_por: str = ""
+    revisada_por: str = ""
+    revisada_en: str = ""
+
+
+class PreguntaFrecuenteCambio(SQLModel, table=True):
+    """Cada cambio a una pregunta: quién, cuándo, qué hizo y cómo estaba antes y
+    después (instantánea del contenido y el estado), para verlo y deshacerlo."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    pregunta_id: int = Field(index=True)
+    cuando: str = Field(default_factory=fechas.ahora_con_segundos)
+    quien: str = ""
+    accion: str = ""
+    antes: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    despues: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+
+
+def _faq_dict(f: "PreguntaFrecuente") -> dict:
+    return {"id": f.clave, "tema": f.tema, "orden": f.orden, "estado": f.estado, "pregunta": f.pregunta,
+            "en_corto": f.en_corto, "respuesta": f.respuesta, "articulos": list(f.articulos or []),
+            "segun_ley": f.segun_ley, "normas": [dict(n) for n in (f.normas or [])], "por_banco": f.por_banco,
+            "fuentes_banco": [dict(x) for x in (f.fuentes_banco or [])], "nota_curador": f.nota_curador,
+            "inspirada_en": list(f.inspirada_en or []), "motivo_retiro": f.motivo_retiro,
+            "detalle_retiro": f.detalle_retiro, "creada": f.creada, "modificada": f.modificada,
+            "modificada_por": f.modificada_por, "revisada_por": f.revisada_por, "revisada_en": f.revisada_en,
+            "version": f.version}
+
+
+class ConflictoPregunta(Exception):
+    """Otra persona cambió la pregunta mientras esta la editaba (la `version` que trae
+    el pedido ya no es la de la base). No se guarda nada."""
+
+
+def _faq_snap(f: "PreguntaFrecuente") -> dict:
+    d = _faq_dict(f)
+    return {k: d[k] for k in (*CONTENIDO_FAQ, "estado", "motivo_retiro", "detalle_retiro")}
+
+
+def _faq_valores(p: dict) -> dict:
+    """Las columnas de contenido de una pregunta con la forma del JSON, con tipos seguros."""
+    def txt(k):
+        v = p.get(k)
+        return v.strip() if isinstance(v, str) else ""
+
+    def lista(k):
+        v = p.get(k)
+        return list(v) if isinstance(v, list) else []
+    o = p.get("orden")
+    return {"tema": txt("tema"), "orden": float(o) if isinstance(o, (int, float)) and not isinstance(o, bool) else 999.0,
+            "pregunta": txt("pregunta"), "en_corto": txt("en_corto"), "respuesta": txt("respuesta"),
+            "articulos": lista("articulos"), "segun_ley": txt("segun_ley"), "normas": lista("normas"),
+            "por_banco": txt("por_banco"), "fuentes_banco": lista("fuentes_banco"),
+            "nota_curador": txt("nota_curador"), "inspirada_en": lista("inspirada_en")}
+
+
+def sembrar_preguntas(convenio: str = CONVENIO_BANCARIO) -> int:
+    """Siembra las preguntas de los archivos SOLO si el convenio no tiene ninguna
+    fila: las del archivo principal como `sin_revisar` (o como diga) y las
+    retiradas como `retirada`. Después manda la base. Idempotente y segura con
+    dos procesos a la vez (ON CONFLICT DO NOTHING). Devuelve cuántas insertó."""
+    import convenio_faq
+    from sqlalchemy import func as _fn
+    activas, retiradas = convenio_faq.semilla(convenio)
+    ahora = fechas.ahora_con_segundos()
+    insertadas = 0
+    with Session(engine) as s:
+        if s.exec(select(_fn.count(PreguntaFrecuente.id)).where(PreguntaFrecuente.convenio == convenio)).one():
+            return 0
+        for lista, retirada in ((activas, False), (retiradas, True)):
+            for p in lista:
+                clave = str(p.get("id") or "").strip()
+                if not clave:
+                    continue
+                estado = "retirada" if retirada else (p.get("estado") if p.get("estado") in ("sin_revisar", "revisada")
+                                                      else "sin_revisar")
+                valores = _faq_valores(p)
+                valores.update(convenio=convenio, clave=clave, estado=estado, version=1, creada=ahora,
+                               modificada=ahora, modificada_por="semilla", revisada_por="", revisada_en="",
+                               motivo_retiro=str(p.get("motivo_retiro") or "")[:300] if retirada else "",
+                               detalle_retiro=str(p.get("detalle_retiro") or "")[:2000] if retirada else "")
+                stmt = postgresql.insert(PreguntaFrecuente.__table__).values(**valores).on_conflict_do_nothing(
+                    index_elements=["convenio", "clave"]).returning(PreguntaFrecuente.__table__.c.id)
+                insertadas += len(s.exec(stmt).all())
+        s.commit()
+    return insertadas
+
+
+def sello_preguntas(convenio: str = CONVENIO_BANCARIO) -> str:
+    """Una cadena barata que cambia con cualquier cambio a las preguntas del convenio."""
+    from sqlalchemy import func as _fn
+    with Session(engine) as s:
+        n, mayor, suma, mod = s.exec(select(
+            _fn.count(PreguntaFrecuente.id), _fn.max(PreguntaFrecuente.id), _fn.sum(PreguntaFrecuente.version),
+            _fn.max(PreguntaFrecuente.modificada)).where(PreguntaFrecuente.convenio == convenio,
+                                                          PreguntaFrecuente.estado != ESTADO_ELIMINADA)).one()
+        return f"{n or 0}:{mayor or 0}:{suma or 0}:{mod or ''}"
+
+
+def listar_preguntas(convenio: str = CONVENIO_BANCARIO, estado: str = "", tema: str = "", q: str = "") -> list:
+    """Las preguntas del convenio (todas las del filtro, con todo el contenido)."""
+    import convenio_fichas
+    with Session(engine) as s:
+        cons = select(PreguntaFrecuente).where(PreguntaFrecuente.convenio == convenio,
+                                               PreguntaFrecuente.estado != ESTADO_ELIMINADA)
+        if estado:
+            cons = cons.where(PreguntaFrecuente.estado == estado)
+        if tema:
+            cons = cons.where(PreguntaFrecuente.tema == tema)
+        filas = [_faq_dict(f) for f in s.exec(cons.order_by(PreguntaFrecuente.orden, PreguntaFrecuente.clave)).all()]
+    if q:
+        buscado = convenio_fichas.normalizar(q)
+        filas = [f for f in filas if buscado in convenio_fichas.normalizar(
+            " ".join((f["id"], f["pregunta"], f["en_corto"], f["respuesta"], f["segun_ley"], f["por_banco"])))]
+    return filas
+
+
+def obtener_pregunta(clave: str, convenio: str = CONVENIO_BANCARIO) -> Optional[dict]:
+    with Session(engine) as s:
+        f = s.exec(select(PreguntaFrecuente).where(PreguntaFrecuente.convenio == convenio,
+                                                    PreguntaFrecuente.clave == clave,
+                                                    PreguntaFrecuente.estado != ESTADO_ELIMINADA)).first()
+        return _faq_dict(f) if f else None
+
+
+def historial_pregunta(clave: str, convenio: str = CONVENIO_BANCARIO, limite: int = 20) -> list:
+    with Session(engine) as s:
+        f = s.exec(select(PreguntaFrecuente.id).where(PreguntaFrecuente.convenio == convenio,
+                                                       PreguntaFrecuente.clave == clave,
+                                                       PreguntaFrecuente.estado != ESTADO_ELIMINADA)).first()
+        if f is None:
+            return []
+        filas = s.exec(select(PreguntaFrecuenteCambio).where(PreguntaFrecuenteCambio.pregunta_id == f)
+                       .order_by(PreguntaFrecuenteCambio.id.desc()).limit(max(1, min(int(limite), 200)))).all()
+        return [{"cuando": c.cuando, "quien": c.quien, "accion": c.accion,
+                 "antes": c.antes or {}, "despues": c.despues or {}} for c in filas]
+
+
+def _faq_bloqueada(s, convenio: str, clave: str):
+    # Una eliminada no existe para nadie: el llamador la recibe como «no existe» (None).
+    return s.exec(select(PreguntaFrecuente).where(PreguntaFrecuente.convenio == convenio,
+                                                   PreguntaFrecuente.clave == clave,
+                                                   PreguntaFrecuente.estado != ESTADO_ELIMINADA).with_for_update()).first()
+
+
+def _faq_registrar(s, f: "PreguntaFrecuente", accion: str, quien: str, antes: dict) -> None:
+    f.version = (f.version or 0) + 1
+    f.modificada, f.modificada_por = fechas.ahora_con_segundos(), quien
+    s.add(f)
+    s.flush()
+    s.add(PreguntaFrecuenteCambio(pregunta_id=f.id, cuando=f.modificada, quien=quien, accion=accion,
+                                  antes=antes, despues=_faq_snap(f)))
+
+
+def _faq_estado(f: "PreguntaFrecuente", estado: str, quien: str, motivo: str, detalle: str) -> str:
+    """Pasa `f` a `estado` y devuelve la acción del historial ('' si no cambia nada)."""
+    if estado not in ESTADOS_FAQ:
+        raise ValueError(f"El estado «{str(estado)[:30]}» no existe.")
+    if estado == f.estado:
+        return ""
+    anterior = f.estado
+    if estado == "retirada":
+        if not (motivo or "").strip():
+            raise ValueError("Para retirar una pregunta hace falta el motivo.")
+        f.motivo_retiro, f.detalle_retiro = motivo.strip()[:300], (detalle or "").strip()[:2000]
+        f.revisada_por, f.revisada_en = "", ""
+        accion = "retirar"
+    else:
+        f.motivo_retiro = f.detalle_retiro = ""
+        if estado == "revisada":
+            f.revisada_por, f.revisada_en = quien, fechas.ahora_con_segundos()
+            accion = "revisar" if anterior != "retirada" else "reponer"
+        else:
+            f.revisada_por, f.revisada_en = "", ""
+            accion = "reponer" if anterior == "retirada" else "editar"
+    f.estado = estado
+    return accion
+
+
+def crear_pregunta(convenio: str, limpio: dict, quien: str) -> dict:
+    """Crea una pregunta ya validada, como `sin_revisar`. ValueError si la clave ya existe."""
+    with Session(engine) as s:
+        previa = s.exec(select(PreguntaFrecuente.estado).where(PreguntaFrecuente.convenio == convenio,
+                                                                PreguntaFrecuente.clave == limpio["id"])).first()
+        if previa is not None:
+            if previa == ESTADO_ELIMINADA:     # D48: la clave de una eliminada queda ocupada
+                raise ValueError(f"El id «{limpio['id']}» perteneció a una pregunta eliminada y no se puede reutilizar: usá otro.")
+            raise ValueError(f"Ya existe una pregunta con el id «{limpio['id']}».")
+        f = PreguntaFrecuente(convenio=convenio, clave=limpio["id"], estado="sin_revisar", version=0,
+                              **_faq_valores(limpio))
+        try:
+            _faq_registrar(s, f, "crear", quien, {})
+            s.commit()
+        except IntegrityError:
+            s.rollback()
+            raise ValueError(f"Ya existe una pregunta con el id «{limpio['id']}».")
+        return _faq_dict(f)
+
+
+def editar_pregunta(convenio: str, clave: str, limpio: dict, quien: str, estado: str = "",
+                    motivo: str = "", detalle: str = "", version: Optional[int] = None) -> Optional[dict]:
+    """Reemplaza el contenido de la pregunta por `limpio` (ya validado) y, si viene
+    `estado` y es otro, también lo cambia, todo en una transacción. None si no
+    existe; ValueError si el estado pedido no corresponde. Con `version`, solo guarda si
+    la pregunta sigue en esa versión (si no, ConflictoPregunta): dos personas editando
+    la misma pregunta no se pisan en silencio."""
+    with Session(engine) as s:
+        f = _faq_bloqueada(s, convenio, clave)
+        if f is None:
+            return None
+        if version is not None and f.version != version:
+            raise ConflictoPregunta(clave)
+        antes = _faq_snap(f)
+        for k, v in _faq_valores(limpio).items():
+            setattr(f, k, v)
+        cambio_estado = _faq_estado(f, estado, quien, motivo, detalle) if estado else ""
+        if _faq_snap(f) != antes:
+            _faq_registrar(s, f, cambio_estado or "editar", quien, antes)
+        s.commit()
+        return _faq_dict(f)
+
+
+def cambiar_estado_pregunta(convenio: str, clave: str, estado: str, quien: str, motivo: str = "",
+                            detalle: str = "", version: Optional[int] = None) -> Optional[dict]:
+    """Revisar, volver a sin revisar, retirar (con motivo) o reponer. None si no existe.
+    Con `version`, ConflictoPregunta si otra persona la cambió antes."""
+    with Session(engine) as s:
+        f = _faq_bloqueada(s, convenio, clave)
+        if f is None:
+            return None
+        if version is not None and f.version != version:
+            raise ConflictoPregunta(clave)
+        antes = _faq_snap(f)
+        accion = _faq_estado(f, estado, quien, motivo, detalle)
+        if accion:
+            _faq_registrar(s, f, accion, quien, antes)
+        s.commit()
+        return _faq_dict(f)
+
+
+def eliminar_pregunta(convenio: str, clave: str, quien: str, version: Optional[int] = None) -> Optional[dict]:
+    """Elimina la pregunta (D48): pasa a `eliminada`, que ninguna lectura ni escritura ve, y
+    queda en el historial quién, cuándo y el estado que tenía. No se borra la fila: la clave
+    sigue ocupada (no se puede crear otra igual) y la siembra no la vuelve a crear.
+    None si no existe (o ya estaba eliminada). Con `version`, ConflictoPregunta si cambió."""
+    with Session(engine) as s:
+        f = _faq_bloqueada(s, convenio, clave)
+        if f is None:
+            return None
+        if version is not None and f.version != version:
+            raise ConflictoPregunta(clave)
+        antes = _faq_snap(f)
+        f.estado = ESTADO_ELIMINADA
+        _faq_registrar(s, f, "eliminar", quien, antes)
+        s.commit()
+        return {"id": f.clave, "estado": f.estado}
+
+
+def reordenar_preguntas(convenio: str, tema: str, claves: list, quien: str) -> list:
+    """Deja las preguntas del tema en el orden dado (1, 2, 3…). `claves` tiene que
+    ser exactamente el conjunto de las del tema, sin repetir. ValueError si no."""
+    with Session(engine) as s:
+        filas = s.exec(select(PreguntaFrecuente).where(PreguntaFrecuente.convenio == convenio,
+                                                        PreguntaFrecuente.tema == tema,
+                                                        PreguntaFrecuente.estado != ESTADO_ELIMINADA)
+                       .order_by(PreguntaFrecuente.clave).with_for_update()).all()
+        por_clave = {f.clave: f for f in filas}
+        if len(set(claves)) != len(claves) or set(claves) != set(por_clave):
+            faltan, sobran = sorted(set(por_clave) - set(claves)), sorted(set(claves) - set(por_clave))
+            raise ValueError("La lista tiene que traer todas las preguntas del tema, una sola vez cada una"
+                             + (f" (faltan: {', '.join(faltan[:5])})" if faltan else "")
+                             + (f" (sobran: {', '.join(str(x)[:40] for x in sobran[:5])})" if sobran else "") + ".")
+        for i, clave in enumerate(claves, 1):
+            f = por_clave[clave]
+            if f.orden != float(i):
+                antes = {"orden": f.orden}
+                f.orden = float(i)
+                _faq_registrar(s, f, "reordenar", quien, antes)
+        s.commit()
+        return [_faq_dict(por_clave[c]) for c in claves]
+
+
+def datos_preguntas_vigentes(convenio: str = CONVENIO_BANCARIO) -> dict:
+    """Lo que ven el afiliado y la IA, en la forma del JSON de semilla (para
+    `convenio_faq.registrar`): todas menos las retiradas."""
+    import convenio_faq
+    filas = [f for f in listar_preguntas(convenio) if f["estado"] != "retirada"]
+    ultima = max((f["modificada"] for f in filas), default="")
+    return {"convenio": convenio, "leido": ultima[:10], "temas": convenio_faq.temas_catalogo(convenio),
+            "preguntas": filas}
+
+
+def _pregunta_convenio_dict(p: "PreguntaConvenio") -> dict:
+    return {"id": p.id, "pregunta": p.pregunta, "resultado": p.resultado, "motivo": p.motivo,
+            "articulos": list(p.articulos or []), "frecuentes": list(p.frecuentes or []),
+            "respuesta": p.respuesta, "enviada": p.enviada, "enviada_en": p.enviada_en,
+            "creada": p.creada, "modelo": p.modelo}
+
+
+def preguntas_convenio(convenio: str = CONVENIO_BANCARIO, limite: int = 200) -> dict:
+    """Para el equipo: las enviadas primero (la más nueva arriba), después las que
+    salieron con la respuesta fija o con error (las que el convenio no contesta);
+    las respondidas solo cuentan en los totales. `conteos` mira toda la tabla."""
+    with Session(engine) as s:
+        base = select(PreguntaConvenio).where(PreguntaConvenio.convenio == convenio)
+        enviadas = s.exec(base.where(PreguntaConvenio.enviada == True)  # noqa: E712
+                          .order_by(PreguntaConvenio.id.desc()).limit(limite)).all()
+        resto = s.exec(base.where(PreguntaConvenio.enviada == False,  # noqa: E712
+                                  PreguntaConvenio.resultado != "respondida")
+                       .order_by(PreguntaConvenio.id.desc()).limit(max(0, limite - len(enviadas)))).all()
+        filas = s.exec(text("SELECT resultado, enviada, COUNT(*) FROM preguntaconvenio "
+                            "WHERE convenio = :c GROUP BY resultado, enviada").bindparams(c=convenio)).all()
+    conteos = {"total": 0, "respondidas": 0, "fijas": 0, "errores": 0, "enviadas": 0}
+    for resultado, enviada, n in filas:
+        conteos["total"] += n
+        conteos[{"respondida": "respondidas", "fija": "fijas", "error": "errores"}.get(resultado, "fijas")] += n
+        if enviada:
+            conteos["enviadas"] += n
+    return {"conteos": conteos, "consultas": [_pregunta_convenio_dict(p) for p in list(enviadas) + list(resto)]}
+
+
+def marcar_novedad(tipo: str, post_id: int, convenio: str = CONVENIO_BANCARIO, **campos) -> bool:
+    """Actualiza `resultado`, `ultimo_error`, `grilla_id` o `periodo` de una nota vista."""
+    permitidos = {"resultado", "ultimo_error", "grilla_id", "periodo"}
+    with Session(engine) as s:
+        n = s.exec(select(EscalaNovedad).where(EscalaNovedad.convenio == convenio, EscalaNovedad.tipo == tipo,
+                                               EscalaNovedad.post_id == post_id)).first()
+        if not n:
+            return False
+        for k, v in campos.items():
+            if k in permitidos:
+                setattr(n, k, v)
+        s.add(n)
+        s.commit()
+        return True
+
+
+def reclamar_lectura(post_id: int, convenio: str = CONVENIO_BANCARIO, forzar: bool = False) -> int:
+    """Gana (o no) el derecho a LEER una nota de grillas, que gasta IA: devuelve
+    el número de intento (1, 2, ...) o 0 si otra instancia ya la está leyendo, si
+    se pasó de `MAX_INTENTOS_LECTURA` (salvo `forzar`, la lectura que pide una
+    persona), si ya terminó «publicada» o «retenida» (salvo `forzar`) o si
+    no existe. Dos defensas juntas: el número de intento va en la
+    clave de un INSERT ... ON CONFLICT DO NOTHING (`reclamar_aviso_diario`), así
+    que dos procesos que ven el mismo contador no pueden ganar los dos; y el
+    ganador deja la nota en «leyendo» hasta que termina, así que uno que llega
+    tarde (el contador ya subió) no lo toma por un intento nuevo. Una lectura que
+    quedó «leyendo» más de LECTURA_VENCE_MIN minutos se da por muerta."""
+    with Session(engine) as s:
+        n = s.exec(select(EscalaNovedad).where(EscalaNovedad.convenio == convenio, EscalaNovedad.tipo == "grillas",
+                                               EscalaNovedad.post_id == post_id)).first()
+        if not n:
+            return 0
+        if n.resultado == "leyendo" and _lectura_vigente(n.ultimo_error):
+            return 0
+        if n.resultado in ("publicada", "retenida") and not forzar:
+            return 0                     # ya terminó con una grilla: una pasada lenta que llega tarde no la relee
+        siguiente = n.intentos + 1
+        if siguiente > MAX_INTENTOS_LECTURA and not forzar:
+            return 0
+    if not reclamar_aviso_diario(f"escalas-lectura-{convenio}-{post_id}", str(siguiente)):
+        return 0
+    with Session(engine) as s:
+        n = s.exec(select(EscalaNovedad).where(EscalaNovedad.convenio == convenio, EscalaNovedad.tipo == "grillas",
+                                               EscalaNovedad.post_id == post_id).with_for_update()).first()
+        n.intentos = max(n.intentos, siguiente)
+        n.resultado = "leyendo"
+        n.ultimo_error = fechas.ahora_con_segundos()           # mientras lee, guarda cuándo empezó
+        s.add(n)
+        s.commit()
+    return siguiente
+
+
+LECTURA_VENCE_MIN = 20
+
+
+def _lectura_vigente(desde: str) -> bool:
+    """True si una lectura que empezó en `desde` (hora de Buenos Aires) todavía puede estar en curso."""
+    try:
+        inicio = datetime.strptime(desde, "%Y-%m-%d %H:%M:%S")
+    except (ValueError, TypeError):
+        return False
+    return (fechas.ahora() - inicio).total_seconds() < LECTURA_VENCE_MIN * 60
+
+
+def periodo_vigente(convenio: str = CONVENIO_BANCARIO) -> Optional[str]:
+    """El período más nuevo con grilla publicada, o None."""
+    from sqlalchemy import func as _fn
+    with Session(engine) as s:
+        return s.exec(select(_fn.max(GrillaSalarial.periodo)).where(
+            GrillaSalarial.convenio == convenio, GrillaSalarial.estado == "publicada")).one()
+
+
+def grilla_publicada(periodo: str, convenio: str = CONVENIO_BANCARIO) -> Optional[dict]:
+    """El contenido de la grilla publicada de ese período, o None."""
+    with Session(engine) as s:
+        g = s.exec(select(GrillaSalarial).where(GrillaSalarial.convenio == convenio, GrillaSalarial.periodo == periodo,
+                                                GrillaSalarial.estado == "publicada")).first()
+        return g.contenido if g else None
+
+
+def grillas_de_la_nota(fuente_nota: str, convenio: str = CONVENIO_BANCARIO) -> list:
+    """Las grillas (de cualquier estado) que salieron de esa nota."""
+    if not fuente_nota:
+        return []
+    with Session(engine) as s:
+        filas = s.exec(select(GrillaSalarial).where(GrillaSalarial.convenio == convenio,
+                                                    GrillaSalarial.fuente_nota == fuente_nota)).all()
+        return [{"id": g.id, "periodo": g.periodo, "estado": g.estado} for g in filas]
+
+
+def grilla_completa(grilla_id: int) -> Optional[dict]:
+    """Una grilla entera (con el contenido), para la vista de una retenida."""
+    with Session(engine) as s:
+        g = s.get(GrillaSalarial, grilla_id)
+        if not g:
+            return None
+        return {"id": g.id, "convenio": g.convenio, "periodo": g.periodo, "estado": g.estado,
+                "contenido": g.contenido, "controles": g.controles, "fuente_nota": g.fuente_nota,
+                "fuente_pdf": g.fuente_pdf, "publicada_sindicato": g.publicada_sindicato, "origen": g.origen,
+                "creada": g.creada, "resuelta_por": g.resuelta_por, "resuelta_en": g.resuelta_en, "nota": g.nota}
+
+
+def corregir_grilla_retenida(grilla_id: int, contenido: dict, controles: dict, quien: str, nota: str = "") -> bool:
+    """Reescribe el contenido y los controles de una grilla `retenida` (después
+    de que una persona corrigió celdas) y deja en la nota quién y cuándo. False
+    si no existe o ya no está retenida."""
+    with Session(engine) as s:
+        g = _fila_grilla(s, grilla_id)
+        if not g or g.estado != "retenida":
+            return False
+        g.contenido = contenido
+        g.controles = controles
+        marca = f"Corregida a mano por {quien} el {fechas.ahora_con_segundos()}" + (f": {nota}" if nota else ".")
+        g.nota = (g.nota + "\n" if g.nota else "") + marca
+        s.add(g)
+        s.commit()
+        return True
+
+
+def estado_de_actualizacion(convenio: str = CONVENIO_BANCARIO) -> dict:
+    """Para la consulta (D9.6), solo de la base: la grilla vigente y, si el
+    sitio publicó un comunicado de un mes posterior, cuál y cuándo. Nunca llama
+    al sitio."""
+    vig = periodo_vigente(convenio)
+    nuevo = None
+    for n in listar_novedades(convenio, "comunicado"):
+        if n["periodo"] and (vig is None or n["periodo"] > vig):
+            if nuevo is None or n["periodo"] > nuevo["periodo"]:
+                nuevo = n
+    pub = ""
+    if vig:
+        with Session(engine) as s:
+            g = s.exec(select(GrillaSalarial).where(GrillaSalarial.convenio == convenio, GrillaSalarial.periodo == vig,
+                                                    GrillaSalarial.estado == "publicada")).first()
+            pub = g.publicada_sindicato if g else ""
+    return {"vigente": vig, "vigente_publicada_sindicato": pub,
+            "comunicado_nuevo": ({"periodo": nuevo["periodo"], "publicada": nuevo["publicada"]} if nuevo else None)}
+
+
 def guardar_caso_herramienta(**campos) -> int:
     with Session(engine) as s:
         caso = CasoHerramienta(**campos)
@@ -6528,6 +8723,33 @@ def sindicatos_para_asistente() -> list:
     with Session(engine) as s:
         return [{"id": x.id, "nombre": x.nombre} for x in
                 s.exec(select(Sindicato).where(Sindicato.activo == True).order_by(Sindicato.nombre)).all()]  # noqa: E712
+
+
+def actualizar_caso_herramienta(herramienta: str, caso_id: int, **campos) -> bool:
+    """Reescribe un caso guardado (V1 del Asistente de trámites: guardar un
+    trámite ya guardado lo ACTUALIZA, no crea otro). Solo las columnas que
+    vienen; el estado y su traza no se tocan por acá."""
+    with Session(engine) as s:
+        caso = s.get(CasoHerramienta, caso_id)
+        if not caso or caso.herramienta != herramienta:
+            return False
+        for k, v in campos.items():
+            if k in ("entrada", "esperado", "real", "diferencias", "distintos", "nota", "banco", "grilla"):
+                setattr(caso, k, v)
+        s.add(caso)
+        s.commit()
+        return True
+
+
+def formularios_para_asistente(sindicato_id: int) -> list:
+    """Los tipos de trámite del sindicato, livianos (sin campos), para que el
+    Asistente de trámites sepa si un formulario previo ya existe (V4) y
+    qué códigos están tomados (V6)."""
+    with Session(engine) as s:
+        filas = s.exec(select(TipoTramite).where(TipoTramite.sindicato_id == sindicato_id)
+                       .order_by(TipoTramite.titulo)).all()
+        return [{"id": t.id, "titulo": t.titulo, "codigo": t.codigo, "activo": t.activo,
+                 "borrador": t.borrador} for t in filas]
 
 
 def casos_herramienta(herramienta: str) -> list:
@@ -7785,6 +10007,8 @@ def contexto_validaciones(sindicato_id: int, cuil: str, tipo: dict, valores: dic
                 Tramite.sindicato_id == sindicato_id, Tramite.cuil == cuil,
                 Tramite.tipo_tramite_id == tipo["id"], Tramite.estado != "terminado")).one() or 0
         sistema = {
+            "nombre": (c.nombre or None) if c else None,
+            "cuil": cuil or None,
             "en_padron": t is not None,
             "activo": bool(t and t.activo),
             "registrado": bool(t and t.registrado),
@@ -7829,3 +10053,2956 @@ def quien_es_usuario_sindicato(usuario_id: int) -> str:
         if not u:
             return ""
         return f"{u.nombre} ({u.usuario})" if u.nombre else u.usuario
+
+
+# =====================================================================
+# Fiesta de Fin de Año: entradas con pago por MercadoPago (PLAN_FIESTA.md)
+# =====================================================================
+# Subproducto aparte, en Herramientas de /entornos. Las reglas puras (cupo,
+# topes, ventana de la entrada, CSV) viven en fiesta.py; acá los modelos y el
+# acceso a datos. Toda función RECIBE la sesión: una sesión por request.
+from fastapi import HTTPException
+import fiesta
+
+class FiestaEvento(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    nombre: str = ""
+    fecha_hora: str = ""                  # ISO "2026-11-14T21:00"
+    lugar: str = ""
+    direccion: str = ""                   # dirección del lugar (para el mapa)
+    leyenda_ticket: str = ""              # texto libre del ticket
+    precio: int = 0                       # pesos por entrada
+    tope_por_afiliado: int = 4
+    tope_general: int = 1000
+    horas_antes: int = 24                 # la entrada se habilita tantas horas antes
+    minutos_vencimiento: int = 30         # lo que dura una reserva sin pagar (D3)
+    leyenda_cortesia: str = "Invitado Especial"
+    activo: bool = Field(default=True, index=True)
+    creado: str = Field(default_factory=fechas.ahora_con_segundos)
+    foto_datos: Optional[bytes] = Field(default=None, sa_column=Column(_LargeBinary, nullable=True))
+    foto_mime: str = ""
+
+
+class FiestaPadron(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("evento_id", "legajo", name="uq_fiestapadron_evento_legajo"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    evento_id: int = Field(index=True)
+    legajo: str = ""
+    dni: str = Field(default="", index=True)       # solo dígitos
+    nombre: str = ""
+    mail: str = ""
+    activo: bool = True
+    creado: str = Field(default_factory=fechas.ahora_con_segundos)
+
+
+class FiestaReserva(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    evento_id: int = Field(index=True)
+    padron_id: Optional[int] = Field(default=None, index=True)
+    tipo: str = "afiliado"                # afiliado | cortesia
+    legajo: str = ""
+    dni: str = Field(default="", index=True)
+    nombre: str = ""                      # copia del padrón o de la cortesía
+    cantidad: int = 1
+    importe: int = 0
+    estado: str = Field(default="pendiente", index=True)   # pendiente|pagada|vencida|anulada
+    creada: str = Field(default_factory=fechas.ahora_con_segundos)
+    vence: str = ""                       # vacío en cortesías
+    pagada_en: str = ""
+    mp_preference_id: str = ""
+    mp_init_point: str = ""               # el checkout real que devolvió MercadoPago
+    mp_payment_id: str = Field(default="", index=True)
+    mp_estado: str = ""
+    sobrecupo: bool = False               # D9: pagó después de vencer y ya no había lugar
+    token: str = Field(default="", sa_column_kwargs={"unique": True})
+    ingresados: int = 0
+    ultimo_ingreso: str = ""
+    nota: str = ""
+    leyenda: str = ""                     # la de la cortesía
+    emitida_por: str = ""
+
+
+class FiestaIngreso(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    reserva_id: int = Field(index=True)
+    cuando: str = Field(default_factory=fechas.ahora_con_segundos)
+    cantidad: int = 0
+    modo: str = "qr"                      # qr | documento
+    quien: str = ""
+    motivo: str = ""
+
+
+class FiestaOperador(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("evento_id", "usuario", name="uq_fiestaoperador_evento_usuario"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    evento_id: int = Field(index=True)
+    usuario: str = ""
+    nombre: str = ""
+    clave_hash: str = ""
+    rol: str = "puerta"                   # admin | puerta
+    activo: bool = True
+    creado: str = Field(default_factory=fechas.ahora_con_segundos)
+    debe_cambiar_clave: bool = True
+
+
+class FiestaAvisoPago(SQLModel, table=True):
+    """Cada aviso de MercadoPago (o del simulado) que llegó: la idempotencia y
+    la prueba de qué pasó con cada pago."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    evento_id: int = Field(index=True)
+    mp_payment_id: str = Field(default="", index=True)
+    accion: str = ""                      # el status del pago: approved, rejected...
+    recibido: str = Field(default_factory=fechas.ahora_con_segundos)
+    cuerpo: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    procesado: bool = False
+    resultado: str = ""
+
+
+def fiesta_evento_activo(s: Session) -> Optional[FiestaEvento]:
+    """El evento que muestran las dos apps (la tabla admite varios; se ve el
+    activo más nuevo). Sin los bytes de la foto."""
+    return s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
+                  .where(FiestaEvento.activo == True)       # noqa: E712
+                  .order_by(FiestaEvento.id.desc())).first()
+
+
+def fiesta_tiene_foto(s: Session, evento_id: int) -> bool:
+    from sqlalchemy import func
+    n = s.exec(select(func.coalesce(func.octet_length(FiestaEvento.foto_datos), 0))
+               .where(FiestaEvento.id == evento_id)).first()
+    return bool(n)
+
+
+def fiesta_evento_dict(s: Session, e: FiestaEvento) -> dict:
+    return {"id": e.id, "nombre": e.nombre, "fecha_hora": e.fecha_hora,
+            "fecha_texto": fiesta.fecha_texto(e.fecha_hora), "lugar": e.lugar,
+            "direccion": e.direccion or "", "url_mapa": fiesta.url_mapa(e.lugar, e.direccion),
+            "leyenda_ticket": e.leyenda_ticket, "precio": e.precio,
+            "tope_por_afiliado": e.tope_por_afiliado, "tope_general": e.tope_general,
+            "horas_antes": e.horas_antes, "minutos_vencimiento": e.minutos_vencimiento,
+            "leyenda_cortesia": e.leyenda_cortesia,
+            "foto": fiesta_tiene_foto(s, e.id)}
+
+
+def fiesta_vencer_pendientes(s: Session, evento_id: int, commit: bool = True) -> int:
+    """Vencimiento perezoso: pasa a `vencida` toda pendiente cuyo `vence` ya
+    pasó. Se llama antes de contar o listar, así no hace falta un proceso.
+    Con `commit=False` no suelta el lock del evento (lo usan las altas)."""
+    r = s.exec(text(
+        "UPDATE fiestareserva SET estado = 'vencida' WHERE evento_id = :e "
+        "AND estado = 'pendiente' AND vence <> '' AND vence < :ahora"
+    ).bindparams(e=evento_id, ahora=fiesta.sello()))
+    if commit:
+        s.commit()
+    return r.rowcount or 0
+
+
+def _fiesta_activas(s: Session, evento_id: int, padron_id: int = None) -> list:
+    q = select(FiestaReserva.cantidad, FiestaReserva.estado, FiestaReserva.vence).where(
+        FiestaReserva.evento_id == evento_id,
+        FiestaReserva.estado.in_(("pendiente", "pagada")))
+    if padron_id is not None:
+        q = q.where(FiestaReserva.padron_id == padron_id)
+    return [{"cantidad": c, "estado": est, "vence": v} for c, est, v in s.exec(q).all()]
+
+
+def fiesta_disponibles(s: Session, evento: FiestaEvento, padron_id: int = None) -> int:
+    """Lo que queda del tope general (o del tope del afiliado si se pasa su
+    padron_id). Vence primero lo que haya que vencer."""
+    fiesta_vencer_pendientes(s, evento.id)
+    if padron_id is None:
+        return fiesta.disponibles(evento.tope_general, _fiesta_activas(s, evento.id))
+    return fiesta.disponibles_afiliado(evento.tope_por_afiliado, _fiesta_activas(s, evento.id, padron_id))
+
+
+def fiesta_crear_reserva(s: Session, evento: FiestaEvento, padron: FiestaPadron,
+                         cantidad: int) -> FiestaReserva:
+    """Cuenta y descuenta en LA MISMA transacción, con el evento bloqueado
+    (SELECT ... FOR UPDATE): dos personas reservando las últimas entradas a la
+    vez no pueden pasarse del tope. Lanza E-FIESTA-02 (sin cupo general) o
+    E-FIESTA-03 (pasa el tope del afiliado)."""
+    n = fiesta.cantidad_valida(cantidad)
+    if not n:
+        raise HTTPException(400, "Elegí cuántas entradas querés reservar.")
+    evento_id, precio, minutos = evento.id, evento.precio, evento.minutos_vencimiento
+    padron_id, legajo, dni, nombre = padron.id, padron.legajo, padron.dni, padron.nombre
+    s.commit()                            # cierra lo anterior: el lock arranca limpio
+    bloqueado = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
+                       .where(FiestaEvento.id == evento_id).with_for_update()).one()
+    fiesta_vencer_pendientes(s, evento_id, commit=False)
+    if n > fiesta.disponibles_afiliado(bloqueado.tope_por_afiliado,
+                                       _fiesta_activas(s, evento_id, padron_id)):
+        s.rollback()
+        raise errores.ErrorApp("E-FIESTA-03")
+    if n > fiesta.disponibles(bloqueado.tope_general, _fiesta_activas(s, evento_id)):
+        s.rollback()
+        raise errores.ErrorApp("E-FIESTA-02")
+    r = FiestaReserva(evento_id=evento_id, padron_id=padron_id, tipo="afiliado",
+                      legajo=legajo, dni=dni, nombre=nombre,
+                      cantidad=n, importe=precio * n, estado="pendiente",
+                      vence=fiesta.vence_en(minutos), token=fiesta.nuevo_token())
+    s.add(r)
+    s.commit()
+    s.refresh(r)
+    return r
+
+
+def fiesta_crear_cortesia(s: Session, evento: FiestaEvento, nombre: str, dni: str,
+                          cantidad: int, leyenda: str, quien: str) -> FiestaReserva:
+    """Entrada de cortesía (D7): descuenta del tope general, no pasa por MP.
+    Nace pagada, importe 0 y sin vencimiento."""
+    n = fiesta.cantidad_valida(cantidad)
+    if not n:
+        raise HTTPException(400, "Indicá cuántas entradas.")
+    evento_id = evento.id
+    s.commit()
+    bloqueado = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
+                       .where(FiestaEvento.id == evento_id).with_for_update()).one()
+    fiesta_vencer_pendientes(s, evento_id, commit=False)
+    if n > fiesta.disponibles(bloqueado.tope_general, _fiesta_activas(s, evento_id)):
+        s.rollback()
+        raise errores.ErrorApp("E-FIESTA-02")
+    r = FiestaReserva(evento_id=evento_id, padron_id=None, tipo="cortesia", dni=dni,
+                      nombre=nombre, cantidad=n, importe=0, estado="pagada",
+                      pagada_en=fiesta.sello(), vence="", token=fiesta.nuevo_token(),
+                      leyenda=(leyenda or "").strip() or bloqueado.leyenda_cortesia
+                      or fiesta.LEYENDA_CORTESIA, emitida_por=quien)
+    s.add(r)
+    s.commit()
+    s.refresh(r)
+    return r
+
+
+def fiesta_aplicar_pago(s: Session, evento: FiestaEvento, reserva_id: int, pago: dict) -> dict:
+    """Aplica un pago a una reserva (lo llaman el webhook y el simulado, por el
+    MISMO camino). `pago`: {id, status, external_reference, transaction_amount}.
+    Idempotente: cada aviso queda en FiestaAvisoPago y el mismo (pago, estado)
+    ya procesado no hace nada. Devuelve {"resultado", "estado"}.
+
+    - approved -> pagada. Si estaba vencida o anulada se toma igual (D9: la
+      persona pagó, nunca se pierde un pago) y, si con eso se pasa el tope
+      general, queda `sobrecupo`.
+    - El monto tiene que coincidir con el importe: si no, se registra y NO se
+      marca pagada.
+    - rejected / cancelled / pending: la reserva sigue pendiente hasta que venza."""
+    evento_id = evento.id
+    payment_id = str(pago.get("id", ""))
+    status = str(pago.get("status", ""))
+    s.commit()
+    # Mismo orden de bloqueo que crear_reserva: primero el evento, después la reserva.
+    s.exec(select(FiestaEvento.id).where(FiestaEvento.id == evento_id).with_for_update()).first()
+    previo = s.exec(select(FiestaAvisoPago).where(
+        FiestaAvisoPago.evento_id == evento_id, FiestaAvisoPago.mp_payment_id == payment_id,
+        FiestaAvisoPago.accion == status, FiestaAvisoPago.procesado == True)).first()   # noqa: E712
+    if previo:
+        s.rollback()
+        return {"resultado": "duplicado", "estado": None}
+    aviso = FiestaAvisoPago(evento_id=evento_id, mp_payment_id=payment_id, accion=status,
+                            cuerpo={k: pago.get(k) for k in
+                                    ("id", "status", "external_reference", "transaction_amount")})
+    s.add(aviso)
+    r = s.exec(select(FiestaReserva).where(
+        FiestaReserva.id == reserva_id, FiestaReserva.evento_id == evento_id).with_for_update()).first()
+    if not r:
+        aviso.resultado, aviso.procesado = "reserva inexistente", True
+        s.commit()
+        return {"resultado": "reserva inexistente", "estado": None}
+    r.mp_estado = status
+    if status == "approved":
+        try:
+            monto_ok = abs(float(pago.get("transaction_amount") or 0) - float(r.importe)) < 0.01
+        except (TypeError, ValueError):
+            monto_ok = False
+        if not monto_ok:
+            aviso.resultado = "monto distinto: no se marcó pagada"
+        elif r.estado == "pagada":
+            if r.mp_payment_id and payment_id and r.mp_payment_id != payment_id:
+                # Segundo pago aprobado sobre la misma reserva: no cambia el estado,
+                # pero el sindicato tiene que verlo para devolverlo.
+                aviso.resultado = "duplicado"
+                r.nota = (r.nota + " | " if r.nota else "") + \
+                    f"Pago duplicado {payment_id}: devolver desde MercadoPago"
+            else:
+                aviso.resultado = "ya estaba pagada"
+        else:
+            tarde = r.estado in ("vencida", "anulada")
+            if tarde:
+                en_uso = fiesta.ocupadas(_fiesta_activas(s, evento_id))
+                tope = s.exec(select(FiestaEvento.tope_general).where(FiestaEvento.id == evento_id)).first()
+                r.sobrecupo = en_uso + r.cantidad > (tope or 0)
+            if r.estado == "anulada":
+                r.nota = (r.nota + " | " if r.nota else "") + \
+                    "Pago recibido sobre una reserva anulada: revisar o devolver desde MercadoPago"
+            r.estado, r.pagada_en, r.mp_payment_id = "pagada", fiesta.sello(), payment_id or r.mp_payment_id
+            aviso.resultado = "pagada tarde (D9)" if tarde else "pagada"
+    else:
+        aviso.resultado = f"estado {status or '?'}: la reserva sigue como estaba"
+    aviso.procesado = True
+    s.add(r)
+    s.commit()
+    return {"resultado": aviso.resultado, "estado": r.estado}
+
+
+def fiesta_anular_reserva(s: Session, reserva: FiestaReserva) -> None:
+    reserva.estado = "anulada"
+    s.add(reserva)
+    s.commit()
+
+
+def fiesta_registrar_ingreso(s: Session, reserva_id: int, cantidad: Optional[int],
+                             modo: str, quien: str, motivo: str = "") -> dict:
+    """Marca el ingreso de N personas de una reserva pagada (o cortesía), con
+    la reserva bloqueada para que dos puertas no la cuenten dos veces.
+    E-FIESTA-09 si no está pagada, E-FIESTA-08 si ya entraron todos."""
+    s.commit()
+    r = s.exec(select(FiestaReserva).where(FiestaReserva.id == reserva_id).with_for_update()).first()
+    if not r:
+        raise HTTPException(404, "No existe esa reserva.")
+    if r.estado != "pagada":
+        s.rollback()
+        raise errores.ErrorApp("E-FIESTA-09")
+    faltan = r.cantidad - r.ingresados
+    if faltan <= 0:
+        s.rollback()
+        raise errores.ErrorApp("E-FIESTA-08")
+    n = faltan if cantidad in (None, 0) else fiesta.cantidad_valida(cantidad)
+    if not n:
+        s.rollback()
+        raise HTTPException(400, "Indicá cuántas personas ingresan.")
+    if n > faltan:
+        s.rollback()
+        raise HTTPException(400, f"Solo faltan ingresar {faltan}.")
+    ya = r.ingresados
+    r.ingresados += n
+    r.ultimo_ingreso = fiesta.sello()
+    s.add(r)
+    s.add(FiestaIngreso(reserva_id=r.id, cantidad=n, modo=modo, quien=quien,
+                        motivo=(motivo or "").strip()))
+    s.commit()
+    s.refresh(r)
+    return {"ya_ingresados": ya, "ingresaron": n, "faltan": r.cantidad - r.ingresados,
+            "reserva": fiesta_reserva_dict(r)}
+
+
+def fiesta_reserva_dict(r: FiestaReserva, evento: FiestaEvento = None) -> dict:
+    d = {"id": r.id, "numero": fiesta.numero_reserva(r.id), "tipo": r.tipo, "legajo": r.legajo,
+         "dni": r.dni, "nombre": r.nombre, "cantidad": r.cantidad, "importe": r.importe,
+         "estado": r.estado, "creada": r.creada, "vence": r.vence, "pagada_en": r.pagada_en,
+         "mp_estado": r.mp_estado, "sobrecupo": r.sobrecupo, "ingresados": r.ingresados,
+         "ultimo_ingreso": r.ultimo_ingreso, "nota": r.nota,
+         "leyenda": fiesta.leyenda_entrada(r.tipo, r.leyenda), "emitida_por": r.emitida_por}
+    if evento is not None:
+        hab, desde = fiesta.ventana_entrada(evento.fecha_hora, evento.horas_antes)
+        d["entrada_habilitada"] = hab and r.estado == "pagada"
+        d["entrada_desde"] = fiesta.fecha_texto(desde)
+        d["horas_antes"] = evento.horas_antes
+    return d
+
+
+def fiesta_reservas_del_padron(s: Session, evento_id: int, padron_id: int) -> list:
+    return list(s.exec(select(FiestaReserva).where(
+        FiestaReserva.evento_id == evento_id, FiestaReserva.padron_id == padron_id)
+        .order_by(FiestaReserva.id.desc())).all())
+
+
+def fiesta_listar_reservas(s: Session, evento_id: int, estado: str = "", tipo: str = "",
+                           q: str = "", ingreso: str = "todas") -> list:
+    fiesta_vencer_pendientes(s, evento_id)
+    cond = [FiestaReserva.evento_id == evento_id]
+    if estado in fiesta.ESTADOS:
+        cond.append(FiestaReserva.estado == estado)
+    if tipo in fiesta.TIPOS:
+        cond.append(FiestaReserva.tipo == tipo)
+    if ingreso == "si":
+        cond.append(FiestaReserva.ingresados > 0)
+    elif ingreso == "no":
+        cond.append(FiestaReserva.ingresados == 0)
+    q = (q or "").strip()
+    if q:
+        patron = f"%{q}%"
+        cond.append(or_(FiestaReserva.nombre.ilike(patron), FiestaReserva.legajo.ilike(patron),
+                        FiestaReserva.dni.like(f"%{fiesta.normalizar_dni(q) or q}%")))
+    return list(s.exec(select(FiestaReserva).where(*cond).order_by(FiestaReserva.id.desc())).all())
+
+
+def fiesta_buscar_para_puerta(s: Session, evento_id: int, q: str) -> list:
+    """Reservas pagadas y cortesías por DNI, legajo o nombre (D8)."""
+    q = (q or "").strip()
+    if len(q) < 3:
+        return []
+    patron = f"%{q}%"
+    filas = s.exec(select(FiestaReserva).where(
+        FiestaReserva.evento_id == evento_id, FiestaReserva.estado == "pagada",
+        or_(FiestaReserva.nombre.ilike(patron), FiestaReserva.legajo.ilike(patron),
+            FiestaReserva.dni.like(f"%{fiesta.normalizar_dni(q) or q}%")))
+        .order_by(FiestaReserva.nombre).limit(30)).all()
+    return list(filas)
+
+
+def fiesta_contadores(s: Session, evento: FiestaEvento) -> dict:
+    from sqlalchemy import func
+    fiesta_vencer_pendientes(s, evento.id)
+    filas = s.exec(select(FiestaReserva.estado, FiestaReserva.tipo, func.count(),
+                          func.coalesce(func.sum(FiestaReserva.cantidad), 0),
+                          func.coalesce(func.sum(FiestaReserva.importe), 0),
+                          func.coalesce(func.sum(FiestaReserva.ingresados), 0))
+                   .where(FiestaReserva.evento_id == evento.id)
+                   .group_by(FiestaReserva.estado, FiestaReserva.tipo)).all()
+    c = {"tope_general": evento.tope_general, "reservadas": 0, "pagadas": 0, "pendientes": 0,
+         "vencidas": 0, "cortesias": 0, "personas_pagadas": 0, "ingresadas": 0,
+         "disponibles": 0, "recaudado": 0, "sobrecupo": 0, "padron": 0, "padron_total": 0}
+    ocupan = 0
+    for estado, tipo, reservas, personas, importe, ingresadas in filas:
+        if estado in ("pendiente", "pagada"):
+            ocupan += int(personas)
+        if estado == "pagada":
+            c["personas_pagadas"] += int(personas)
+            c["ingresadas"] += int(ingresadas)
+            if tipo == "cortesia":
+                c["cortesias"] += int(personas)
+            else:
+                c["pagadas"] += int(reservas)
+                c["recaudado"] += int(importe)
+        elif estado == "pendiente":
+            c["pendientes"] += int(reservas)
+        elif estado == "vencida":
+            c["vencidas"] += int(reservas)
+    c["reservadas"] = ocupan
+    c["disponibles"] = max(0, evento.tope_general - ocupan)
+    pad = s.exec(select(FiestaPadron.activo, func.count()).where(
+        FiestaPadron.evento_id == evento.id).group_by(FiestaPadron.activo)).all()
+    for activo, n in pad:
+        c["padron_total"] += int(n)
+        if activo:
+            c["padron"] += int(n)
+    c["sobrecupo"] = s.exec(select(func.count()).select_from(FiestaReserva).where(
+        FiestaReserva.evento_id == evento.id, FiestaReserva.sobrecupo == True)).one()   # noqa: E712
+    return c
+
+
+def fiesta_padron_por_credenciales(s: Session, evento_id: int, legajo: str, dni: str) -> Optional[FiestaPadron]:
+    """Legajo + DNI tienen que coincidir los dos con el padrón activo (D1)."""
+    p = s.exec(select(FiestaPadron).where(
+        FiestaPadron.evento_id == evento_id, FiestaPadron.legajo == fiesta.normalizar_legajo(legajo),
+        FiestaPadron.activo == True)).first()                                          # noqa: E712
+    if p and p.dni and fiesta.normalizar_dni(dni) == p.dni:
+        return p
+    return None
+
+
+def fiesta_cargar_padron(s: Session, evento_id: int, filas: list) -> dict:
+    """Alta o actualización por (evento, legajo). Devuelve {nuevos, actualizados}."""
+    nuevos = actualizados = 0
+    existentes = {p.legajo: p for p in s.exec(select(FiestaPadron).where(
+        FiestaPadron.evento_id == evento_id)).all()}
+    for f in filas:
+        p = existentes.get(f["legajo"])
+        if p:
+            # No se reactiva: quien lo desactivó a mano sigue desactivado.
+            p.dni, p.nombre, p.mail = f["dni"], f["nombre"], f.get("mail", "")
+            actualizados += 1
+        else:
+            p = FiestaPadron(evento_id=evento_id, legajo=f["legajo"], dni=f["dni"],
+                             nombre=f["nombre"], mail=f.get("mail", ""))
+            existentes[f["legajo"]] = p
+            nuevos += 1
+        s.add(p)
+    s.commit()
+    return {"nuevos": nuevos, "actualizados": actualizados}
+
+
+def fiesta_operador_por_usuario(s: Session, evento_id: int, usuario: str) -> Optional[FiestaOperador]:
+    return s.exec(select(FiestaOperador).where(
+        FiestaOperador.evento_id == evento_id,
+        FiestaOperador.usuario == (usuario or "").strip().lower())).first()
+
+
+def fiesta_usuarios_admin(s: Session, evento_id: int) -> list:
+    """Los usuarios de los administradores activos del evento, para que la
+    tarjeta de Herramientas muestre qué quedó guardado (solo el usuario)."""
+    return list(s.exec(select(FiestaOperador.usuario).where(
+        FiestaOperador.evento_id == evento_id, FiestaOperador.rol == "admin",
+        FiestaOperador.activo == True).order_by(FiestaOperador.id)).all())  # noqa: E712
+
+
+def fiesta_hay_admin(s: Session, evento_id: int) -> bool:
+    return s.exec(select(FiestaOperador.id).where(
+        FiestaOperador.evento_id == evento_id, FiestaOperador.rol == "admin",
+        FiestaOperador.activo == True)).first() is not None                             # noqa: E712
+
+
+# =====================================================================
+# Mesa de implementación (PLAN_IMPLEMENTACION.md, bloque 1)
+# =====================================================================
+# Menú Implementación de /entornos: plan operativo (etapas e hitos) y una
+# ticketera mínima entre el equipo de Colm3na y el sindicato. Las reglas puras
+# (tipos, estados, a quién le toca, permisos de archivos y notas) viven en
+# implementacion.py; acá los modelos y el acceso a datos. Toda función RECIBE
+# la sesión (una sesión por request) y toda consulta lleva el proyecto: un id
+# de otro proyecto devuelve None y la ruta contesta 404.
+#
+# Son DATOS REALES en Pruebas (I3): las tablas `impl*` no tienen claves
+# foráneas hacia el resto (así cargar_demo no las arrastra al borrar un
+# sindicato) y clonar_demo_a_pruebas.py las deja fuera del dump.
+import implementacion
+from sqlalchemy import func, case, update as sa_update
+
+
+class ImplProyecto(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    nombre: str = ""
+    sindicato_id: Optional[int] = Field(default=None, index=True)   # puede no existir todavía (I4)
+    activo: bool = Field(default=True, index=True)
+    ultimo_numero: int = 0                    # el correlativo de tarjetas, bajo FOR UPDATE
+    fechas_acordadas: bool = False            # False = fechas tentativas de las fases
+    creado: str = Field(default_factory=fechas.ahora_con_segundos)
+
+
+class ImplUsuario(SQLModel, table=True):
+    """Usuario del SINDICATO en la herramienta (I2); el equipo entra con su
+    usuario nominal de plataforma."""
+    __table_args__ = (UniqueConstraint("proyecto_id", "mail", name="uq_implusuario_proyecto_mail"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int = Field(index=True)
+    nombre: str = ""
+    mail: str = ""
+    clave_hash: str = ""
+    debe_cambiar_clave: bool = True
+    activo: bool = True
+    creado: str = Field(default_factory=fechas.ahora_con_segundos)
+
+
+class ImplEtapa(SQLModel, table=True):
+    __table_args__ = (Index("ix_impletapa_proyecto_orden", "proyecto_id", "orden"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int = Field(index=True)
+    nombre: str = ""
+    descripcion: str = ""
+    orden: int = 0
+    fecha_desde: Optional[str] = None         # AAAA-MM-DD; NULL = sin fecha (hechos, no derivados)
+    fecha_hasta: Optional[str] = None
+
+
+class ImplHito(SQLModel, table=True):
+    __table_args__ = (Index("ix_implhito_proyecto_etapa", "proyecto_id", "etapa_id", "orden"),
+                      UniqueConstraint("proyecto_id", "codigo", name="uq_implhito_proyecto_codigo"))
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int = Field(index=True)
+    codigo: str = Field(default="", index=True)       # HI0001: nace con el hito y no cambia (I14)
+    etapa_id: int = Field(index=True)
+    texto: str = ""
+    orden: int = 0
+    hecho: bool = False
+    hecho_por: str = ""
+    hecho_en: str = ""
+
+
+class ImplTarjeta(SQLModel, table=True):
+    __table_args__ = (
+        UniqueConstraint("proyecto_id", "numero", name="uq_impltarjeta_proyecto_numero"),
+        UniqueConstraint("proyecto_id", "codigo", name="uq_impltarjeta_proyecto_codigo"),
+        Index("ix_impltarjeta_proyecto_estado", "proyecto_id", "estado"),
+        Index("ix_impltarjeta_proyecto_espera", "proyecto_id", "lado_que_espera"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int
+    numero: int = 0                           # correlativo por proyecto
+    codigo: str = Field(default="", index=True)   # PE0004: un contador por tipo y proyecto (I12)
+    tipo: str = "pedido"
+    titulo: str = ""
+    estado: str = "abierta"
+    lado_que_espera: str = ""                 # equipo | sindicato | "" (a nadie)
+    etapa_id: Optional[int] = Field(default=None, index=True)
+    hito_id: Optional[int] = Field(default=None, index=True)
+    responsable_lado: str = ""
+    responsable: str = ""                     # nombre, copiado
+    fecha_limite: str = ""
+    autor_lado: str = ""
+    autor_id: int = 0
+    autor_nombre: str = ""
+    creada: str = Field(default_factory=fechas.ahora_con_segundos)
+    actualizada: str = Field(default_factory=fechas.ahora_con_segundos)
+    # Resolución de una aprobación: quién y cuándo. Inmutable una vez escrita.
+    resuelta_por_lado: str = ""
+    resuelta_por_id: int = 0
+    resuelta_por_nombre: str = ""
+    resuelta_en: str = ""
+
+
+class ImplMensaje(SQLModel, table=True):
+    __table_args__ = (Index("ix_implmensaje_proyecto_tarjeta", "proyecto_id", "tarjeta_id"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int
+    tarjeta_id: int
+    # La posición en SU serie (I15): los públicos 1..n sin saltos (PE0004-3), las notas internas
+    # (`solo_equipo`) su propia serie 1..n (PE0004-N2). Un mensaje no cambia de serie: su código no cambia.
+    orden: int = 0
+    autor_lado: str = ""
+    autor_id: int = 0
+    autor_nombre: str = ""
+    texto: str = ""
+    solo_equipo: bool = False                 # nota interna (I8)
+    creado: str = Field(default_factory=fechas.ahora_con_segundos)
+
+
+class ImplArchivo(SQLModel, table=True):
+    __table_args__ = (Index("ix_implarchivo_proyecto_tarjeta", "proyecto_id", "tarjeta_id"),
+                      UniqueConstraint("proyecto_id", "codigo", name="uq_implarchivo_proyecto_codigo"))
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int
+    codigo: str = Field(default="", index=True)   # AR000123 (I12)
+    tarjeta_id: int
+    mensaje_id: Optional[int] = Field(default=None, index=True)
+    nombre: str = ""
+    mime: str = ""
+    tamano: int = 0
+    datos: Optional[bytes] = Field(default=None, sa_column=Column(_LargeBinary, nullable=True))
+    datos_personales: bool = False
+    subido_por_lado: str = ""
+    subido_por_id: int = 0
+    subido_por_nombre: str = ""
+    subido_en: str = Field(default_factory=fechas.ahora_con_segundos)
+    # Borrado: los bytes se van y queda la constancia (nombre, tamaño, quién).
+    borrado_en: str = ""
+    borrado_por_lado: str = ""
+    borrado_por_id: int = 0
+    borrado_por_nombre: str = ""
+
+
+class ImplEvento(SQLModel, table=True):
+    """La traza: no se edita ni se borra (lo imponen los escuchas de abajo)."""
+    __table_args__ = (Index("ix_implevento_proyecto_tarjeta", "proyecto_id", "tarjeta_id"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int
+    tarjeta_id: Optional[int] = None          # vacío en lo que es del proyecto (hitos)
+    actor_lado: str = ""
+    actor_id: int = 0
+    actor_nombre: str = ""
+    cuando: str = Field(default_factory=fechas.ahora_con_segundos)
+    accion: str = ""
+    solo_equipo: bool = False                 # lo que cuenta una nota interna no lo ve el sindicato
+    detalle: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+
+
+class ImplDescarga(SQLModel, table=True):
+    __table_args__ = (Index("ix_impldescarga_proyecto_archivo", "proyecto_id", "archivo_id"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int
+    archivo_id: int
+    tarjeta_id: int = 0
+    lado: str = ""
+    usuario_id: int = 0
+    nombre: str = ""
+    cuando: str = Field(default_factory=fechas.ahora_con_segundos)
+
+
+class ImplLecturaAviso(SQLModel, table=True):
+    __table_args__ = (
+        UniqueConstraint("tarjeta_id", "lado", "usuario_id", name="uq_impllecturaaviso_persona"),
+        Index("ix_impllecturaaviso_proyecto_tarjeta", "proyecto_id", "tarjeta_id"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int
+    tarjeta_id: int
+    lado: str = ""
+    usuario_id: int = 0
+    nombre: str = ""
+    cuando: str = Field(default_factory=fechas.ahora_con_segundos)
+
+
+class ImplContador(SQLModel, table=True):
+    """El último número entregado por proyecto y prefijo (PE, CO, ..., AR, HI).
+    Se toma con FOR UPDATE: dos pedidos a la vez no repiten ni saltean (I12)."""
+    __table_args__ = (UniqueConstraint("proyecto_id", "prefijo", name="uq_implcontador_proyecto_prefijo"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int
+    prefijo: str = ""
+    ultimo: int = 0
+
+
+class ImplRelacion(SQLModel, table=True):
+    """Una relación entre dos cosas del MISMO proyecto (I13): «menciona» (un
+    código escrito en un texto) o «responde» (Responder con…). `solo_equipo`:
+    nació de una nota interna o apunta a algo que el sindicato no ve; el
+    sindicato no la recibe nunca."""
+    __table_args__ = (
+        UniqueConstraint("proyecto_id", "origen_tipo", "origen_id", "destino_tipo", "destino_id", "clase",
+                         name="uq_implrelacion_par"),
+        Index("ix_implrelacion_origen", "proyecto_id", "origen_tipo", "origen_id"),
+        Index("ix_implrelacion_destino", "proyecto_id", "destino_tipo", "destino_id"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int
+    origen_tipo: str = ""                     # tarjeta | archivo | hito | mensaje
+    origen_id: int = 0
+    destino_tipo: str = ""
+    destino_id: int = 0
+    clase: str = "menciona"                   # menciona | responde
+    solo_equipo: bool = False
+    creada_en: str = Field(default_factory=fechas.ahora_con_segundos)
+    creada_por_lado: str = ""
+    creada_por_id: int = 0
+    creada_por_nombre: str = ""
+
+
+# Las tablas del módulo, a la vista de los resguardos de I3 y de su test.
+IMPL_TABLAS = tuple(sorted(
+    m.__tablename__ for m in (ImplProyecto, ImplUsuario, ImplEtapa, ImplHito, ImplTarjeta,
+                              ImplMensaje, ImplArchivo, ImplEvento, ImplDescarga,
+                              ImplLecturaAviso, ImplContador, ImplRelacion)))
+
+
+def _traza_inmutable(mapper, connection, target):
+    raise ValueError(f"{type(target).__name__}: la traza no se edita ni se borra")
+
+
+for _modelo_traza in (ImplEvento, ImplDescarga):
+    event.listen(_modelo_traza, "before_update", _traza_inmutable)
+    event.listen(_modelo_traza, "before_delete", _traza_inmutable)
+
+
+_L = implementacion.limpiar_texto           # saneo único del texto de entrada (QA-04)
+
+
+def _impl_actor(actor) -> "implementacion.Actor":
+    return actor if isinstance(actor, implementacion.Actor) else implementacion.Actor(*actor)
+
+
+def _impl_evento(s: Session, proyecto_id: int, actor, accion: str, tarjeta_id: int = None,
+                 detalle: dict = None, solo_equipo: bool = False) -> ImplEvento:
+    a = _impl_actor(actor)
+    ev = ImplEvento(proyecto_id=proyecto_id, tarjeta_id=tarjeta_id, actor_lado=a.lado,
+                    actor_id=a.id, actor_nombre=a.nombre, accion=accion,
+                    solo_equipo=solo_equipo, detalle=detalle or {})
+    s.add(ev)
+    return ev
+
+
+def _impl_tarjeta(s: Session, proyecto_id: int, tarjeta_id: int, bloquear: bool = False) -> Optional[ImplTarjeta]:
+    """La tarjeta SOLO si es de ese proyecto."""
+    q = select(ImplTarjeta).where(ImplTarjeta.id == tarjeta_id, ImplTarjeta.proyecto_id == proyecto_id)
+    if bloquear:
+        q = q.with_for_update().execution_options(populate_existing=True)
+    return s.exec(q).first()
+
+
+# ---------- Proyecto y etapas ----------
+def _impl_siguiente(s: Session, proyecto_id: int, prefijo: str) -> int:
+    """El próximo número del contador (proyecto, prefijo), tomado con FOR UPDATE:
+    la fila se bloquea hasta el commit del que lo pidió, así dos pedidos
+    concurrentes no se repiten ni se saltean. La primera vez la crea (ON
+    CONFLICT DO NOTHING: si dos llegan juntas, una gana y la otra la bloquea)."""
+    s.exec(postgresql.insert(ImplContador.__table__).values(
+        proyecto_id=proyecto_id, prefijo=prefijo, ultimo=0).on_conflict_do_nothing(
+        index_elements=["proyecto_id", "prefijo"]))
+    c = s.exec(select(ImplContador).where(ImplContador.proyecto_id == proyecto_id,
+                                          ImplContador.prefijo == prefijo).with_for_update().execution_options(populate_existing=True)).one()
+    c.ultimo += 1
+    s.add(c)
+    s.flush()
+    return c.ultimo
+
+
+def _impl_codigo_nuevo(s: Session, proyecto_id: int, prefijo: str) -> str:
+    return implementacion.formatear_codigo(prefijo, _impl_siguiente(s, proyecto_id, prefijo))
+
+
+def _impl_orden_mensaje(s: Session, tarjeta_id: int, interno: bool = False) -> int:
+    """La posición del próximo mensaje en SU serie dentro de la tarjeta (I15):
+    la pública (1..n, la que ve el sindicato, sin saltos nunca) o la de las
+    notas internas (1..n, aparte). Se pide con la tarjeta ya bloqueada, así
+    dos mensajes a la vez no repiten número."""
+    return int(s.exec(select(func.coalesce(func.max(ImplMensaje.orden), 0)).where(
+        ImplMensaje.tarjeta_id == tarjeta_id, ImplMensaje.solo_equipo == bool(interno))).one()) + 1
+
+
+def impl_crear_proyecto(s: Session, nombre: str, actor, sindicato_id: int = None) -> ImplProyecto:
+    """Un proyecto con sus seis etapas por defecto (I7). Sin hitos: los carga
+    el bloque 4 o el equipo desde la pantalla."""
+    nombre = _L(nombre)
+    if not nombre:
+        raise implementacion.ErrorImpl("nombre", "El proyecto necesita un nombre.")
+    implementacion.exigir_largo(nombre, implementacion.TOPE_NOMBRE, "El nombre del proyecto")
+    p = ImplProyecto(nombre=nombre, sindicato_id=sindicato_id)
+    s.add(p)
+    s.flush()
+    for orden, (n, d) in enumerate(implementacion.FASES_POR_DEFECTO, start=1):
+        s.add(ImplEtapa(proyecto_id=p.id, nombre=n, descripcion=d, orden=orden))
+    _impl_evento(s, p.id, actor, "crear_proyecto", detalle={"nombre": nombre, "sindicato_id": sindicato_id},
+                 solo_equipo=True)
+    s.commit()
+    s.refresh(p)
+    return p
+
+
+def impl_proyecto(s: Session, proyecto_id: int) -> Optional[ImplProyecto]:
+    return s.get(ImplProyecto, proyecto_id)
+
+
+def impl_etapas(s: Session, proyecto_id: int) -> list:
+    return list(s.exec(select(ImplEtapa).where(ImplEtapa.proyecto_id == proyecto_id)
+                       .order_by(ImplEtapa.orden, ImplEtapa.id)).all())
+
+
+def impl_agregar_hito(s: Session, proyecto_id: int, etapa_id: int, texto: str, actor) -> Optional[ImplHito]:
+    """Suma un hito al final de la etapa (solo el equipo edita el plan)."""
+    a = _impl_actor(actor)
+    if a.lado != implementacion.EQUIPO:
+        raise implementacion.ErrorImpl("sin_permiso", "El plan lo edita el equipo.")
+    # La etapa se bloquea: dos altas a la vez no calculan el mismo `orden` (QA-16).
+    et = s.exec(select(ImplEtapa).where(ImplEtapa.id == etapa_id, ImplEtapa.proyecto_id == proyecto_id)
+                .with_for_update().execution_options(populate_existing=True)).first()
+    texto = _L(texto)
+    if not et:
+        return None
+    if not texto:
+        raise implementacion.ErrorImpl("texto", "El hito necesita un texto.")
+    implementacion.exigir_largo(texto, implementacion.TOPE_HITO, "El hito")
+    ultimo = s.exec(select(func.max(ImplHito.orden)).where(ImplHito.etapa_id == etapa_id)).one() or 0
+    h = ImplHito(proyecto_id=proyecto_id, etapa_id=etapa_id, texto=texto, orden=ultimo + 1,
+                 codigo=_impl_codigo_nuevo(s, proyecto_id, implementacion.PREFIJO_HITO))
+    s.add(h)
+    s.flush()
+    _impl_evento(s, proyecto_id, a, "hito_nuevo", detalle={"hito_id": h.id, "etapa_id": etapa_id, "texto": texto})
+    s.commit()
+    s.refresh(h)
+    return h
+
+
+def impl_tildar_hito(s: Session, proyecto_id: int, hito_id: int, actor, hecho: bool = True,
+                     commit: bool = True) -> Optional[ImplHito]:
+    """Marca o desmarca un hito. Lo pueden hacer los dos lados (el avance se
+    sigue juntos); queda quién y cuándo. Con `commit=False` queda en la
+    transacción de quien llama."""
+    a = _impl_actor(actor)
+    h = s.exec(select(ImplHito).where(ImplHito.id == hito_id, ImplHito.proyecto_id == proyecto_id)
+               .with_for_update().execution_options(populate_existing=True)).first()
+    if not h:
+        return None
+    if h.hecho != bool(hecho):
+        h.hecho = bool(hecho)
+        h.hecho_por = a.nombre if hecho else ""
+        h.hecho_en = fechas.ahora_con_segundos() if hecho else ""
+        s.add(h)
+        _impl_evento(s, proyecto_id, a, "hito", detalle={"hito_id": h.id, "hecho": bool(hecho), "texto": h.texto})
+    if commit:
+        s.commit()
+        s.refresh(h)
+    else:
+        s.flush()
+    return h
+
+
+def impl_avance(s: Session, proyecto_id: int) -> list:
+    """Por etapa: hitos totales y hechos, y el porcentaje; más cuántas
+    tarjetas abiertas tiene cada una."""
+    hitos = s.exec(select(ImplHito.etapa_id, func.count(), func.sum(case((ImplHito.hecho == True, 1), else_=0)))  # noqa: E712
+                   .where(ImplHito.proyecto_id == proyecto_id).group_by(ImplHito.etapa_id)).all()
+    por_etapa = {e: (int(t), int(h or 0)) for e, t, h in hitos}
+    abiertas = dict(s.exec(select(ImplTarjeta.etapa_id, func.count()).where(
+        ImplTarjeta.proyecto_id == proyecto_id, ImplTarjeta.etapa_id.is_not(None),
+        ImplTarjeta.estado.in_(implementacion.ESTADOS_ABIERTOS)).group_by(ImplTarjeta.etapa_id)).all())
+    salida = []
+    for et in impl_etapas(s, proyecto_id):
+        total, hechos = por_etapa.get(et.id, (0, 0))
+        salida.append({"etapa_id": et.id, "nombre": et.nombre, "orden": et.orden, "total": total,
+                       "hechos": hechos, "porcentaje": implementacion.porcentaje(hechos, total),
+                       "tarjetas_abiertas": int(abiertas.get(et.id, 0))})
+    return salida
+
+
+# ---------- Tarjetas ----------
+def impl_crear_tarjeta(s: Session, proyecto_id: int, actor, tipo: str, titulo: str, texto: str,
+                       etapa_id: int = None, hito_id: int = None, responsable: str = "",
+                       responsable_lado: str = "", fecha_limite: str = "",
+                       responde_a: str = None, adjuntos: list = None,
+                       datos_personales: bool = False, commit: bool = True) -> ImplTarjeta:
+    """Crea la tarjeta con su primer mensaje (el texto), sus archivos y su
+    evento, TODO en una transacción: si algo no pasa, no se crea nada. El
+    número correlativo se toma con FOR UPDATE sobre el proyecto. None si el
+    proyecto no existe; ErrorImpl si la tarjeta no valida. `adjuntos` es
+    [(nombre, mime, bytes)]. Con `commit=False` queda en la transacción de
+    quien llama (XSII reclama un insumo y deja todo o nada)."""
+    a = _impl_actor(actor)
+    v = implementacion.validar_tarjeta_nueva(tipo, titulo, texto, fecha_limite)
+    if not v["ok"]:
+        raise implementacion.ErrorImpl("invalida", "; ".join(v["errores"].values()))
+    d = v["datos"]
+    proy = s.exec(select(ImplProyecto).where(ImplProyecto.id == proyecto_id).with_for_update().execution_options(populate_existing=True)).first()
+    if not proy:
+        return None
+    if etapa_id is not None and not s.exec(select(ImplEtapa.id).where(
+            ImplEtapa.id == etapa_id, ImplEtapa.proyecto_id == proyecto_id)).first():
+        raise implementacion.ErrorImpl("etapa", "La etapa no es de este proyecto.")
+    if hito_id is not None:
+        h = s.exec(select(ImplHito).where(ImplHito.id == hito_id, ImplHito.proyecto_id == proyecto_id)).first()
+        if not h:
+            raise implementacion.ErrorImpl("hito", "El hito no es de este proyecto.")
+        etapa_id = etapa_id or h.etapa_id
+    if responsable_lado and responsable_lado not in implementacion.LADOS:
+        raise implementacion.ErrorImpl("responsable", "El responsable no es válido.")
+    responsable = implementacion.exigir_largo(_L(responsable), implementacion.TOPE_RESPONSABLE, "El responsable")
+    original = None
+    if responde_a not in (None, ""):
+        original = impl_tarjeta_por_codigo_o_id(s, proyecto_id, responde_a)
+        if not original:
+            raise implementacion.ErrorImpl("responde_a", "La tarjeta que querés responder no existe en este proyecto.")
+    proy.ultimo_numero += 1
+    s.add(proy)
+    estado = implementacion.estado_inicial(d["tipo"])
+    t = ImplTarjeta(proyecto_id=proyecto_id, numero=proy.ultimo_numero, tipo=d["tipo"], titulo=d["titulo"],
+                    codigo=_impl_codigo_nuevo(s, proyecto_id, implementacion.prefijo_de_tipo(d["tipo"])),
+                    estado=estado, lado_que_espera=implementacion.lado_inicial(d["tipo"], a.lado),
+                    etapa_id=etapa_id, hito_id=hito_id, responsable_lado=responsable_lado,
+                    responsable=responsable, fecha_limite=d["fecha_limite"],
+                    autor_lado=a.lado, autor_id=a.id, autor_nombre=a.nombre)
+    s.add(t)
+    s.flush()
+    m = ImplMensaje(proyecto_id=proyecto_id, tarjeta_id=t.id, autor_lado=a.lado, autor_id=a.id,
+                    autor_nombre=a.nombre, texto=d["texto"], orden=1)
+    s.add(m)
+    s.flush()
+    if original:
+        impl_relacionar(s, proyecto_id, "tarjeta", t.id, "tarjeta", original.id, "responde", a)
+    impl_registrar_menciones(s, proyecto_id, "tarjeta", t.id, [d["titulo"], d["texto"]], a)
+    _impl_evento(s, proyecto_id, a, "crear", t.id,
+                 {"numero": t.numero, "tipo": t.tipo, "titulo": t.titulo, "mensaje_id": m.id,
+                  "codigo": t.codigo})
+    for nombre, mime, datos in (adjuntos or []):
+        _impl_guardar_archivo(s, proyecto_id, t, a, nombre, mime, datos, datos_personales=datos_personales,
+                              responde_a_id=original.id if original else None)
+    if commit:
+        s.commit()
+        s.refresh(t)
+    else:
+        s.flush()
+    return t
+
+
+def impl_tarjeta(s: Session, proyecto_id: int, tarjeta_id: int) -> Optional[ImplTarjeta]:
+    return _impl_tarjeta(s, proyecto_id, tarjeta_id)
+
+
+def impl_responder(s: Session, proyecto_id: int, tarjeta_id: int, actor, texto: str = "",
+                   estado_nuevo: str = None, solo_equipo: bool = False, adjuntos: list = None,
+                   datos_personales: bool = False, commit: bool = True) -> Optional[ImplMensaje]:
+    """Responder y cambiar de estado, UN solo acto: un mensaje (si hay texto),
+    el estado nuevo, los archivos adjuntos (`adjuntos` = [(nombre, mime,
+    bytes)]) y UN solo evento de la respuesta, todo en una transacción: si un
+    adjunto no se puede guardar no cambia nada. Devuelve el mensaje; si solo cambió el
+    estado y no hubo texto, un ImplMensaje sin guardar (id None): las rutas
+    releen la tarjeta con `impl_tarjeta`.
+
+    Una nota «solo equipo» no cambia estado ni a quién le toca (el sindicato
+    no debe notar nada). None si la tarjeta no es de este proyecto."""
+    a = _impl_actor(actor)
+    t = _impl_tarjeta(s, proyecto_id, tarjeta_id, bloquear=True)
+    if not t:
+        return None
+    texto = _L(texto)
+    estado_nuevo = _L(estado_nuevo) or None
+    if len(texto) > implementacion.TOPE_TEXTO:
+        raise implementacion.ErrorImpl("texto", f"El texto admite hasta {implementacion.TOPE_TEXTO} caracteres.")
+    if t.tipo == implementacion.AVISO:
+        raise implementacion.ErrorImpl("aviso", "Un aviso no se responde.")
+    if implementacion.es_inmutable(t.tipo, t.estado):
+        raise implementacion.ErrorImpl("inmutable", "La aprobación ya está resuelta y no se modifica.")
+    if solo_equipo:
+        if not implementacion.puede_escribir_nota_interna(a.lado):
+            raise implementacion.ErrorImpl("sin_permiso", "Las notas internas son del equipo.")
+        if estado_nuevo:
+            raise implementacion.ErrorImpl("nota_interna", "Una nota interna no cambia el estado.")
+        if not texto:
+            raise implementacion.ErrorImpl("texto", "La nota está vacía.")
+    if not texto and not estado_nuevo:
+        raise implementacion.ErrorImpl("vacio", "Escribí algo o cambiá el estado.")
+    estado_ant = t.estado
+    if t.estado == implementacion.CERRADA and not (estado_nuevo == implementacion.ABIERTA):
+        raise implementacion.ErrorImpl("cerrada", "Está cerrada: reabrila para seguir.")
+    if estado_nuevo and estado_nuevo != t.estado:
+        if not implementacion.puede_transicionar(t.tipo, t.estado, estado_nuevo):
+            raise implementacion.ErrorImpl(
+                "transicion", f"No se puede pasar de {implementacion.NOMBRES_ESTADO.get(t.estado)} a "
+                              f"{implementacion.NOMBRES_ESTADO.get(estado_nuevo, estado_nuevo)}.")
+        t.estado = estado_nuevo
+        if t.tipo == implementacion.ENTREGA and estado_ant == implementacion.CERRADA:
+            # Reabrir una entrega recibida: el sello «Recibida» ya no vale (queda en la traza).
+            t.resuelta_por_lado, t.resuelta_por_id, t.resuelta_por_nombre, t.resuelta_en = "", 0, "", ""
+    elif estado_nuevo and estado_nuevo == t.estado and not texto:
+        raise implementacion.ErrorImpl("vacio", "Ya está en ese estado.")
+    m = ImplMensaje(proyecto_id=proyecto_id, tarjeta_id=t.id, autor_lado=a.lado, autor_id=a.id,
+                    autor_nombre=a.nombre, texto=texto, solo_equipo=bool(solo_equipo))
+    if texto:
+        m.orden = _impl_orden_mensaje(s, t.id, interno=bool(solo_equipo))
+        s.add(m)
+        s.flush()
+        impl_registrar_menciones(s, proyecto_id, "tarjeta", t.id, [texto], a, interna=bool(solo_equipo))
+    if not solo_equipo:
+        t.lado_que_espera = implementacion.a_quien_le_toca(t.estado, a.lado)
+        t.actualizada = fechas.ahora_con_segundos()
+        s.add(t)
+    _impl_evento(s, proyecto_id, a, "responder", t.id,
+                 {"mensaje_id": m.id, "estado_anterior": estado_ant, "estado_nuevo": t.estado,
+                  "lado_que_espera": t.lado_que_espera},
+                 solo_equipo=bool(solo_equipo))
+    for nombre, mime, datos in (adjuntos or []):
+        _impl_guardar_archivo(s, proyecto_id, t, a, nombre, mime, datos, datos_personales=datos_personales,
+                              mensaje=m if m.id else None)
+    if commit:
+        s.commit()
+    else:
+        s.flush()
+    return m
+
+
+def impl_reasignar(s: Session, proyecto_id: int, tarjeta_id: int, actor, responsable: str,
+                   responsable_lado: str) -> Optional[ImplTarjeta]:
+    a = _impl_actor(actor)
+    t = _impl_tarjeta(s, proyecto_id, tarjeta_id, bloquear=True)
+    if not t:
+        return None
+    responsable_lado = _L(responsable_lado)
+    if responsable_lado not in implementacion.LADOS:
+        raise implementacion.ErrorImpl("responsable", "El responsable no es válido.")
+    responsable = implementacion.exigir_largo(_L(responsable), implementacion.TOPE_RESPONSABLE, "El responsable")
+    if implementacion.es_inmutable(t.tipo, t.estado):
+        raise implementacion.ErrorImpl("inmutable", "La aprobación ya está resuelta y no se modifica.")
+    # Coherente con `acciones.reasignar`: solo una tarjeta abierta y que no sea un aviso.
+    if t.tipo == implementacion.AVISO:
+        raise implementacion.ErrorImpl("aviso", "Un aviso no se reasigna.")
+    if t.estado not in implementacion.ESTADOS_ABIERTOS:
+        raise implementacion.ErrorImpl("cerrada", "Está cerrada: reabrila para reasignarla.")
+    antes = {"responsable": t.responsable, "responsable_lado": t.responsable_lado}
+    t.responsable, t.responsable_lado = responsable, responsable_lado
+    t.actualizada = fechas.ahora_con_segundos()
+    s.add(t)
+    _impl_evento(s, proyecto_id, a, "reasignar", t.id, {"antes": antes, "despues": {
+        "responsable": t.responsable, "responsable_lado": t.responsable_lado}})
+    s.commit()
+    s.refresh(t)
+    return t
+
+
+def impl_editar_tarjeta(s: Session, proyecto_id: int, tarjeta_id: int, actor, **campos) -> Optional[ImplTarjeta]:
+    """I19: el equipo corrige una tarjeta (título, texto del planteo, fase, hito,
+    fecha límite). Solo se toca lo que viene en `campos`; `fecha_limite=""`,
+    `etapa_id=None` e `hito_id=None` lo quitan. Deja UN evento «editar» con, por
+    cada campo que de verdad cambió, el valor anterior y el nuevo (el texto
+    anterior completo); si nada cambió no hay evento ni error. Todo en una
+    transacción: un campo inválido no cambia nada. Las menciones por código se
+    recalculan (lo vinculado con «Responder con…» no se toca). None si la
+    tarjeta no es de este proyecto."""
+    a = _impl_actor(actor)
+    if a.lado != implementacion.EQUIPO:
+        raise implementacion.ErrorImpl("sin_permiso", "Las tarjetas las corrige el equipo.")
+    campos = {k: v for k, v in campos.items() if k in implementacion.CAMPOS_EDITABLES}
+    v = implementacion.validar_edicion(campos)
+    if not v["ok"]:
+        raise implementacion.ErrorImpl("invalida", "; ".join(v["errores"].values()))
+    nuevos = v["datos"]
+    t = _impl_tarjeta(s, proyecto_id, tarjeta_id, bloquear=True)
+    if not t:
+        return None
+    if implementacion.es_inmutable(t.tipo, t.estado):
+        raise implementacion.ErrorImpl("inmutable", "La aprobación ya está resuelta y no se modifica.")
+    msg = None
+    if "texto" in nuevos:
+        msg = s.exec(select(ImplMensaje).where(
+            ImplMensaje.proyecto_id == proyecto_id, ImplMensaje.tarjeta_id == t.id,
+            ImplMensaje.orden == 1, ImplMensaje.solo_equipo == False).with_for_update().execution_options(populate_existing=True)).first()  # noqa: E712
+        if not msg:
+            raise implementacion.ErrorImpl("texto", "La tarjeta no tiene un planteo para corregir.")
+    # Fase y hito: la fase final y el hito final tienen que ser del proyecto y coincidir.
+    etapa_final = nuevos["etapa_id"] if "etapa_id" in nuevos else t.etapa_id
+    hito_final = nuevos["hito_id"] if "hito_id" in nuevos else t.hito_id
+    if "etapa_id" in nuevos and etapa_final is not None and not s.exec(select(ImplEtapa.id).where(
+            ImplEtapa.id == etapa_final, ImplEtapa.proyecto_id == proyecto_id)).first():
+        raise implementacion.ErrorImpl("etapa", "La etapa no es de este proyecto.")
+    hito = None
+    # Solo se exige la coherencia fase/hito si el pedido toca alguno de los dos: una tarjeta que
+    # ya venía con un par incoherente (el alta lo admite) tiene que poder corregir su título.
+    toca_plan = ("etapa_id" in nuevos and nuevos["etapa_id"] != t.etapa_id) or \
+                ("hito_id" in nuevos and nuevos["hito_id"] != t.hito_id)
+    if hito_final is not None and toca_plan:
+        hito = s.exec(select(ImplHito).where(ImplHito.id == hito_final, ImplHito.proyecto_id == proyecto_id)).first()
+        if not hito:
+            raise implementacion.ErrorImpl("hito", "El hito no es de este proyecto.")
+        if "hito_id" in nuevos and "etapa_id" not in nuevos:
+            etapa_final = hito.etapa_id                    # como al crear: la fase sale del hito
+        elif etapa_final != hito.etapa_id:
+            raise implementacion.ErrorImpl("hito", "El hito no es de la fase elegida.")
+    nombres_etapa = {e.id: e.nombre for e in impl_etapas(s, proyecto_id)}
+
+    def _hito_texto(hid):
+        if hid is None:
+            return ""
+        h = hito if (hito and hito.id == hid) else s.exec(select(ImplHito).where(
+            ImplHito.id == hid, ImplHito.proyecto_id == proyecto_id)).first()
+        return f"{h.codigo} {h.texto}".strip() if h else ""
+
+    cambios, antes_texto = [], None
+    if "titulo" in nuevos and nuevos["titulo"] != t.titulo:
+        cambios.append({"campo": "titulo", "antes": t.titulo, "despues": nuevos["titulo"]})
+    if "texto" in nuevos and nuevos["texto"] != msg.texto:
+        antes_texto = msg.texto
+        cambios.append({"campo": "texto", "antes": msg.texto, "despues": nuevos["texto"]})
+    if "fecha_limite" in nuevos and nuevos["fecha_limite"] != (t.fecha_limite or ""):
+        cambios.append({"campo": "fecha_limite", "antes": t.fecha_limite or "", "despues": nuevos["fecha_limite"]})
+    if etapa_final != t.etapa_id:
+        cambios.append({"campo": "etapa_id", "antes": nombres_etapa.get(t.etapa_id, ""),
+                        "despues": nombres_etapa.get(etapa_final, ""),
+                        "antes_id": t.etapa_id, "despues_id": etapa_final})
+    if hito_final != t.hito_id:
+        cambios.append({"campo": "hito_id", "antes": _hito_texto(t.hito_id), "despues": _hito_texto(hito_final),
+                        "antes_id": t.hito_id, "despues_id": hito_final})
+    if not cambios:
+        return t
+    titulo_ant = t.titulo
+    if "titulo" in nuevos:
+        t.titulo = nuevos["titulo"]
+    if "fecha_limite" in nuevos:
+        t.fecha_limite = nuevos["fecha_limite"]
+    t.etapa_id, t.hito_id = etapa_final, hito_final
+    t.actualizada = fechas.ahora_con_segundos()
+    s.add(t)
+    if antes_texto is not None:
+        msg.texto = nuevos["texto"]
+        s.add(msg)
+    if any(c["campo"] in ("titulo", "texto") for c in cambios):
+        # I13: lo que se deja de nombrar deja de estar relacionado por mención (salvo que lo
+        # siga nombrando otro mensaje o el otro campo); lo vinculado con «Responder con…» no se toca.
+        primero = msg or s.exec(select(ImplMensaje).where(
+            ImplMensaje.proyecto_id == proyecto_id, ImplMensaje.tarjeta_id == t.id,
+            ImplMensaje.orden == 1, ImplMensaje.solo_equipo == False)).first()  # noqa: E712
+        texto_ant = antes_texto if antes_texto is not None else (primero.texto if primero else "")
+        texto_nuevo = primero.texto if primero else ""
+        viejos = set(implementacion.extraer_codigos(titulo_ant)) | set(implementacion.extraer_codigos(texto_ant))
+        ahora = set(implementacion.extraer_codigos(t.titulo)) | set(implementacion.extraer_codigos(texto_nuevo))
+        otros = set()
+        for txt in s.exec(select(ImplMensaje.texto).where(
+                ImplMensaje.proyecto_id == proyecto_id, ImplMensaje.tarjeta_id == t.id,
+                ImplMensaje.id != (primero.id if primero else 0))).all():
+            otros |= set(implementacion.extraer_codigos(txt))
+        quitar = [c for c in viejos if c not in ahora and c not in otros]
+        if quitar:
+            for _c, (tp, did) in _impl_claves_de_codigos(s, proyecto_id, quitar).items():
+                s.exec(sa_delete(ImplRelacion).where(
+                    ImplRelacion.proyecto_id == proyecto_id, ImplRelacion.origen_tipo == "tarjeta",
+                    ImplRelacion.origen_id == t.id, ImplRelacion.destino_tipo == tp,
+                    ImplRelacion.destino_id == did, ImplRelacion.clase == implementacion.MENCIONA))
+        s.flush()
+        impl_registrar_menciones(s, proyecto_id, "tarjeta", t.id, [t.titulo, texto_nuevo], a)
+    _impl_evento(s, proyecto_id, a, "editar", t.id, {"cambios": cambios, "codigo": t.codigo})
+    s.commit()
+    s.refresh(t)
+    return t
+
+
+def impl_ediciones(s: Session, proyecto_id: int, tarjeta_ids: list) -> dict:
+    """{tarjeta_id: (cuando, quien)} de la ÚLTIMA edición de cada tarjeta que
+    fue editada (la marca «Editada» se deriva de los eventos, no se guarda)."""
+    if not tarjeta_ids:
+        return {}
+    filas = s.exec(select(ImplEvento.tarjeta_id, ImplEvento.cuando, ImplEvento.actor_nombre).where(
+        ImplEvento.proyecto_id == proyecto_id, ImplEvento.accion == "editar",
+        ImplEvento.tarjeta_id.in_(tarjeta_ids)).order_by(ImplEvento.id)).all()
+    return {tid: (cuando, quien) for tid, cuando, quien in filas}
+
+
+def impl_resolver_aprobacion(s: Session, proyecto_id: int, tarjeta_id: int, actor, aprobar: bool,
+                             texto: str = "") -> Optional[ImplTarjeta]:
+    """Aprueba o rechaza, con quién y cuándo. La resuelve SOLO el lado que no la
+    pidió (sin importar el estado ni el turno) y queda inmutable: una segunda
+    resolución es ErrorImpl("inmutable")."""
+    a = _impl_actor(actor)
+    t = _impl_tarjeta(s, proyecto_id, tarjeta_id, bloquear=True)
+    if not t:
+        return None
+    if t.tipo != implementacion.APROBACION:
+        raise implementacion.ErrorImpl("tipo", "Esta tarjeta no es una aprobación.")
+    if implementacion.es_inmutable(t.tipo, t.estado):
+        raise implementacion.ErrorImpl("inmutable", "La aprobación ya está resuelta y no se modifica.")
+    if not implementacion.puede_resolver_aprobacion(t.tipo, t.estado, t.autor_lado, a.lado):
+        raise implementacion.ErrorImpl("sin_permiso", "Esta aprobación la resuelve la otra parte.")
+    texto = implementacion.exigir_largo(_L(texto), implementacion.TOPE_TEXTO, "El texto")
+    estado_ant = t.estado
+    t.estado = implementacion.APROBADA if aprobar else implementacion.RECHAZADA
+    t.lado_que_espera = ""
+    t.resuelta_por_lado, t.resuelta_por_id, t.resuelta_por_nombre = a.lado, a.id, a.nombre
+    t.resuelta_en = fechas.ahora_con_segundos()
+    t.actualizada = t.resuelta_en
+    s.add(t)
+    mid = None
+    if texto:
+        m = ImplMensaje(proyecto_id=proyecto_id, tarjeta_id=t.id, autor_lado=a.lado, autor_id=a.id,
+                        autor_nombre=a.nombre, texto=texto, orden=_impl_orden_mensaje(s, t.id, interno=False))
+        s.add(m)
+        s.flush()
+        impl_registrar_menciones(s, proyecto_id, "tarjeta", t.id, [texto], a)
+        mid = m.id
+    _impl_evento(s, proyecto_id, a, "resolver", t.id,
+                 {"resultado": t.estado, "estado_anterior": estado_ant, "mensaje_id": mid})
+    s.commit()
+    s.refresh(t)
+    return t
+
+
+def impl_entrega(s: Session, proyecto_id: int, tarjeta_id: int, actor, recibido: bool,
+                 texto: str = "") -> Optional[ImplTarjeta]:
+    """I16. Una entrega de archivo la cierra quien la recibe (el lado que NO la
+    creó): `recibido=True` la da por recibida (la cierra y deja quién y cuándo,
+    en las mismas columnas `resuelta_*` que usa una aprobación; texto opcional)
+    y `recibido=False` es «hay un problema» (texto obligatorio): la devuelve a
+    quien la mandó, que pasa a ser a quien le toca. Tras un problema queda
+    ABIERTA (en curso o respondida vuelven a abierta: es un pedido nuevo para
+    quien la mandó, y así su próxima respuesta le devuelve el turno a quien la
+    recibe, cosa que «en curso» no haría: ahí el turno se queda con quien
+    responde); nunca se cierra. Quien la mandó no la recibe ni la cierra por el
+    selector de estado. None si la tarjeta no es de este proyecto."""
+    a = _impl_actor(actor)
+    t = _impl_tarjeta(s, proyecto_id, tarjeta_id, bloquear=True)
+    if not t:
+        return None
+    if t.tipo != implementacion.ENTREGA:
+        raise implementacion.ErrorImpl("tipo", "Esta tarjeta no es una entrega de archivo.")
+    texto = implementacion.exigir_largo(_L(texto), implementacion.TOPE_TEXTO, "El texto")
+    if t.estado not in implementacion.ESTADOS_ABIERTOS:
+        raise implementacion.ErrorImpl("cerrada", "La entrega ya está cerrada.")
+    if not implementacion.puede_dar_entrega(t.tipo, t.estado, t.autor_lado, a.lado):
+        raise implementacion.ErrorImpl(
+            "sin_permiso", "La entrega la da por recibida la otra parte: quien la mandó no puede cerrarla.")
+    if not recibido and not texto:
+        raise implementacion.ErrorImpl("texto", "Contá cuál es el problema.")
+    estado_ant = t.estado
+    if recibido:
+        t.estado = implementacion.CERRADA
+        t.lado_que_espera = ""
+        t.resuelta_por_lado, t.resuelta_por_id, t.resuelta_por_nombre = a.lado, a.id, a.nombre
+        t.resuelta_en = fechas.ahora_con_segundos()
+        t.actualizada = t.resuelta_en
+    else:
+        t.estado = implementacion.ABIERTA
+        t.lado_que_espera = t.autor_lado
+        t.actualizada = fechas.ahora_con_segundos()
+    s.add(t)
+    mid = None
+    if texto:
+        m = ImplMensaje(proyecto_id=proyecto_id, tarjeta_id=t.id, autor_lado=a.lado, autor_id=a.id,
+                        autor_nombre=a.nombre, texto=texto, orden=_impl_orden_mensaje(s, t.id, interno=False))
+        s.add(m)
+        s.flush()
+        impl_registrar_menciones(s, proyecto_id, "tarjeta", t.id, [texto], a)
+        mid = m.id
+    _impl_evento(s, proyecto_id, a, "recibido" if recibido else "problema", t.id,
+                 {"mensaje_id": mid, "estado_anterior": estado_ant, "estado_nuevo": t.estado,
+                  "lado_que_espera": t.lado_que_espera})
+    s.commit()
+    s.refresh(t)
+    return t
+
+
+def impl_listar_tarjetas(s: Session, proyecto_id: int, lado: str, estado: str = None, tipo: str = None,
+                         etapa_id: int = None, me_toca: bool = False) -> list:
+    """Las tarjetas del proyecto, las más recientes primero. `me_toca` deja las
+    que esperan a `lado`."""
+    q = select(ImplTarjeta).where(ImplTarjeta.proyecto_id == proyecto_id)
+    if estado:
+        q = q.where(ImplTarjeta.estado == estado)
+    if tipo:
+        q = q.where(ImplTarjeta.tipo == tipo)
+    if etapa_id:
+        q = q.where(ImplTarjeta.etapa_id == etapa_id)
+    if me_toca:
+        q = q.where(ImplTarjeta.lado_que_espera == lado)
+    return list(s.exec(q.order_by(ImplTarjeta.actualizada.desc(), ImplTarjeta.id.desc())).all())
+
+
+def impl_contar_me_toca(s: Session, proyecto_id: int, lado: str) -> int:
+    """El globo: tarjetas que esperan a ese lado."""
+    return int(s.exec(select(func.count()).select_from(ImplTarjeta).where(
+        ImplTarjeta.proyecto_id == proyecto_id, ImplTarjeta.lado_que_espera == lado)).one())
+
+
+def impl_hilo(s: Session, proyecto_id: int, tarjeta_id: int, lado: str) -> Optional[dict]:
+    """La tarjeta con su hilo, sus archivos y su traza, según quién pide. El
+    filtro de lo interno va EN LA CONSULTA: para el sindicato las notas «solo
+    equipo» (y los archivos y eventos de esas notas) no se traen de la base."""
+    t = _impl_tarjeta(s, proyecto_id, tarjeta_id)
+    if not t:
+        return None
+    ve_internas = implementacion.puede_ver_nota_interna(lado)
+    qm = select(ImplMensaje).where(ImplMensaje.proyecto_id == proyecto_id, ImplMensaje.tarjeta_id == t.id)
+    qa = select(ImplArchivo).options(*_sin_bytes(ImplArchivo)).where(
+        ImplArchivo.proyecto_id == proyecto_id, ImplArchivo.tarjeta_id == t.id)
+    qe = select(ImplEvento).where(ImplEvento.proyecto_id == proyecto_id, ImplEvento.tarjeta_id == t.id)
+    if not ve_internas:
+        qm = qm.where(ImplMensaje.solo_equipo == False)                      # noqa: E712
+        internos = select(ImplMensaje.id).where(ImplMensaje.proyecto_id == proyecto_id,
+                                                ImplMensaje.tarjeta_id == t.id,
+                                                ImplMensaje.solo_equipo == True)   # noqa: E712
+        qa = qa.where(or_(ImplArchivo.mensaje_id.is_(None), ImplArchivo.mensaje_id.not_in(internos)))
+        qe = qe.where(ImplEvento.solo_equipo == False)                       # noqa: E712
+    return {
+        "tarjeta": t,
+        "mensajes": list(s.exec(qm.order_by(ImplMensaje.id)).all()),
+        "archivos": list(s.exec(qa.order_by(ImplArchivo.id)).all()),
+        "eventos": list(s.exec(qe.order_by(ImplEvento.id)).all()),
+    }
+
+
+def impl_eventos(s: Session, proyecto_id: int, lado: str, tarjeta_id: int = None, limite: int = 200) -> list:
+    q = select(ImplEvento).where(ImplEvento.proyecto_id == proyecto_id)
+    if tarjeta_id is not None:
+        q = q.where(ImplEvento.tarjeta_id == tarjeta_id)
+    if not implementacion.puede_ver_nota_interna(lado):
+        q = q.where(ImplEvento.solo_equipo == False)                          # noqa: E712
+    return list(s.exec(q.order_by(ImplEvento.id.desc()).limit(limite)).all())
+
+
+def impl_marcar_leido_aviso(s: Session, proyecto_id: int, tarjeta_id: int, actor) -> Optional[ImplLecturaAviso]:
+    """Registra que esta persona leyó el aviso (una sola vez por persona)."""
+    a = _impl_actor(actor)
+    t = _impl_tarjeta(s, proyecto_id, tarjeta_id)
+    if not t:
+        return None
+    if t.tipo != implementacion.AVISO:
+        raise implementacion.ErrorImpl("tipo", "Esta tarjeta no es un aviso.")
+    previa = s.exec(select(ImplLecturaAviso).where(
+        ImplLecturaAviso.tarjeta_id == t.id, ImplLecturaAviso.lado == a.lado,
+        ImplLecturaAviso.usuario_id == a.id)).first()
+    if previa:
+        return previa
+    lec = ImplLecturaAviso(proyecto_id=proyecto_id, tarjeta_id=t.id, lado=a.lado, usuario_id=a.id, nombre=a.nombre)
+    s.add(lec)
+    _impl_evento(s, proyecto_id, a, "leer_aviso", t.id, {})
+    s.commit()
+    s.refresh(lec)
+    return lec
+
+
+def impl_lecturas_aviso(s: Session, proyecto_id: int, tarjeta_id: int) -> list:
+    return list(s.exec(select(ImplLecturaAviso).where(
+        ImplLecturaAviso.proyecto_id == proyecto_id, ImplLecturaAviso.tarjeta_id == tarjeta_id)
+        .order_by(ImplLecturaAviso.id)).all())
+
+
+# ---------- Archivos ----------
+def _impl_guardar_archivo(s: Session, proyecto_id: int, t: ImplTarjeta, a, nombre: str, mime: str, datos: bytes,
+                          datos_personales: bool = False, mensaje: ImplMensaje = None,
+                          responde_a_id: int = None) -> ImplArchivo:
+    """Valida y agrega el archivo a la transacción de quien llama (flush, sin
+    commit). `mensaje` es el ImplMensaje (ya con id) al que se adjunta."""
+    if implementacion.es_inmutable(t.tipo, t.estado):
+        raise implementacion.ErrorImpl("inmutable", "La aprobación ya está resuelta y no se modifica.")
+    nombre = implementacion.nombre_seguro(nombre)
+    motivo = implementacion.validar_archivo(nombre, len(datos or b""))
+    if motivo:
+        raise implementacion.ErrorImpl("archivo", motivo)
+    interno = bool(mensaje.solo_equipo) if mensaje is not None else False
+    # I15: lo subido en una nota interna toma el contador AI; el resto, AR (el sindicato ve AR sin saltos).
+    arch = ImplArchivo(proyecto_id=proyecto_id, tarjeta_id=t.id, mensaje_id=mensaje.id if mensaje is not None else None,
+                       nombre=nombre,
+                       codigo=_impl_codigo_nuevo(s, proyecto_id, implementacion.prefijo_de_archivo(interno)),
+                       mime=implementacion.mime_seguro(mime), tamano=len(datos), datos=bytes(datos),
+                       datos_personales=bool(datos_personales), subido_por_lado=a.lado,
+                       subido_por_id=a.id, subido_por_nombre=a.nombre)
+    s.add(arch)
+    s.flush()
+    if responde_a_id:
+        # «Responder con…»: el archivo de la respuesta queda ligado a la original.
+        impl_relacionar(s, proyecto_id, "archivo", arch.id, "tarjeta", responde_a_id, "responde", a,
+                        solo_equipo=interno)
+    _impl_evento(s, proyecto_id, a, "subir", t.id,
+                 {"archivo_id": arch.id, "nombre": nombre, "tamano": arch.tamano,
+                  "datos_personales": bool(datos_personales)}, solo_equipo=interno)
+    return arch
+
+
+def impl_subir_archivo(s: Session, proyecto_id: int, tarjeta_id: int, actor, nombre: str, mime: str,
+                       datos: bytes, datos_personales: bool = False, mensaje_id: int = None,
+                       responde_a_id: int = None) -> Optional[ImplArchivo]:
+    """Guarda el archivo (hasta 20 MB, sin pasar por `imagenes.achicar`: son
+    documentos). None si la tarjeta no es de este proyecto."""
+    a = _impl_actor(actor)
+    t = _impl_tarjeta(s, proyecto_id, tarjeta_id)
+    if not t:
+        return None
+    m = None
+    if mensaje_id is not None:
+        m = s.exec(select(ImplMensaje).where(ImplMensaje.id == mensaje_id, ImplMensaje.proyecto_id == proyecto_id,
+                                             ImplMensaje.tarjeta_id == t.id)).first()
+        if not m:
+            raise implementacion.ErrorImpl("mensaje", "El mensaje no es de esta tarjeta.")
+    arch = _impl_guardar_archivo(s, proyecto_id, t, a, nombre, mime, datos, datos_personales=datos_personales,
+                                 mensaje=m, responde_a_id=responde_a_id)
+    s.commit()
+    s.refresh(arch)
+    return arch
+
+
+def impl_archivo(s: Session, proyecto_id: int, archivo_id: int) -> Optional[ImplArchivo]:
+    """El archivo SIN sus bytes (metadatos), solo si es de ese proyecto."""
+    return s.exec(select(ImplArchivo).options(*_sin_bytes(ImplArchivo)).where(
+        ImplArchivo.id == archivo_id, ImplArchivo.proyecto_id == proyecto_id)).first()
+
+
+def _impl_archivo_visible(s: Session, arch: ImplArchivo, lado: str) -> bool:
+    """Un archivo adjunto a una nota interna no existe para el sindicato."""
+    if implementacion.puede_ver_nota_interna(lado) or arch.mensaje_id is None:
+        return True
+    return s.exec(select(ImplMensaje.id).where(ImplMensaje.id == arch.mensaje_id,
+                                               ImplMensaje.solo_equipo == False)).first() is not None   # noqa: E712
+
+
+def impl_bajar_archivo(s: Session, proyecto_id: int, archivo_id: int, actor, motivo: str = "",
+                       commit: bool = True) -> Optional[tuple]:
+    """(metadatos, bytes) y deja la descarga registrada. None si no existe en
+    este proyecto (o es de una nota interna y pide el sindicato); ErrorImpl
+    "sin_permiso" si tiene datos personales y no es del equipo ni de quien lo
+    subió; "borrado" si ya no está."""
+    a = _impl_actor(actor)
+    arch = impl_archivo(s, proyecto_id, archivo_id)
+    if not arch or not _impl_archivo_visible(s, arch, a.lado):
+        return None
+    if arch.borrado_en:
+        raise implementacion.ErrorImpl("borrado", "El archivo fue borrado.")
+    if not implementacion.puede_bajar_archivo(a.lado, a.id, arch.datos_personales, arch.subido_por_lado,
+                                              arch.subido_por_id):
+        raise implementacion.ErrorImpl("sin_permiso", "Este archivo tiene datos personales y no podés bajarlo.")
+    datos = s.exec(select(ImplArchivo.datos).where(ImplArchivo.id == arch.id)).first()
+    s.add(ImplDescarga(proyecto_id=proyecto_id, archivo_id=arch.id, tarjeta_id=arch.tarjeta_id,
+                       lado=a.lado, usuario_id=a.id, nombre=a.nombre))
+    detalle = {"archivo_id": arch.id, "nombre": arch.nombre}
+    if motivo:                                # quien lee el archivo por otra puerta (XSII) lo deja dicho
+        detalle["motivo"] = motivo
+    _impl_evento(s, proyecto_id, a, "bajar", arch.tarjeta_id, detalle,
+                 solo_equipo=not _impl_archivo_visible(s, arch, implementacion.SINDICATO))
+    if commit:
+        s.commit()
+    else:
+        s.flush()
+    return arch, bytes(datos or b"")
+
+
+def impl_borrar_archivo(s: Session, proyecto_id: int, archivo_id: int, actor) -> Optional[ImplArchivo]:
+    """Quita los bytes y deja la constancia (nombre, tamaño, quién lo subió y
+    quién lo borró). Lo borra el equipo o quien lo subió."""
+    a = _impl_actor(actor)
+    arch = s.exec(select(ImplArchivo).options(*_sin_bytes(ImplArchivo)).where(
+        ImplArchivo.id == archivo_id, ImplArchivo.proyecto_id == proyecto_id).with_for_update().execution_options(populate_existing=True)).first()
+    if not arch or not _impl_archivo_visible(s, arch, a.lado):
+        return None
+    if arch.borrado_en:
+        raise implementacion.ErrorImpl("borrado", "El archivo ya estaba borrado.")
+    if not implementacion.puede_borrar_archivo(a.lado, a.id, arch.subido_por_lado, arch.subido_por_id):
+        raise implementacion.ErrorImpl("sin_permiso", "Solo lo borra quien lo subió o el equipo.")
+    t = _impl_tarjeta(s, proyecto_id, arch.tarjeta_id)
+    if t is not None and implementacion.es_inmutable(t.tipo, t.estado):
+        raise implementacion.ErrorImpl("inmutable", "La aprobación ya está resuelta y no se modifica.")
+    s.exec(sa_update(ImplArchivo).where(ImplArchivo.id == arch.id).values(datos=None))
+    arch.borrado_en = fechas.ahora_con_segundos()
+    arch.borrado_por_lado, arch.borrado_por_id, arch.borrado_por_nombre = a.lado, a.id, a.nombre
+    s.add(arch)
+    _impl_evento(s, proyecto_id, a, "borrar_archivo", arch.tarjeta_id,
+                 {"archivo_id": arch.id, "nombre": arch.nombre, "tamano": arch.tamano},
+                 solo_equipo=not _impl_archivo_visible(s, arch, implementacion.SINDICATO))
+    s.commit()
+    s.refresh(arch)
+    return arch
+
+
+def impl_descargas(s: Session, proyecto_id: int, archivo_id: int) -> list:
+    return list(s.exec(select(ImplDescarga).where(
+        ImplDescarga.proyecto_id == proyecto_id, ImplDescarga.archivo_id == archivo_id)
+        .order_by(ImplDescarga.id)).all())
+
+
+def impl_carpetas(s: Session, proyecto_id: int, actor, sentido: str) -> list:
+    """Entrada = lo que mandó el sindicato; Salida = lo que mandó el equipo.
+    Son una vista de los adjuntos (no una carga aparte), ordenada por etapa de
+    la tarjeta y después por fecha. Incluye los borrados (la constancia) y
+    marca `puede_bajar` según quien mira. Sin bytes."""
+    a = _impl_actor(actor)
+    if sentido not in ("entrada", "salida"):
+        raise implementacion.ErrorImpl("sentido", "La carpeta es entrada o salida.")
+    lado_subio = implementacion.SINDICATO if sentido == "entrada" else implementacion.EQUIPO
+    q = (select(ImplArchivo, ImplTarjeta, ImplEtapa)
+         .options(*_sin_bytes(ImplArchivo))
+         .join(ImplTarjeta, ImplTarjeta.id == ImplArchivo.tarjeta_id)
+         .join(ImplEtapa, ImplEtapa.id == ImplTarjeta.etapa_id, isouter=True)
+         .where(ImplArchivo.proyecto_id == proyecto_id, ImplArchivo.subido_por_lado == lado_subio))
+    if not implementacion.puede_ver_nota_interna(a.lado):
+        internos = select(ImplMensaje.id).where(ImplMensaje.proyecto_id == proyecto_id,
+                                                ImplMensaje.solo_equipo == True)     # noqa: E712
+        q = q.where(or_(ImplArchivo.mensaje_id.is_(None), ImplArchivo.mensaje_id.not_in(internos)))
+    filas = s.exec(q.order_by(func.coalesce(ImplEtapa.orden, 999), ImplArchivo.id)).all()
+    return [{
+        "id": ar.id, "codigo": ar.codigo, "tarjeta_codigo": tj.codigo,
+        "subido_lado": ar.subido_por_lado, "mensaje_id": ar.mensaje_id,
+        "puede_borrar": (not ar.borrado_en) and implementacion.puede_borrar_archivo(
+            a.lado, a.id, ar.subido_por_lado, ar.subido_por_id),
+        "archivo_id": ar.id, "nombre": ar.nombre, "mime": ar.mime, "tamano": ar.tamano,
+        "datos_personales": ar.datos_personales, "subido_por": ar.subido_por_nombre,
+        "subido_en": ar.subido_en, "borrado": bool(ar.borrado_en), "borrado_por": ar.borrado_por_nombre,
+        "borrado_en": ar.borrado_en, "tarjeta_id": tj.id, "tarjeta_numero": tj.numero,
+        "tarjeta_titulo": tj.titulo, "etapa_id": et.id if et else None, "etapa": et.nombre if et else "",
+        "tarjeta_tipo": tj.tipo,
+        # I16: si el archivo es de una entrega, si quien la recibía la dio por recibida.
+        "recibida_por": tj.resuelta_por_nombre if tj.tipo == implementacion.ENTREGA and tj.estado == implementacion.CERRADA else "",
+        "recibida_en": tj.resuelta_en if tj.tipo == implementacion.ENTREGA and tj.estado == implementacion.CERRADA else "",
+        "puede_bajar": implementacion.puede_bajar_archivo(
+            a.lado, a.id, ar.datos_personales, ar.subido_por_lado, ar.subido_por_id,
+            borrado=bool(ar.borrado_en)),
+    } for ar, tj, et in filas]
+
+
+def impl_aprobaciones(s: Session, proyecto_id: int) -> list:
+    """El registro: toda tarjeta de aprobación, con su resultado, quién y
+    cuándo. Las pendientes salen con su estado abierto."""
+    filas = s.exec(select(ImplTarjeta, ImplEtapa).join(ImplEtapa, ImplEtapa.id == ImplTarjeta.etapa_id, isouter=True)
+                   .where(ImplTarjeta.proyecto_id == proyecto_id, ImplTarjeta.tipo == implementacion.APROBACION)
+                   .order_by(ImplTarjeta.numero)).all()
+    return [{"tarjeta_id": t.id, "numero": t.numero, "codigo": t.codigo, "titulo": t.titulo, "estado": t.estado,
+             "autor": t.autor_nombre, "creada": t.creada, "resuelta_por": t.resuelta_por_nombre,
+             "resuelta_por_lado": t.resuelta_por_lado, "resuelta_en": t.resuelta_en,
+             "etapa": et.nombre if et else ""} for t, et in filas]
+
+
+# ---------- Usuarios del sindicato en la mesa (bloque 2: acceso, I2) ----------
+# El sindicato entra con usuarios PROPIOS de la herramienta (mail + clave), que
+# da de alta el equipo. La clave inicial es transitoria: no abre sesión hasta
+# que la persona elige la suya. Mismas reglas que el panel del sindicato.
+import correo as _correo_impl
+
+
+class _AuthPerezoso:
+    """`auth` exige SESSION_SECRET al importarse; db.py se importa también desde
+    scripts y migraciones que no la tienen. Se carga recién al usarlo."""
+    def __getattr__(self, nombre):
+        import auth
+        return getattr(auth, nombre)
+
+
+_auth_impl = _AuthPerezoso()
+
+
+def impl_proyectos(s: Session) -> list:
+    return list(s.exec(select(ImplProyecto).order_by(ImplProyecto.id)).all())
+
+
+def impl_usuario(s: Session, proyecto_id: int, usuario_id: int) -> Optional[ImplUsuario]:
+    """El usuario SOLO si es de ese proyecto."""
+    return s.exec(select(ImplUsuario).where(ImplUsuario.id == usuario_id,
+                                            ImplUsuario.proyecto_id == proyecto_id)).first()
+
+
+def impl_usuarios(s: Session, proyecto_id: int) -> list:
+    return list(s.exec(select(ImplUsuario).where(ImplUsuario.proyecto_id == proyecto_id)
+                       .order_by(ImplUsuario.id)).all())
+
+
+def impl_usuario_alta(s: Session, proyecto_id: int, nombre: str, mail: str, clave_inicial: str,
+                      actor) -> ImplUsuario:
+    """Alta por el equipo: mail único por proyecto, clave transitoria."""
+    nombre, mail = _L(nombre), _L(mail).lower()
+    clave = _L(clave_inicial)
+    if not nombre:
+        raise implementacion.ErrorImpl("nombre", "El usuario necesita un nombre.")
+    implementacion.exigir_largo(nombre, implementacion.TOPE_NOMBRE, "El nombre")
+    implementacion.exigir_largo(clave, implementacion.TOPE_CLAVE, "La clave inicial")
+    if len(mail) > implementacion.TOPE_MAIL or not _correo_impl.destino_valido(mail):
+        raise implementacion.ErrorImpl("mail", "El mail no es válido.")
+    if len(clave) < implementacion.CLAVE_INICIAL_MINIMA:
+        raise implementacion.ErrorImpl(
+            "clave", f"La clave inicial tiene que tener al menos {implementacion.CLAVE_INICIAL_MINIMA} caracteres.")
+    if not s.get(ImplProyecto, proyecto_id):
+        raise implementacion.ErrorImpl("proyecto", "El proyecto no existe.")
+    if s.exec(select(ImplUsuario.id).where(ImplUsuario.proyecto_id == proyecto_id,
+                                           ImplUsuario.mail == mail)).first() is not None:
+        raise implementacion.ErrorImpl("mail_repetido", "Ya hay un usuario con ese mail en el proyecto.")
+    u = ImplUsuario(proyecto_id=proyecto_id, nombre=nombre, mail=mail,
+                    clave_hash=_auth_impl.hashear_clave(clave), debe_cambiar_clave=True, activo=True)
+    s.add(u)
+    try:
+        s.flush()
+    except IntegrityError:
+        s.rollback()
+        raise implementacion.ErrorImpl("mail_repetido", "Ya hay un usuario con ese mail en el proyecto.")
+    _impl_evento(s, proyecto_id, actor, "usuario_alta", detalle={"usuario_id": u.id, "mail": mail},
+                 solo_equipo=True)
+    s.commit()
+    s.refresh(u)
+    return u
+
+
+# Hash de relleno: con un mail que no existe se verifica igual contra algo, así
+# el tiempo de respuesta no dice si la cuenta existe.
+_IMPL_HASH_RELLENO = ""
+
+
+def _impl_relleno() -> str:
+    global _IMPL_HASH_RELLENO
+    if not _IMPL_HASH_RELLENO:
+        _IMPL_HASH_RELLENO = _auth_impl.hashear_clave(secrets.token_hex(8))
+    return _IMPL_HASH_RELLENO
+
+
+def impl_login(s: Session, mail: str, clave: str) -> Optional[ImplUsuario]:
+    """Mail + clave. El mail es único por proyecto, no entre proyectos: si hay
+    varios con el mismo mail, entra el primero cuya clave coincide. Devuelve el
+    usuario activo (aunque deba cambiar la clave: quien llama decide), o None.
+    Re-hashea si el costo del hash quedó viejo."""
+    mail = _L(mail).lower()[:implementacion.TOPE_MAIL + 1]
+    clave = _L(clave)[:implementacion.TOPE_CLAVE + 1]
+    filas = list(s.exec(select(ImplUsuario).where(ImplUsuario.mail == mail)
+                        .order_by(ImplUsuario.id)).all()) if mail else []
+    if not filas:
+        _auth_impl.verificar_clave(clave, _impl_relleno())
+        return None
+    for u in filas:
+        proyecto = s.get(ImplProyecto, u.proyecto_id)
+        if _auth_impl.verificar_clave(clave, u.clave_hash) and u.activo and proyecto and proyecto.activo:
+            if _auth_impl.necesita_rehash(u.clave_hash):
+                u.clave_hash = _auth_impl.hashear_clave(clave)
+                s.add(u)
+                s.commit()
+                s.refresh(u)
+            return u
+    return None
+
+
+def impl_usuario_cambiar_clave(s: Session, usuario_id: int, clave_actual: str, clave_nueva: str) -> Optional[ImplUsuario]:
+    """Primer ingreso o cambio propio: verifica la actual, exige la nueva de 8+
+    y distinta, y apaga la bandera. None si el usuario no existe / está inactivo
+    / la clave actual no es la suya (quien llama distingue con impl_login)."""
+    u = s.get(ImplUsuario, usuario_id)
+    clave_actual = _L(clave_actual)[:implementacion.TOPE_CLAVE + 1]
+    if not u or not u.activo or not _auth_impl.verificar_clave(clave_actual, u.clave_hash):
+        return None
+    nueva = _L(clave_nueva)
+    if len(nueva) < implementacion.CLAVE_MINIMA:
+        raise implementacion.ErrorImpl(
+            "clave", f"La clave nueva tiene que tener al menos {implementacion.CLAVE_MINIMA} caracteres.")
+    implementacion.exigir_largo(nueva, implementacion.TOPE_CLAVE, "La clave nueva")
+    if nueva == clave_actual:
+        raise implementacion.ErrorImpl("clave_igual", "Elegí una clave distinta de la actual.")
+    u.clave_hash, u.debe_cambiar_clave = _auth_impl.hashear_clave(nueva), False
+    s.add(u)
+    s.commit()
+    s.refresh(u)
+    return u
+
+
+def impl_usuario_restablecer(s: Session, proyecto_id: int, usuario_id: int, actor):
+    """Clave transitoria al azar: se devuelve UNA vez junto al usuario y el
+    próximo ingreso obliga a elegir una propia. None si no es de ese proyecto."""
+    u = impl_usuario(s, proyecto_id, usuario_id)
+    if not u:
+        return None
+    clave = secrets.token_urlsafe(8)
+    u.clave_hash, u.debe_cambiar_clave = _auth_impl.hashear_clave(clave), True
+    s.add(u)
+    _impl_evento(s, proyecto_id, actor, "usuario_clave", detalle={"usuario_id": u.id}, solo_equipo=True)
+    s.commit()
+    s.refresh(u)
+    return u, clave
+
+
+def impl_usuario_activar(s: Session, proyecto_id: int, usuario_id: int, activo: bool, actor) -> Optional[ImplUsuario]:
+    u = impl_usuario(s, proyecto_id, usuario_id)
+    if not u:
+        return None
+    if u.activo != bool(activo):
+        u.activo = bool(activo)
+        s.add(u)
+        _impl_evento(s, proyecto_id, actor, "usuario_estado",
+                     detalle={"usuario_id": u.id, "activo": bool(activo)}, solo_equipo=True)
+    s.commit()
+    s.refresh(u)
+    return u
+
+
+# =====================================================================
+# Mesa de implementación: bloques 3 y 4 (vistas, plan editable, exportación)
+# =====================================================================
+def _impl_like(texto: str) -> str:
+    """El patrón de un LIKE con los comodines del usuario neutralizados."""
+    limpio = texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{limpio}%"
+
+
+def _impl_condiciones_por_codigo(s: Session, proyecto_id: int, lado: str, q: str) -> list:
+    """Si `q` es un código entero de un mensaje, un archivo o un hito, las
+    tarjetas a las que pertenece (el sindicato no encuentra lo interno)."""
+    d = implementacion.parsear_codigo(q)
+    if not d or d["tipo"] == "tarjeta":
+        return []
+    if d["interno"] and not implementacion.puede_ver_nota_interna(lado):
+        return []                         # un código interno, para el sindicato, es uno que no existe
+    if d["tipo"] == "hito":
+        return [ImplTarjeta.hito_id.in_(select(ImplHito.id).where(
+            ImplHito.proyecto_id == proyecto_id, ImplHito.codigo == d["codigo"]))]
+    ve = implementacion.puede_ver_nota_interna(lado)
+    internos = select(ImplMensaje.id).where(ImplMensaje.proyecto_id == proyecto_id,
+                                            ImplMensaje.solo_equipo == True)             # noqa: E712
+    if d["tipo"] == "archivo":
+        sub = select(ImplArchivo.tarjeta_id).where(ImplArchivo.proyecto_id == proyecto_id,
+                                                   ImplArchivo.codigo == d["codigo"])
+        if not ve:
+            sub = sub.where(or_(ImplArchivo.mensaje_id.is_(None), ImplArchivo.mensaje_id.not_in(internos)))
+        return [ImplTarjeta.id.in_(sub)]
+    sub = select(ImplMensaje.tarjeta_id).where(ImplMensaje.proyecto_id == proyecto_id,
+                                               ImplMensaje.orden == d["orden"],
+                                               ImplMensaje.solo_equipo == d["interno"])
+    return [and_(ImplTarjeta.codigo == d["base"], ImplTarjeta.id.in_(sub))]
+
+
+def impl_buscar_tarjetas(s: Session, proyecto_id: int, lado: str, vista: str = "todas", estado: str = None,
+                         tipo: str = None, etapa_id: int = None, q: str = "") -> list:
+    """Las tarjetas del proyecto para una vista. `vista="pendientes"` deja las
+    que esperan a `lado`. `q` busca en el título, en el número (#12) y en el
+    texto de los mensajes: el sindicato SOLO busca en los mensajes que ve (una
+    palabra de una nota interna no puede delatar que existe)."""
+    consulta = select(ImplTarjeta).where(ImplTarjeta.proyecto_id == proyecto_id)
+    if vista == "pendientes":
+        consulta = consulta.where(ImplTarjeta.lado_que_espera == lado)
+    if estado:
+        consulta = consulta.where(ImplTarjeta.estado == estado)
+    if tipo:
+        consulta = consulta.where(ImplTarjeta.tipo == tipo)
+    if etapa_id:
+        consulta = consulta.where(ImplTarjeta.etapa_id == etapa_id)
+    q = _L(q)[:100]
+    if q:
+        patron = _impl_like(q)
+        condiciones = [ImplTarjeta.titulo.ilike(patron, escape="\\"),
+                       ImplTarjeta.codigo.ilike(patron, escape="\\")]
+        solo_digitos = q.lstrip("#")
+        if solo_digitos.isascii() and solo_digitos.isdigit() and int(solo_digitos) <= implementacion.MAX_ID:
+            condiciones.append(ImplTarjeta.numero == int(solo_digitos))
+        condiciones += _impl_condiciones_por_codigo(s, proyecto_id, lado, q)
+        en_mensajes = select(ImplMensaje.tarjeta_id).where(
+            ImplMensaje.proyecto_id == proyecto_id, ImplMensaje.texto.ilike(patron, escape="\\"))
+        if not implementacion.puede_ver_nota_interna(lado):
+            en_mensajes = en_mensajes.where(ImplMensaje.solo_equipo == False)         # noqa: E712
+        condiciones.append(ImplTarjeta.id.in_(en_mensajes))
+        consulta = consulta.where(or_(*condiciones))
+    return list(s.exec(consulta.order_by(ImplTarjeta.actualizada.desc(), ImplTarjeta.id.desc())).all())
+
+
+def impl_conteos(s: Session, proyecto_id: int, lado: str, tarjeta_ids: list) -> tuple:
+    """({tarjeta_id: mensajes}, {tarjeta_id: archivos vigentes}) según quién
+    mira: el sindicato no cuenta lo interno."""
+    if not tarjeta_ids:
+        return {}, {}
+    ve = implementacion.puede_ver_nota_interna(lado)
+    qm = select(ImplMensaje.tarjeta_id, func.count()).where(
+        ImplMensaje.proyecto_id == proyecto_id, ImplMensaje.tarjeta_id.in_(tarjeta_ids))
+    qa = select(ImplArchivo.tarjeta_id, func.count()).where(
+        ImplArchivo.proyecto_id == proyecto_id, ImplArchivo.tarjeta_id.in_(tarjeta_ids),
+        ImplArchivo.borrado_en == "")
+    if not ve:
+        internos = select(ImplMensaje.id).where(ImplMensaje.proyecto_id == proyecto_id,
+                                                ImplMensaje.solo_equipo == True)      # noqa: E712
+        qm = qm.where(ImplMensaje.solo_equipo == False)                              # noqa: E712
+        qa = qa.where(or_(ImplArchivo.mensaje_id.is_(None), ImplArchivo.mensaje_id.not_in(internos)))
+    return (dict(s.exec(qm.group_by(ImplMensaje.tarjeta_id)).all()),
+            dict(s.exec(qa.group_by(ImplArchivo.tarjeta_id)).all()))
+
+
+def impl_resumen(s: Session, proyecto_id: int, lado: str) -> dict:
+    """Los indicadores de arriba: pendientes (me tocan), esperan al otro lado,
+    con fecha límite y vencidas (solo tarjetas abiertas) y el avance del plan."""
+    abiertas = implementacion.ESTADOS_ABIERTOS
+    hoy = fechas.hoy_texto()
+
+    def contar(*condiciones) -> int:
+        return int(s.exec(select(func.count()).select_from(ImplTarjeta).where(
+            ImplTarjeta.proyecto_id == proyecto_id, ImplTarjeta.estado.in_(abiertas), *condiciones)).one())
+
+    etapas = impl_avance(s, proyecto_id)
+    total = sum(e["total"] for e in etapas)
+    hechos = sum(e["hechos"] for e in etapas)
+    return {
+        "hoy": hoy,
+        "pendientes": contar(ImplTarjeta.lado_que_espera == lado),
+        "esperan_otro": contar(ImplTarjeta.lado_que_espera == implementacion.otro_lado(lado)),
+        "con_fecha": contar(ImplTarjeta.fecha_limite != ""),
+        "vencidas": contar(ImplTarjeta.fecha_limite != "", ImplTarjeta.fecha_limite < hoy),
+        "plan_pct": implementacion.porcentaje(hechos, total),
+        "etapas": [{"id": e["etapa_id"], "nombre": e["nombre"], "orden": e["orden"], "total": e["total"],
+                    "hechos": e["hechos"], "pct": e["porcentaje"], "tarjetas_abiertas": e["tarjetas_abiertas"]}
+                   for e in etapas],
+    }
+
+
+def impl_plan(s: Session, proyecto_id: int) -> list:
+    """Etapas con sus hitos y las tarjetas que cuelgan de cada hito."""
+    hitos = list(s.exec(select(ImplHito).where(ImplHito.proyecto_id == proyecto_id)
+                        .order_by(ImplHito.etapa_id, ImplHito.orden, ImplHito.id)).all())
+    tarjetas = {}
+    for t in s.exec(select(ImplTarjeta).where(ImplTarjeta.proyecto_id == proyecto_id,
+                                              ImplTarjeta.hito_id.is_not(None))
+                    .order_by(ImplTarjeta.numero)).all():
+        tarjetas.setdefault(t.hito_id, []).append({"numero": t.numero, "codigo": t.codigo, "titulo": t.titulo,
+                                                   "estado": t.estado})
+    por_etapa = {}
+    for h in hitos:
+        por_etapa.setdefault(h.etapa_id, []).append({
+            "id": h.id, "codigo": h.codigo, "texto": h.texto, "orden": h.orden, "hecho": h.hecho,
+            "hecho_por": h.hecho_por,
+            "hecho_en": h.hecho_en, "tarjetas": tarjetas.get(h.id, [])})
+    salida = []
+    for e in impl_etapas(s, proyecto_id):
+        lista = por_etapa.get(e.id, [])
+        salida.append({"id": e.id, "nombre": e.nombre, "orden": e.orden,
+                       "fecha_desde": e.fecha_desde, "fecha_hasta": e.fecha_hasta,
+                       "pct": implementacion.porcentaje(sum(1 for h in lista if h["hecho"]), len(lista)),
+                       "hitos": lista})
+    return salida
+
+
+def _impl_exigir_equipo(actor) -> "implementacion.Actor":
+    a = _impl_actor(actor)
+    if a.lado != implementacion.EQUIPO:
+        raise implementacion.ErrorImpl("sin_permiso", "El plan lo edita el equipo.")
+    return a
+
+
+def _impl_hito(s: Session, proyecto_id: int, hito_id: int, bloquear: bool = True) -> Optional[ImplHito]:
+    q = select(ImplHito).where(ImplHito.id == hito_id, ImplHito.proyecto_id == proyecto_id)
+    return s.exec(q.with_for_update().execution_options(populate_existing=True) if bloquear else q).first()
+
+
+def impl_editar_hito(s: Session, proyecto_id: int, hito_id: int, actor, texto: str = None,
+                     orden: int = None, commit: bool = True) -> Optional[ImplHito]:
+    """Cambia el texto y/o la posición (1..n dentro de su etapa). Solo equipo.
+    Valida todo ANTES de escribir; con `commit=False` queda en la transacción
+    de quien llama."""
+    a = _impl_exigir_equipo(actor)
+    h = _impl_hito(s, proyecto_id, hito_id)
+    if not h:
+        return None
+    if texto is not None:
+        texto = _L(texto)
+        if not texto:
+            raise implementacion.ErrorImpl("texto", "El hito necesita un texto.")
+        implementacion.exigir_largo(texto, implementacion.TOPE_HITO, "El hito")
+        if texto != h.texto:
+            h.texto = texto
+            s.add(h)
+            _impl_evento(s, proyecto_id, a, "hito_editar", detalle={"hito_id": h.id, "texto": texto})
+    if orden is not None:
+        # La etapa se bloquea: reordenar y sumar un hito no se pisan (QA-16).
+        s.exec(select(ImplEtapa.id).where(ImplEtapa.id == h.etapa_id).with_for_update().execution_options(populate_existing=True)).first()
+        hermanos = list(s.exec(select(ImplHito).where(ImplHito.proyecto_id == proyecto_id,
+                                                      ImplHito.etapa_id == h.etapa_id)
+                               .order_by(ImplHito.orden, ImplHito.id)).all())
+        hermanos = [x for x in hermanos if x.id != h.id]
+        pos = max(1, min(int(orden), len(hermanos) + 1))
+        hermanos.insert(pos - 1, h)
+        for i, x in enumerate(hermanos, start=1):
+            if x.orden != i:
+                x.orden = i
+                s.add(x)
+    if commit:
+        s.commit()
+        s.refresh(h)
+    else:
+        s.flush()
+    return h
+
+
+def impl_borrar_hito(s: Session, proyecto_id: int, hito_id: int, actor) -> bool:
+    """Quita el hito (las tarjetas que lo nombraban quedan sin hito) y deja el
+    evento con su texto. False si no es de este proyecto."""
+    a = _impl_exigir_equipo(actor)
+    h = _impl_hito(s, proyecto_id, hito_id)
+    if not h:
+        return False
+    s.exec(sa_update(ImplTarjeta).where(ImplTarjeta.proyecto_id == proyecto_id,
+                                        ImplTarjeta.hito_id == h.id).values(hito_id=None))
+    _impl_evento(s, proyecto_id, a, "hito_borrar", detalle={"hito_id": h.id, "texto": h.texto, "codigo": h.codigo})
+    s.exec(sa_delete(ImplRelacion).where(
+        ImplRelacion.proyecto_id == proyecto_id,
+        or_(and_(ImplRelacion.origen_tipo == "hito", ImplRelacion.origen_id == h.id),
+            and_(ImplRelacion.destino_tipo == "hito", ImplRelacion.destino_id == h.id))))
+    s.delete(h)
+    s.commit()
+    return True
+
+
+def impl_renombrar_etapa(s: Session, proyecto_id: int, etapa_id: int, actor, nombre: str) -> Optional[ImplEtapa]:
+    a = _impl_exigir_equipo(actor)
+    et = s.exec(select(ImplEtapa).where(ImplEtapa.id == etapa_id, ImplEtapa.proyecto_id == proyecto_id)
+                .with_for_update().execution_options(populate_existing=True)).first()
+    if not et:
+        return None
+    nombre = _L(nombre)
+    if not nombre or len(nombre) > 80:
+        raise implementacion.ErrorImpl("nombre", "La etapa necesita un nombre de hasta 80 caracteres.")
+    if nombre != et.nombre:
+        _impl_evento(s, proyecto_id, a, "etapa_renombrar", detalle={"etapa_id": et.id, "antes": et.nombre,
+                                                                    "despues": nombre})
+        et.nombre = nombre
+        s.add(et)
+    s.commit()
+    s.refresh(et)
+    return et
+
+
+def impl_fechar_plan(s: Session, proyecto_id: int, actor, fechas_etapas: list,
+                     acordadas: bool = None) -> bool:
+    """Pone (o borra) las fechas de las fases. `fechas_etapas` = [{id, desde, hasta}];
+    vacío = sin fecha. Todo o nada: se valida TODO antes de escribir. Solo equipo.
+    False si el proyecto no existe; una etapa ajena es ErrorImpl("etapa")."""
+    a = _impl_exigir_equipo(actor)
+    proy = s.exec(select(ImplProyecto).where(ImplProyecto.id == proyecto_id).with_for_update().execution_options(populate_existing=True)).first()
+    if not proy:
+        return False
+    etapas = {e.id: e for e in s.exec(select(ImplEtapa).where(ImplEtapa.proyecto_id == proyecto_id)
+                                      .with_for_update().execution_options(populate_existing=True)).all()}
+    if not isinstance(fechas_etapas, list):
+        raise implementacion.ErrorImpl("fechas", "Las fechas vienen como una lista de fases.")
+    nuevas = {}
+    for f in fechas_etapas:
+        if not isinstance(f, dict):
+            raise implementacion.ErrorImpl("fechas", "Cada fase tiene que traer id, desde y hasta.")
+        crudo = f.get("id")
+        if isinstance(crudo, bool) or not isinstance(crudo, (int, str)):
+            raise implementacion.ErrorImpl("etapa", "Fase inválida.")
+        try:
+            eid = int(crudo)
+        except ValueError:
+            raise implementacion.ErrorImpl("etapa", "Fase inválida.")
+        if eid not in etapas:
+            raise implementacion.ErrorImpl("etapa", "Una de las fases no es de este proyecto.")
+        if eid in nuevas:
+            raise implementacion.ErrorImpl("fechas", "Una fase viene repetida.")
+        desde, hasta = implementacion.validar_fechas_fase(f.get("desde"), f.get("hasta"), etapas[eid].nombre)
+        nuevas[eid] = (desde, hasta)
+    if acordadas is not None and not isinstance(acordadas, bool):
+        raise implementacion.ErrorImpl("fechas", "«Acordadas» es sí o no.")
+    final = [nuevas.get(i, (e.fecha_desde, e.fecha_hasta)) for i, e in etapas.items()]
+    if implementacion.semanas_del_plan(final) > implementacion.MAX_SEMANAS_PLAN:
+        raise implementacion.ErrorImpl("fechas", "El plan abarca demasiado tiempo: revisá las fechas.")
+    cambios = []
+    for eid, (desde, hasta) in nuevas.items():
+        e = etapas[eid]
+        if (e.fecha_desde, e.fecha_hasta) != (desde, hasta):
+            cambios.append({"etapa_id": eid, "nombre": e.nombre, "antes": [e.fecha_desde, e.fecha_hasta],
+                            "despues": [desde, hasta]})
+            e.fecha_desde, e.fecha_hasta = desde, hasta
+            s.add(e)
+    cambio_acordadas = acordadas is not None and bool(acordadas) != bool(proy.fechas_acordadas)
+    if cambio_acordadas:
+        proy.fechas_acordadas = bool(acordadas)
+        s.add(proy)
+    if cambios or cambio_acordadas:
+        _impl_evento(s, proyecto_id, a, "plan_fechas",
+                     detalle={"cambios": cambios, "acordadas": bool(proy.fechas_acordadas)})
+    s.commit()
+    return True
+
+
+def impl_cargar_hitos_semilla(s: Session, proyecto_id: int, actor, fases: list) -> Optional[int]:
+    """Carga los hitos de `fases` [(etapa, [textos])] en un proyecto SIN hitos
+    (las etapas se emparejan por nombre; una que no existe se crea al final).
+    Devuelve cuántos cargó; None si el proyecto no existe."""
+    a = _impl_exigir_equipo(actor)
+    if not s.exec(select(ImplProyecto).where(ImplProyecto.id == proyecto_id).with_for_update().execution_options(populate_existing=True)).first():
+        return None
+    if s.exec(select(func.count()).select_from(ImplHito).where(ImplHito.proyecto_id == proyecto_id)).one():
+        raise implementacion.ErrorImpl("con_hitos", "El proyecto ya tiene hitos: no se pisan.")
+    etapas = {e.nombre.strip().lower(): e for e in impl_etapas(s, proyecto_id)}
+    cantidad = 0
+    for nombre, textos in fases:
+        et = etapas.get(nombre.strip().lower())
+        if et is None:
+            et = ImplEtapa(proyecto_id=proyecto_id, nombre=nombre, orden=len(etapas) + 1)
+            s.add(et)
+            s.flush()
+            etapas[nombre.strip().lower()] = et
+        for orden, texto in enumerate(textos, start=1):
+            s.add(ImplHito(proyecto_id=proyecto_id, etapa_id=et.id, texto=texto, orden=orden,
+                           codigo=_impl_codigo_nuevo(s, proyecto_id, implementacion.PREFIJO_HITO)))
+            s.flush()
+            cantidad += 1
+    _impl_evento(s, proyecto_id, a, "hitos_semilla", detalle={"cantidad": cantidad})
+    s.commit()
+    return cantidad
+
+
+def impl_aprobaciones_registro(s: Session, proyecto_id: int) -> list:
+    """`impl_aprobaciones` más el texto con que se resolvió (el mensaje que
+    acompañó la aprobación o el rechazo; nunca una nota interna)."""
+    filas = impl_aprobaciones(s, proyecto_id)
+    ids = [f["tarjeta_id"] for f in filas if f["resuelta_en"]]
+    textos = {}
+    if ids:
+        for ev in s.exec(select(ImplEvento).where(ImplEvento.proyecto_id == proyecto_id,
+                                                  ImplEvento.tarjeta_id.in_(ids),
+                                                  ImplEvento.accion == "resolver")
+                         .order_by(ImplEvento.id)).all():
+            mid = (ev.detalle or {}).get("mensaje_id")
+            if mid:
+                m = s.exec(select(ImplMensaje).where(ImplMensaje.id == mid, ImplMensaje.proyecto_id == proyecto_id,
+                                                     ImplMensaje.solo_equipo == False)).first()   # noqa: E712
+                if m:
+                    textos[ev.tarjeta_id] = m.texto
+    for f in filas:
+        f["texto"] = textos.get(f["tarjeta_id"], "")
+    return filas
+
+
+def impl_exportacion(s: Session, proyecto_id: int, actor) -> Optional[dict]:
+    """Todo lo del proyecto para la exportación (solo equipo): proyecto, etapas,
+    hitos, tarjetas, mensajes (internos incluidos), eventos, descargas y la
+    lista de archivos SIN bytes. Deja el evento «exportar». None si no existe."""
+    a = _impl_exigir_equipo(actor)
+    proy = impl_proyecto(s, proyecto_id)
+    if not proy:
+        return None
+    def todo(modelo, orden):
+        q = select(modelo).where(modelo.proyecto_id == proyecto_id)
+        if modelo is ImplArchivo:
+            q = q.options(*_sin_bytes(ImplArchivo))
+        return list(s.exec(q.order_by(orden)).all())
+    datos = {
+        "proyecto": proy, "etapas": impl_etapas(s, proyecto_id),
+        "hitos": todo(ImplHito, ImplHito.id), "tarjetas": todo(ImplTarjeta, ImplTarjeta.numero),
+        "mensajes": todo(ImplMensaje, ImplMensaje.id), "eventos": todo(ImplEvento, ImplEvento.id),
+        "descargas": todo(ImplDescarga, ImplDescarga.id), "archivos": todo(ImplArchivo, ImplArchivo.id),
+        "lecturas": todo(ImplLecturaAviso, ImplLecturaAviso.id),
+        "relaciones": todo(ImplRelacion, ImplRelacion.id), "contadores": todo(ImplContador, ImplContador.id),
+        "usuarios": todo(ImplUsuario, ImplUsuario.id),
+        "aprobaciones": impl_aprobaciones_registro(s, proyecto_id),
+    }
+    _impl_evento(s, proyecto_id, a, "exportar", detalle={"tarjetas": len(datos["tarjetas"]),
+                                                         "archivos": len(datos["archivos"])}, solo_equipo=True)
+    s.commit()
+    return datos
+
+
+def impl_bytes_archivo(s: Session, proyecto_id: int, archivo_id: int) -> bytes:
+    """Los bytes de un archivo del proyecto (para la exportación; no registra
+    una descarga: la exportación entera deja su propio evento)."""
+    return bytes(s.exec(select(ImplArchivo.datos).where(
+        ImplArchivo.id == archivo_id, ImplArchivo.proyecto_id == proyecto_id)).first() or b"")
+
+
+# =====================================================================
+# Mesa de implementación: códigos y relaciones (I12, I13, I14)
+# =====================================================================
+def impl_tarjeta_por_codigo_o_id(s: Session, proyecto_id: int, valor) -> Optional[ImplTarjeta]:
+    """La tarjeta del proyecto por su id (solo dígitos) o por su código (PE0004,
+    también el de uno de sus mensajes, PE0004-3). None si no es de este proyecto."""
+    texto = _L(valor if valor is not None else "")
+    if texto.isascii() and texto.isdigit():
+        n = int(texto)
+        return _impl_tarjeta(s, proyecto_id, n) if n <= implementacion.MAX_ID else None
+    d = implementacion.parsear_codigo(texto)
+    if not d or d["tipo"] not in ("tarjeta", "mensaje"):
+        return None
+    return s.exec(select(ImplTarjeta).where(ImplTarjeta.proyecto_id == proyecto_id,
+                                            ImplTarjeta.codigo == d["base"])).first()
+
+
+def _impl_claves_de_codigos(s: Session, proyecto_id: int, codigos: list) -> dict:
+    """{código canónico: (tipo, id)} de lo que EXISTE en este proyecto. Lo de
+    otro proyecto o inexistente simplemente no está en el resultado."""
+    analizados = [d for d in (implementacion.parsear_codigo(c) for c in codigos) if d]
+    salida = {}
+    bases = {d["base"] for d in analizados if d["tipo"] in ("tarjeta", "mensaje")}
+    tarjetas = {}
+    if bases:
+        tarjetas = {c: i for c, i in s.exec(select(ImplTarjeta.codigo, ImplTarjeta.id).where(
+            ImplTarjeta.proyecto_id == proyecto_id, ImplTarjeta.codigo.in_(bases))).all()}
+    for d in analizados:
+        if d["tipo"] == "tarjeta" and d["codigo"] in tarjetas:
+            salida[d["codigo"]] = ("tarjeta", tarjetas[d["codigo"]])
+        elif d["tipo"] == "mensaje" and d["base"] in tarjetas:
+            mid = s.exec(select(ImplMensaje.id).where(
+                ImplMensaje.proyecto_id == proyecto_id, ImplMensaje.tarjeta_id == tarjetas[d["base"]],
+                ImplMensaje.orden == d["orden"], ImplMensaje.solo_equipo == d["interno"])).first()
+            if mid:
+                salida[d["codigo"]] = ("mensaje", mid)
+    for tipo, modelo in (("archivo", ImplArchivo), ("hito", ImplHito)):
+        cods = {d["codigo"] for d in analizados if d["tipo"] == tipo}
+        if cods:
+            for c, i in s.exec(select(modelo.codigo, modelo.id).where(
+                    modelo.proyecto_id == proyecto_id, modelo.codigo.in_(cods))).all():
+                salida[c] = (tipo, i)
+    return salida
+
+
+def _impl_codigo_mensaje(codigo_tarjeta: str, orden: int, interno: bool = False) -> str:
+    return implementacion.codigo_mensaje(codigo_tarjeta, orden, interno)
+
+
+def _impl_cargar_cosas(s: Session, proyecto_id: int, claves) -> dict:
+    """{(tipo, id): info} de lo pedido, solo del proyecto. `info` = tipo, id,
+    codigo, titulo, estado, tarjeta_id, enlace e `interno` (existe solo para
+    el equipo: un mensaje que es nota interna, o un archivo adjunto a una)."""
+    por_tipo = {}
+    for tipo, i in claves:
+        por_tipo.setdefault(tipo, set()).add(i)
+    enlace = lambda c: implementacion.enlace_codigo(proyecto_id, c)       # noqa: E731
+    salida, tarjetas = {}, {}
+
+    def tarjetas_de(ids):
+        faltan = [i for i in ids if i not in tarjetas]
+        if faltan:
+            for t in s.exec(select(ImplTarjeta).where(ImplTarjeta.proyecto_id == proyecto_id,
+                                                      ImplTarjeta.id.in_(faltan))).all():
+                tarjetas[t.id] = t
+    if por_tipo.get("tarjeta"):
+        tarjetas_de(por_tipo["tarjeta"])
+        for i in por_tipo["tarjeta"]:
+            t = tarjetas.get(i)
+            if t:
+                salida[("tarjeta", i)] = {"tipo": "tarjeta", "id": t.id, "codigo": t.codigo, "titulo": t.titulo,
+                                          "estado": t.estado, "tarjeta_id": t.id, "interno": False,
+                                          "enlace": enlace(t.codigo)}
+    if por_tipo.get("mensaje"):
+        mensajes = list(s.exec(select(ImplMensaje).where(ImplMensaje.proyecto_id == proyecto_id,
+                                                         ImplMensaje.id.in_(por_tipo["mensaje"]))).all())
+        tarjetas_de({m.tarjeta_id for m in mensajes})
+        for m in mensajes:
+            t = tarjetas.get(m.tarjeta_id)
+            if t:
+                c = _impl_codigo_mensaje(t.codigo, m.orden, bool(m.solo_equipo))
+                salida[("mensaje", m.id)] = {"tipo": "mensaje", "id": m.id, "codigo": c, "titulo": t.titulo,
+                                             "estado": t.estado, "tarjeta_id": t.id, "interno": bool(m.solo_equipo),
+                                             "enlace": enlace(c)}
+    if por_tipo.get("archivo"):
+        archivos = list(s.exec(select(ImplArchivo).options(*_sin_bytes(ImplArchivo)).where(
+            ImplArchivo.proyecto_id == proyecto_id, ImplArchivo.id.in_(por_tipo["archivo"]))).all())
+        ids_m = {a.mensaje_id for a in archivos if a.mensaje_id}
+        internos = set(s.exec(select(ImplMensaje.id).where(
+            ImplMensaje.proyecto_id == proyecto_id, ImplMensaje.id.in_(ids_m),
+            ImplMensaje.solo_equipo == True)).all()) if ids_m else set()         # noqa: E712
+        for a in archivos:
+            salida[("archivo", a.id)] = {"tipo": "archivo", "id": a.id, "codigo": a.codigo, "titulo": a.nombre,
+                                         "estado": "borrado" if a.borrado_en else "vigente",
+                                         "tarjeta_id": a.tarjeta_id, "interno": a.mensaje_id in internos,
+                                         "enlace": enlace(a.codigo)}
+    if por_tipo.get("hito"):
+        for h in s.exec(select(ImplHito).where(ImplHito.proyecto_id == proyecto_id,
+                                               ImplHito.id.in_(por_tipo["hito"]))).all():
+            salida[("hito", h.id)] = {"tipo": "hito", "id": h.id, "codigo": h.codigo, "titulo": h.texto,
+                                      "estado": "hecho" if h.hecho else "pendiente", "tarjeta_id": None,
+                                      "interno": False, "enlace": enlace(h.codigo)}
+    return salida
+
+
+def impl_relacionar(s: Session, proyecto_id: int, origen_tipo: str, origen_id: int, destino_tipo: str,
+                    destino_id: int, clase: str, actor, solo_equipo: bool = False) -> None:
+    """Anota una relación (sin commit: va en la transacción de quien la pide).
+    Única por (origen, destino, clase): repetirla no hace nada, salvo que la
+    nueva sea visible para el sindicato y la vieja no: entonces pasa a serlo."""
+    a = _impl_actor(actor)
+    if origen_tipo not in implementacion.TIPOS_REL or destino_tipo not in implementacion.TIPOS_REL \
+            or clase not in implementacion.CLASES_REL:
+        raise ValueError("Relación inválida.")
+    if (origen_tipo, origen_id) == (destino_tipo, destino_id):
+        return
+    s.exec(postgresql.insert(ImplRelacion.__table__).values(
+        proyecto_id=proyecto_id, origen_tipo=origen_tipo, origen_id=origen_id, destino_tipo=destino_tipo,
+        destino_id=destino_id, clase=clase, solo_equipo=bool(solo_equipo), creada_en=fechas.ahora_con_segundos(),
+        creada_por_lado=a.lado, creada_por_id=a.id, creada_por_nombre=a.nombre).on_conflict_do_nothing(
+        constraint="uq_implrelacion_par"))
+    if not solo_equipo:
+        s.exec(sa_update(ImplRelacion).where(
+            ImplRelacion.proyecto_id == proyecto_id, ImplRelacion.origen_tipo == origen_tipo,
+            ImplRelacion.origen_id == origen_id, ImplRelacion.destino_tipo == destino_tipo,
+            ImplRelacion.destino_id == destino_id, ImplRelacion.clase == clase,
+            ImplRelacion.solo_equipo == True).values(solo_equipo=False))      # noqa: E712
+
+
+def impl_registrar_menciones(s: Session, proyecto_id: int, origen_tipo: str, origen_id: int, textos: list,
+                             actor, interna: bool = False) -> int:
+    """Los códigos escritos en `textos` que EXISTEN en este proyecto quedan
+    como «menciona» desde el origen. Uno inexistente o de otro proyecto se
+    ignora en silencio. Una mención desde una nota interna, o hacia algo que
+    el sindicato no ve, nace `solo_equipo`. No se menciona a sí misma. Sin commit."""
+    codigos = []
+    for texto in textos:
+        for c in implementacion.extraer_codigos(texto):
+            if c not in codigos:
+                codigos.append(c)
+    if not codigos:
+        return 0
+    claves = _impl_claves_de_codigos(s, proyecto_id, codigos)
+    cosas = _impl_cargar_cosas(s, proyecto_id, set(claves.values()))
+    hechas = 0
+    for c in codigos:
+        info = cosas.get(claves.get(c))
+        if not info:
+            continue
+        if origen_tipo == "tarjeta" and info["tarjeta_id"] == origen_id and info["tipo"] in ("tarjeta", "mensaje"):
+            continue
+        impl_relacionar(s, proyecto_id, origen_tipo, origen_id, info["tipo"], info["id"], "menciona", actor,
+                        solo_equipo=bool(interna or info["interno"]))
+        hechas += 1
+    return hechas
+
+
+def impl_relacionadas(s: Session, proyecto_id: int, tipo: str, cosa_id: int, lado: str) -> list:
+    """El bloque «Relacionadas» de una tarjeta, un archivo o un hito, para
+    quien mira: [{id, clase, sentido (sale|entra), texto, tipo, codigo, titulo,
+    estado, enlace, via}]. `via` = el código del mensaje propio que participa
+    (vacío si es la cosa misma). Para el sindicato no viaja lo `solo_equipo`
+    ni lo que apunta a algo interno."""
+    propias = {(tipo, cosa_id): ""}
+    if tipo == "tarjeta":
+        t = _impl_tarjeta(s, proyecto_id, cosa_id)
+        if not t:
+            return []
+        for mid, orden, interno in s.exec(select(ImplMensaje.id, ImplMensaje.orden, ImplMensaje.solo_equipo).where(
+                ImplMensaje.proyecto_id == proyecto_id, ImplMensaje.tarjeta_id == cosa_id)).all():
+            propias[("mensaje", mid)] = _impl_codigo_mensaje(t.codigo, orden, bool(interno))
+    grupos = {}
+    for (tp, i) in propias:
+        grupos.setdefault(tp, []).append(i)
+    en_origen = or_(*[and_(ImplRelacion.origen_tipo == tp, ImplRelacion.origen_id.in_(ids))
+                      for tp, ids in grupos.items()])
+    en_destino = or_(*[and_(ImplRelacion.destino_tipo == tp, ImplRelacion.destino_id.in_(ids))
+                       for tp, ids in grupos.items()])
+    q = select(ImplRelacion).where(ImplRelacion.proyecto_id == proyecto_id, or_(en_origen, en_destino))
+    ve = implementacion.puede_ver_nota_interna(lado)
+    if not ve:
+        q = q.where(ImplRelacion.solo_equipo == False)                          # noqa: E712
+    filas = []
+    for r in s.exec(q.order_by(ImplRelacion.id)).all():
+        o, d = (r.origen_tipo, r.origen_id), (r.destino_tipo, r.destino_id)
+        if o in propias and d in propias:
+            continue
+        sale = o in propias
+        filas.append((r, "sale" if sale else "entra", d if sale else o, propias[o if sale else d]))
+    cosas = _impl_cargar_cosas(s, proyecto_id, {f[2] for f in filas})
+    salida = []
+    for r, sentido, otro, via in filas:
+        info = cosas.get(otro)
+        if not info or (info["interno"] and not ve):
+            continue
+        salida.append({"id": r.id, "clase": r.clase, "sentido": sentido,
+                       "texto": implementacion.texto_relacion(r.clase, sentido), "tipo": info["tipo"],
+                       "codigo": info["codigo"], "titulo": info["titulo"], "estado": info["estado"],
+                       "enlace": info["enlace"], "via": via})
+    return salida
+
+
+def impl_refs(s: Session, proyecto_id: int, textos: list, lado: str) -> list:
+    """Por cada texto, los códigos que nombra: [{codigo, tipo, enlace, existe}].
+    `existe` es lo que ESTE lector puede ver: un código inexistente, de otro
+    proyecto o interno (para el sindicato) sale igual, con existe=false y sin
+    enlace, así no se revela nada."""
+    por_texto = [implementacion.extraer_codigos(t) for t in textos]
+    todos = sorted({c for lista in por_texto for c in lista})
+    claves = _impl_claves_de_codigos(s, proyecto_id, todos) if todos else {}
+    cosas = _impl_cargar_cosas(s, proyecto_id, set(claves.values())) if claves else {}
+    ve = implementacion.puede_ver_nota_interna(lado)
+    salida = []
+    for lista in por_texto:
+        refs = []
+        for c in lista:
+            info = cosas.get(claves.get(c))
+            visible = bool(info) and (ve or not info["interno"])
+            refs.append({"codigo": c, "tipo": info["tipo"] if visible else implementacion.parsear_codigo(c)["tipo"],
+                         "enlace": info["enlace"] if visible else "", "existe": visible})
+        salida.append(refs)
+    return salida
+
+
+def impl_buscar_codigo(s: Session, proyecto_id: int, codigo: str, lado: str) -> Optional[dict]:
+    """El buscador único: un código a {tipo, codigo, enlace, id, tarjeta_id,
+    titulo}. None si no existe en este proyecto o el lector no lo puede ver."""
+    d = implementacion.parsear_codigo(codigo)
+    if not d:
+        return None
+    clave = _impl_claves_de_codigos(s, proyecto_id, [d["codigo"]]).get(d["codigo"])
+    info = _impl_cargar_cosas(s, proyecto_id, {clave}).get(clave) if clave else None
+    if not info or (info["interno"] and not implementacion.puede_ver_nota_interna(lado)):
+        return None
+    return {k: info[k] for k in ("tipo", "codigo", "enlace", "id", "tarjeta_id", "titulo")}
+
+
+def impl_ficha_archivo(s: Session, proyecto_id: int, archivo_id: int, lado: str) -> Optional[dict]:
+    """El archivo (sin bytes) con su tarjeta y lo que lo relaciona; None si no
+    es de este proyecto o es de una nota interna y pide el sindicato."""
+    arch = impl_archivo(s, proyecto_id, archivo_id)
+    if not arch or not _impl_archivo_visible(s, arch, lado):
+        return None
+    return {"archivo": arch, "tarjeta": _impl_tarjeta(s, proyecto_id, arch.tarjeta_id),
+            "relacionadas": impl_relacionadas(s, proyecto_id, "archivo", arch.id, lado)}
+
+
+# =====================================================================
+# XSII, Implementación inteligente: registro de decisiones e insumos (bloque 1)
+# =====================================================================
+# `PLAN_XSII.md` X15 a X18, contrato en docs/xsii/API.md. El estado de cada
+# tarea NO se guarda (lo calcula el motor): acá vive solo lo que decidió o
+# registró una persona del equipo. Como la Mesa, son datos REALES de Pruebas:
+# sin claves foráneas hacia el resto, fuera del clonado de la demo y del
+# borrado de un sindicato (prefijo `xsii`).
+import xsii as _xsii
+XSII_PREFIJO_TABLAS = _xsii.PREFIJO_TABLAS
+XSII_DECISIONES = ("confirmada", "completada_a_mano", "no_aplica", "pospuesta", "reabierta")
+XSII_MOTIVO_OBLIGATORIO = ("completada_a_mano", "no_aplica", "reabierta")
+XSII_ESTADOS_INSUMO = ("pedido", "recibido")
+XSII_MOTIVO_MIN, XSII_MOTIVO_MAX, XSII_NOTA_MAX = 5, 500, 500
+XSII_ROTULOS_DECISION = {"confirmada": "Confirmada", "completada_a_mano": "Completada a mano",
+                         "no_aplica": "No aplica", "pospuesta": "Pospuesta",
+                         "reabierta": "Marcada como pendiente"}
+
+
+class XsiiError(Exception):
+    """Un rechazo del registro de XSII: `estado` es el código HTTP que le toca
+    (400 dato inválido, 409 conflicto) y `mensaje` la frase para la persona."""
+    def __init__(self, estado: int, mensaje: str):
+        super().__init__(mensaje)
+        self.estado = estado
+        self.mensaje = mensaje
+
+
+class XsiiDecision(SQLModel, table=True):
+    """Una decisión de una persona del equipo sobre una tarea. Deshacer NO
+    borra: la fila queda con `activa=False` y quién y cuándo la deshizo."""
+    __table_args__ = (
+        Index("uq_xsiidecision_activa", "proyecto_id", "codigo", "tipo", unique=True,
+              postgresql_where=text("activa")),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int = Field(index=True)
+    codigo: str = ""
+    tipo: str = ""                            # confirmada | completada_a_mano | no_aplica | pospuesta | reabierta
+    motivo: str = ""
+    quien_id: int = 0
+    quien_nombre: str = ""
+    cuando: str = Field(default_factory=fechas.ahora_con_segundos)
+    activa: bool = True
+    deshecha_por_id: int = 0
+    deshecha_por_nombre: str = ""
+    deshecha_cuando: str = ""
+    deshecha_motivo: str = ""
+
+
+class XsiiInsumo(SQLModel, table=True):
+    """El registro de un insumo que entrega el cliente (pedido o recibido).
+    Registrar de nuevo reemplaza al activo: el anterior queda inactivo."""
+    __table_args__ = (
+        Index("uq_xsiiinsumo_activo", "proyecto_id", "clave", unique=True,
+              postgresql_where=text("activa")),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int = Field(index=True)
+    clave: str = ""
+    estado: str = "pedido"                    # pedido | recibido
+    tarjeta_id: Optional[int] = None          # ImplTarjeta del MISMO proyecto
+    archivo_id: Optional[int] = None          # ImplArchivo del MISMO proyecto
+    nota: str = ""
+    quien_id: int = 0
+    quien_nombre: str = ""
+    cuando: str = Field(default_factory=fechas.ahora_con_segundos)
+    activa: bool = True
+    retirado_por_id: int = 0
+    retirado_por_nombre: str = ""
+    retirado_cuando: str = ""
+
+
+class XsiiMovimiento(SQLModel, table=True):
+    """La traza de XSII: no se edita ni se borra. `texto` lo arma el servidor."""
+    __table_args__ = (Index("ix_xsiimovimiento_proyecto_codigo", "proyecto_id", "codigo"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int = Field(index=True)
+    codigo: str = ""                          # la tarea; vacío en lo de un insumo
+    clave_insumo: str = ""                    # el insumo, en sus movimientos
+    tipo: str = ""                            # decision | decision_deshecha | control_reverificado | insumo_pedido | insumo_recibido | insumo_retirado | insumo_reclamado | asistida_carga
+    texto: str = ""
+    cantidades: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    quien_id: int = 0
+    quien_nombre: str = ""
+    cuando: str = Field(default_factory=fechas.ahora_con_segundos)
+
+
+class XsiiHito(SQLModel, table=True):
+    """El vínculo entre un hito de la Mesa (`ImplHito`) y una tarea de XSII
+    (bloque 5). Un hito puede tener varias tareas y una tarea varios hitos.
+    Desenlazar NO borra: la fila queda con `activa=False`, quién y cuándo."""
+    __table_args__ = (
+        Index("uq_xsiihito_activo", "proyecto_id", "hito_id", "codigo", unique=True,
+              postgresql_where=text("activa")),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyecto_id: int = Field(index=True)
+    hito_id: int = 0                          # ImplHito del MISMO proyecto
+    codigo: str = ""                          # la tarea
+    quien_id: int = 0
+    quien_nombre: str = ""
+    cuando: str = Field(default_factory=fechas.ahora_con_segundos)
+    activa: bool = True
+    retirado_por_id: int = 0
+    retirado_por_nombre: str = ""
+    retirado_cuando: str = ""
+
+
+XSII_TABLAS = tuple(sorted(m.__tablename__ for m in (XsiiDecision, XsiiInsumo, XsiiMovimiento, XsiiHito)))
+
+event.listen(XsiiMovimiento, "before_update", _traza_inmutable)
+event.listen(XsiiMovimiento, "before_delete", _traza_inmutable)
+
+
+# Caracteres que no se ven aunque no sean espacios: el Braille en blanco y los
+# rellenos de Hangul. Con las categorías Cf, Cc, Cs, Zs, Zl y Zp no cuentan para
+# el largo mínimo de un motivo obligatorio.
+_XSII_INVISIBLES = frozenset("\u2800\u115f\u1160\u3164\uffa0")
+_XSII_CATEGORIAS_INVISIBLES = ("Cf", "Cc", "Cs", "Zs", "Zl", "Zp")
+
+
+def xsii_visibles(texto: str) -> int:
+    """Cuántos caracteres de `texto` se ven: sin espacios, sin controles ni
+    caracteres de formato (U+200B, U+FEFF, U+00AD...)."""
+    import unicodedata
+    return sum(1 for c in texto if c not in _XSII_INVISIBLES
+               and unicodedata.category(c) not in _XSII_CATEGORIAS_INVISIBLES)
+
+
+def xsii_motivo(motivo, obligatorio: bool) -> str:
+    texto = implementacion.limpiar_texto(motivo)
+    if len(texto) > XSII_MOTIVO_MAX:
+        raise XsiiError(400, f"El motivo admite hasta {XSII_MOTIVO_MAX} caracteres.")
+    if obligatorio and xsii_visibles(texto) < XSII_MOTIVO_MIN:
+        raise XsiiError(400, f"El motivo es obligatorio (al menos {XSII_MOTIVO_MIN} caracteres).")
+    return texto
+
+
+def _xsii_movimiento(s: Session, proyecto_id: int, actor, tipo: str, texto: str, codigo: str = "",
+                     clave_insumo: str = "", cantidades: dict = None) -> XsiiMovimiento:
+    a = _impl_actor(actor)
+    m = XsiiMovimiento(proyecto_id=proyecto_id, codigo=codigo, clave_insumo=clave_insumo, tipo=tipo,
+                       texto=texto, cantidades=cantidades or {}, quien_id=a.id, quien_nombre=a.nombre)
+    s.add(m)
+    return m
+
+
+def xsii_decisiones_activas(s: Session, proyecto_id: int) -> dict:
+    """{codigo: [{tipo, motivo, quien, cuando}, ...]}: las decisiones ACTIVAS,
+    del más viejo al más nuevo. Es la forma que come el motor."""
+    salida: dict = {}
+    for d in s.exec(select(XsiiDecision).where(XsiiDecision.proyecto_id == proyecto_id,
+                                               XsiiDecision.activa == True)    # noqa: E712
+                    .order_by(XsiiDecision.id)).all():
+        salida.setdefault(d.codigo, []).append(
+            {"tipo": d.tipo, "motivo": d.motivo, "quien": d.quien_nombre, "cuando": d.cuando})
+    return salida
+
+
+def xsii_insumos_activos(s: Session, proyecto_id: int) -> dict:
+    """{clave: XsiiInsumo} de los registros activos."""
+    return {i.clave: i for i in s.exec(select(XsiiInsumo).where(
+        XsiiInsumo.proyecto_id == proyecto_id, XsiiInsumo.activa == True)).all()}    # noqa: E712
+
+
+def xsii_tarjetas(s: Session, proyecto_id: int, ids) -> dict:
+    """{id: ImplTarjeta} de las tarjetas pedidas, solo las de ESTE proyecto."""
+    ids = [i for i in set(ids) if i]
+    if not ids:
+        return {}
+    return {t.id: t for t in s.exec(select(ImplTarjeta).where(
+        ImplTarjeta.proyecto_id == proyecto_id, ImplTarjeta.id.in_(ids))).all()}
+
+
+def _xsii_candado_de_tarea(s: Session, proyecto_id: int, codigo: str) -> None:
+    """Serializa las escrituras de decisiones de UNA tarea: el candado dura lo
+    que la transacción, así quien llega segundo espera y lee lo que el primero
+    dejó (el índice único parcial solo ve el mismo tipo, no las exclusiones)."""
+    s.exec(text("SELECT pg_advisory_xact_lock(hashtext(:clave))").bindparams(
+        clave=f"xsii:{proyecto_id}:{codigo}"))
+
+
+def xsii_decidir(s: Session, proyecto_id: int, actor, codigo: str, nombre_tarea: str,
+                 tipo: str, motivo="", revalidar=None) -> XsiiDecision:
+    """Registra la decisión y su movimiento en una transacción. Las reglas de
+    «se puede o no» según el estado de la tarea las decide quien llama (la
+    vista); acá van las del dato (tipo, motivo) y la unicidad: ya hay una
+    activa de ese tipo -> 409, también si dos pedidos llegan a la vez.
+    Adentro del candado de la tarea se leen las decisiones activas de nuevo y
+    `revalidar(tipos_activos)` (si se pasa) devuelve la frase del conflicto o
+    vacío: así dos decisiones incompatibles no pasan las dos sobre la misma foto."""
+    if tipo not in XSII_DECISIONES:
+        raise XsiiError(400, "El tipo de decisión no es válido.")
+    motivo = xsii_motivo(motivo, tipo in XSII_MOTIVO_OBLIGATORIO)
+    a = _impl_actor(actor)
+    _xsii_candado_de_tarea(s, proyecto_id, codigo)
+    activos = list(s.exec(select(XsiiDecision.tipo).where(
+        XsiiDecision.proyecto_id == proyecto_id, XsiiDecision.codigo == codigo,
+        XsiiDecision.activa == True)).all())                                  # noqa: E712
+    if tipo in activos:
+        raise XsiiError(409, f"Ya hay una decisión «{XSII_ROTULOS_DECISION[tipo]}» activa en esta tarea.")
+    if revalidar is not None and (frase := revalidar(activos)):
+        raise XsiiError(409, frase)
+    d = XsiiDecision(proyecto_id=proyecto_id, codigo=codigo, tipo=tipo, motivo=motivo,
+                     quien_id=a.id, quien_nombre=a.nombre)
+    s.add(d)
+    # «Marcar como pendiente» saca a la tarea de «hecha»: las decisiones que la daban
+    # por resuelta (confirmada, completada a mano) quedan inactivas, con quién y cuándo
+    # (no se borran). A la inversa, confirmar o completar a mano una tarea marcada como
+    # pendiente quita la marca. Todo en la misma transacción y bajo el mismo candado.
+    soltadas = {"reabierta": ("confirmada", "completada_a_mano"),
+                "confirmada": ("reabierta",), "completada_a_mano": ("reabierta",)}.get(tipo, ())
+    if soltadas:
+        motivo_suelta = {"reabierta": "La tarea se marcó como pendiente.",
+                         "confirmada": "La tarea se volvió a confirmar.",
+                         "completada_a_mano": "La tarea se completó a mano."}[tipo]
+        for previa in s.exec(select(XsiiDecision).where(
+                XsiiDecision.proyecto_id == proyecto_id, XsiiDecision.codigo == codigo,
+                XsiiDecision.tipo.in_(soltadas), XsiiDecision.activa == True)    # noqa: E712
+                .with_for_update()).all():
+            previa.activa = False
+            previa.deshecha_por_id, previa.deshecha_por_nombre = a.id, a.nombre
+            previa.deshecha_cuando, previa.deshecha_motivo = fechas.ahora_con_segundos(), motivo_suelta
+            s.add(previa)
+    frase = {"confirmada": f"Confirmó {nombre_tarea}",
+             "completada_a_mano": f"Completó a mano {nombre_tarea}",
+             "no_aplica": f"Declaró que no aplica {nombre_tarea}",
+             "pospuesta": f"Pospuso {nombre_tarea}",
+             "reabierta": f"Marcó como pendiente {nombre_tarea}"}[tipo]
+    _xsii_movimiento(s, proyecto_id, a, "decision", frase + (f": {motivo}" if motivo else ""), codigo=codigo)
+    try:
+        s.commit()
+    except IntegrityError:           # el índice único parcial decidió entre dos pedidos
+        s.rollback()
+        raise XsiiError(409, f"Ya hay una decisión «{XSII_ROTULOS_DECISION[tipo]}» activa en esta tarea.")
+    s.refresh(d)
+    return d
+
+
+def xsii_deshacer(s: Session, proyecto_id: int, actor, codigo: str, nombre_tarea: str,
+                  tipo: str, motivo="") -> XsiiDecision:
+    """Deja inactiva la decisión activa de ese tipo (no la borra). Sin activa -> 409."""
+    if tipo not in XSII_DECISIONES:
+        raise XsiiError(400, "El tipo de decisión no es válido.")
+    motivo = xsii_motivo(motivo, False)
+    a = _impl_actor(actor)
+    _xsii_candado_de_tarea(s, proyecto_id, codigo)
+    d = s.exec(select(XsiiDecision).where(
+        XsiiDecision.proyecto_id == proyecto_id, XsiiDecision.codigo == codigo,
+        XsiiDecision.tipo == tipo, XsiiDecision.activa == True)       # noqa: E712
+        .with_for_update()).first()
+    if d is None:
+        raise XsiiError(409, f"No hay una decisión «{XSII_ROTULOS_DECISION[tipo]}» activa para deshacer.")
+    d.activa = False
+    d.deshecha_por_id, d.deshecha_por_nombre = a.id, a.nombre
+    d.deshecha_cuando, d.deshecha_motivo = fechas.ahora_con_segundos(), motivo
+    s.add(d)
+    texto = (f"Quitó la marca de pendiente de {nombre_tarea}" if tipo == "reabierta"
+             else f"Deshizo «{XSII_ROTULOS_DECISION[tipo]}» de {nombre_tarea}")
+    _xsii_movimiento(s, proyecto_id, a, "decision_deshecha", texto + (f": {motivo}" if motivo else ""),
+                     codigo=codigo)
+    s.commit()
+    s.refresh(d)
+    return d
+
+
+XSII_REVERIFICAR_SEGUNDOS = 60
+
+
+def xsii_reverificar(s: Session, proyecto_id: int, actor, codigo: str, nombre_tarea: str,
+                     pasa: bool, estado: str, resumen: str = "") -> dict:
+    """Deja constancia de que alguien volvió a correr el control de una tarea.
+    No cambia ninguna decisión. Devuelve `{registrado, antes}`: `antes` es el
+    estado de la tarea que dejó la última reverificación (None si nunca hubo).
+    Para no ensuciar el historial, si la MISMA persona reverifica la misma tarea
+    con el mismo resultado menos de `XSII_REVERIFICAR_SEGUNDOS` después de su
+    última reverificación, no se registra otro movimiento."""
+    from datetime import datetime
+    a = _impl_actor(actor)
+    # Mismo candado por tarea que las decisiones: dos pedidos a la vez no duplican el movimiento.
+    _xsii_candado_de_tarea(s, proyecto_id, codigo)
+    base = select(XsiiMovimiento).where(
+        XsiiMovimiento.proyecto_id == proyecto_id, XsiiMovimiento.codigo == codigo,
+        XsiiMovimiento.tipo == "control_reverificado").order_by(XsiiMovimiento.id.desc())
+    ultimo = s.exec(base).first()
+    antes = (ultimo.cantidades or {}).get("estado") if ultimo is not None else None
+    # La repetición se mira contra la última reverificación DE ESTA PERSONA: dos
+    # personas alternando no esquivan el freno (antes cada vuelta sumaba un movimiento).
+    propia = ultimo if (ultimo is not None and ultimo.quien_id == a.id) else \
+        s.exec(base.where(XsiiMovimiento.quien_id == a.id)).first()
+    if propia is not None and (propia.cantidades or {}).get("pasa") == int(bool(pasa)) \
+            and (propia.cantidades or {}).get("estado") == estado:
+        try:
+            hace = (fechas.ahora().replace(tzinfo=None)
+                    - datetime.strptime(propia.cuando, "%Y-%m-%d %H:%M:%S")).total_seconds()
+        except ValueError:
+            hace = None
+        if hace is not None and hace < XSII_REVERIFICAR_SEGUNDOS:
+            return {"registrado": False, "antes": antes}
+    texto = (f"Volvió a correr el control de {nombre_tarea}: pasa" if pasa
+             else f"Volvió a correr el control de {nombre_tarea}: no pasa"
+             + (f" ({xsii_motivo(resumen[:500], False)[:160]})" if resumen else ""))
+    _xsii_movimiento(s, proyecto_id, a, "control_reverificado", texto, codigo=codigo,
+                     cantidades={"pasa": int(bool(pasa)), "estado": estado})
+    s.commit()
+    return {"registrado": True, "antes": antes}
+
+
+def xsii_registrar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombre_insumo: str,
+                          estado: str, tarjeta_id: int = None, nota="", commit: bool = True,
+                          archivo_id: int = None, movimiento: tuple = None) -> XsiiInsumo:
+    """Registra el insumo como `pedido` o `recibido`, reemplazando al activo
+    (queda inactivo, con traza). Pasar de pedido a recibido conserva la tarjeta
+    si no se manda otra. La tarjeta tiene que ser de ESTE proyecto. Con
+    `commit=False` queda en la transacción de quien llama (una carga asistida
+    es todo o nada)."""
+    if estado not in XSII_ESTADOS_INSUMO:
+        raise XsiiError(400, "El estado no es válido: tiene que ser pedido o recibido.")
+    nota = implementacion.limpiar_texto(nota)
+    if len(nota) > XSII_NOTA_MAX:
+        raise XsiiError(400, f"La nota admite hasta {XSII_NOTA_MAX} caracteres.")
+    if tarjeta_id is not None and _impl_tarjeta(s, proyecto_id, tarjeta_id) is None:
+        raise XsiiError(400, "No encontré esa tarjeta en la Mesa de este proyecto.")
+    a = _impl_actor(actor)
+    previo = s.exec(select(XsiiInsumo).where(
+        XsiiInsumo.proyecto_id == proyecto_id, XsiiInsumo.clave == clave,
+        XsiiInsumo.activa == True).with_for_update()).first()                 # noqa: E712
+    if previo is not None:
+        if tarjeta_id is None:
+            tarjeta_id = previo.tarjeta_id
+        if archivo_id is None and tarjeta_id == previo.tarjeta_id:
+            archivo_id = previo.archivo_id        # el archivo fijado es de ESA tarjeta: con otra, no se hereda
+        previo.activa = False
+        previo.retirado_por_id, previo.retirado_por_nombre = a.id, a.nombre
+        previo.retirado_cuando = fechas.ahora_con_segundos()
+        s.add(previo)
+        s.flush()
+    nuevo = XsiiInsumo(proyecto_id=proyecto_id, clave=clave, estado=estado, tarjeta_id=tarjeta_id,
+                       archivo_id=archivo_id, nota=nota, quien_id=a.id, quien_nombre=a.nombre)
+    s.add(nuevo)
+    verbo = "Marcó como pedido" if estado == "pedido" else "Marcó que llegó"
+    tipo_mov, texto_mov = movimiento or ("insumo_" + estado,
+                                         f"{verbo} «{nombre_insumo}»" + (f": {nota}" if nota else ""))
+    _xsii_movimiento(s, proyecto_id, a, tipo_mov, texto_mov, clave_insumo=clave)
+    try:
+        if commit:
+            s.commit()
+        else:
+            s.flush()
+    except IntegrityError:
+        s.rollback()
+        raise XsiiError(409, "Otra persona marcó este dato o archivo al mismo tiempo. Volvé a intentar.")
+    if commit:
+        s.refresh(nuevo)
+    return nuevo
+
+
+def xsii_candado_de_tarea(s: Session, proyecto_id: int, codigo: str) -> None:
+    """El candado por tarea de las decisiones, para quien escribe algo de esa
+    tarea (la carga asistida): dura lo que la transacción."""
+    _xsii_candado_de_tarea(s, proyecto_id, codigo)
+
+
+def xsii_candado_de_sindicato(s: Session, sindicato_id: int, codigo: str) -> None:
+    """Serializa las cargas asistidas de una tarea sobre UN sindicato aunque
+    vengan de proyectos distintos (el candado de `xsii_candado_de_tarea` es por
+    proyecto). Se toma DESPUÉS del de la tarea, siempre en ese orden: dura lo
+    que la transacción."""
+    s.exec(text("SELECT pg_advisory_xact_lock(hashtext(:clave))").bindparams(
+        clave=f"xsii-sindicato:{sindicato_id}:{codigo}"))
+
+
+def xsii_registrar_carga_asistida(s: Session, proyecto_id: int, actor, codigo: str, nombre_tarea: str,
+                                  clave_insumo: Optional[str], nombre_insumo: str, texto: str, cantidades: dict) -> XsiiMovimiento:
+    """El movimiento `asistida_carga` de una tarea y, si el insumo de su
+    módulo todavía no figuraba como recibido, su registro como `recibido`.
+    SIN commit: lo hace la ruta, junto con lo que escribió el módulo (todo o nada)."""
+    if clave_insumo:                      # una asistida sin insumo (REC-04) solo deja el movimiento
+        activo = s.exec(select(XsiiInsumo).where(
+            XsiiInsumo.proyecto_id == proyecto_id, XsiiInsumo.clave == clave_insumo,
+            XsiiInsumo.activa == True).with_for_update()).first()                 # noqa: E712
+        if activo is None or activo.estado != "recibido":
+            xsii_registrar_insumo(s, proyecto_id, actor, clave_insumo, nombre_insumo, "recibido",
+                                  nota="Cargado desde la planilla en XSII.", commit=False)
+    return _xsii_movimiento(s, proyecto_id, actor, "asistida_carga", texto, codigo=codigo,
+                            clave_insumo=clave_insumo or "", cantidades=cantidades)
+
+
+def xsii_retirar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombre_insumo: str) -> XsiiInsumo:
+    """Saca el registro activo del insumo (queda la traza). Sin activo -> 409."""
+    a = _impl_actor(actor)
+    previo = s.exec(select(XsiiInsumo).where(
+        XsiiInsumo.proyecto_id == proyecto_id, XsiiInsumo.clave == clave,
+        XsiiInsumo.activa == True).with_for_update()).first()                 # noqa: E712
+    if previo is None:
+        raise XsiiError(409, "Este dato o archivo del sindicato no tiene ninguna marca para borrar.")
+    previo.activa = False
+    previo.retirado_por_id, previo.retirado_por_nombre = a.id, a.nombre
+    previo.retirado_cuando = fechas.ahora_con_segundos()
+    s.add(previo)
+    _xsii_movimiento(s, proyecto_id, a, "insumo_retirado", f"Borró la marca de «{nombre_insumo}»",
+                     clave_insumo=clave)
+    s.commit()
+    s.refresh(previo)
+    return previo
+
+
+XSII_RECLAMO_ESPERA_S = 60                # dos reclamos del mismo insumo, con un minuto de por medio
+XSII_RECLAMO_TITULO = (3, 120)
+XSII_RECLAMO_TEXTO = (5, 1000)
+
+
+def xsii_reclamar_insumo(s: Session, proyecto_id: int, actor, clave: str, nombre_insumo: str,
+                         titulo: str, texto: str):
+    """Reclama un insumo en la Mesa del proyecto, TODO en una transacción: crea
+    una tarjeta de tipo Pedido (dirigida al sindicato) o, si el insumo ya tiene
+    una tarjeta abierta enlazada, responde en ESA; deja el insumo en `pedido`
+    enlazado a la tarjeta y un solo movimiento `insumo_reclamado`. Usa las mismas
+    funciones que la Mesa (`impl_crear_tarjeta` / `impl_responder`, sin confirmar).
+    Devuelve `(tarjeta, modo, insumo)`, con `modo` «nueva» o «respuesta».
+    Rechaza con `XsiiError`: 400 texto inválido, 409 ya recibido o reclamado hace
+    menos de un minuto (también si dos pedidos llegan a la vez)."""
+    titulo = implementacion.limpiar_texto(titulo)
+    texto = implementacion.limpiar_texto(texto)
+    if xsii_visibles(texto) < XSII_RECLAMO_TEXTO[0]:
+        raise XsiiError(400, f"El texto necesita al menos {XSII_RECLAMO_TEXTO[0]} caracteres.")
+    if len(texto) > XSII_RECLAMO_TEXTO[1]:
+        raise XsiiError(400, f"El texto admite hasta {XSII_RECLAMO_TEXTO[1]} caracteres.")
+    a = _impl_actor(actor)
+    s.exec(text("SELECT pg_advisory_xact_lock(hashtext(:clave))").bindparams(
+        clave=f"xsii-reclamo:{proyecto_id}:{clave}"))
+    previo = s.exec(select(XsiiInsumo).where(
+        XsiiInsumo.proyecto_id == proyecto_id, XsiiInsumo.clave == clave,
+        XsiiInsumo.activa == True).with_for_update()).first()                 # noqa: E712
+    if previo is not None and previo.estado == "recibido":
+        raise XsiiError(409, "Este dato o archivo del sindicato ya figura como recibido: no hay nada que pedir.")
+    ultimo = s.exec(select(XsiiMovimiento.cuando).where(
+        XsiiMovimiento.proyecto_id == proyecto_id, XsiiMovimiento.clave_insumo == clave,
+        XsiiMovimiento.tipo == "insumo_reclamado").order_by(XsiiMovimiento.id.desc())).first()
+    if ultimo:
+        try:
+            hace = (fechas.ahora() - datetime.strptime(ultimo, "%Y-%m-%d %H:%M:%S")).total_seconds()
+        except ValueError:
+            hace = XSII_RECLAMO_ESPERA_S
+        if hace < XSII_RECLAMO_ESPERA_S:
+            raise XsiiError(409, "Ya se pidió hace un momento. Esperá un minuto antes de pedirlo de nuevo.")
+    enlazada = _impl_tarjeta(s, proyecto_id, previo.tarjeta_id) if previo and previo.tarjeta_id else None
+    modo = ("respuesta" if enlazada is not None and enlazada.estado in implementacion.ESTADOS_ABIERTOS
+            and enlazada.tipo != implementacion.AVISO
+            and not implementacion.es_inmutable(enlazada.tipo, enlazada.estado) else "nueva")
+    if modo == "nueva":                        # en una respuesta el título se ignora
+        if xsii_visibles(titulo) < XSII_RECLAMO_TITULO[0]:
+            raise XsiiError(400, f"El título necesita al menos {XSII_RECLAMO_TITULO[0]} caracteres.")
+        if len(titulo) > XSII_RECLAMO_TITULO[1]:
+            raise XsiiError(400, f"El título admite hasta {XSII_RECLAMO_TITULO[1]} caracteres.")
+    try:
+        if modo == "respuesta":
+            tarjeta = enlazada
+            if impl_responder(s, proyecto_id, tarjeta.id, a, texto=texto, commit=False) is None:
+                raise XsiiError(404, "La tarjeta ya no existe en la Mesa.")
+        else:
+            tarjeta = impl_crear_tarjeta(s, proyecto_id, a, implementacion.PEDIDO, titulo, texto, commit=False)
+            if tarjeta is None:
+                raise XsiiError(404, "El proyecto ya no existe.")
+    except implementacion.ErrorImpl as e:
+        raise XsiiError(409 if modo == "respuesta" else 400, e.mensaje)
+    archivo_id, nota = None, ""
+    if previo is not None:
+        archivo_id, nota = previo.archivo_id, previo.nota
+        previo.activa = False
+        previo.retirado_por_id, previo.retirado_por_nombre = a.id, a.nombre
+        previo.retirado_cuando = fechas.ahora_con_segundos()
+        s.add(previo)
+        s.flush()
+    nuevo = XsiiInsumo(proyecto_id=proyecto_id, clave=clave, estado="pedido", tarjeta_id=tarjeta.id,
+                       archivo_id=archivo_id, nota=nota, quien_id=a.id, quien_nombre=a.nombre)
+    s.add(nuevo)
+    verbo = "Reclamó" if modo == "nueva" else "Volvió a reclamar"
+    _xsii_movimiento(s, proyecto_id, a, "insumo_reclamado",
+                     f"{verbo} «{nombre_insumo}» en la Mesa ({tarjeta.codigo})",
+                     clave_insumo=clave)
+    try:
+        s.commit()
+    except IntegrityError:
+        s.rollback()
+        raise XsiiError(409, "Otra persona marcó este dato o archivo al mismo tiempo. Volvé a intentar.")
+    s.refresh(nuevo)
+    s.refresh(tarjeta)
+    return tarjeta, modo, nuevo
+
+
+# ---------- Bloque 5: hitos de la Mesa enlazados a tareas ----------
+def xsii_hitos_activos(s: Session, proyecto_id: int) -> list:
+    """Los enlaces hito-tarea ACTIVOS como pares (hito_id, codigo), del más viejo al más nuevo."""
+    return [(h, c) for h, c in s.exec(select(XsiiHito.hito_id, XsiiHito.codigo).where(
+        XsiiHito.proyecto_id == proyecto_id, XsiiHito.activa == True).order_by(XsiiHito.id)).all()]   # noqa: E712
+
+
+def _xsii_hito_de_proyecto(s: Session, proyecto_id: int, hito_id: int) -> tuple:
+    """(id, codigo, hecho) del hito, solo si es de ESTE proyecto: si no, 404."""
+    fila = s.exec(select(ImplHito.id, ImplHito.codigo, ImplHito.hecho).where(
+        ImplHito.id == hito_id, ImplHito.proyecto_id == proyecto_id)).first()
+    if fila is None:
+        raise XsiiError(404, "No existe ese hito en la Mesa de este proyecto.")
+    return fila
+
+
+def _xsii_candado_de_hito(s: Session, proyecto_id: int, hito_id: int) -> None:
+    s.exec(text("SELECT pg_advisory_xact_lock(hashtext(:clave))").bindparams(
+        clave=f"xsii-hito:{proyecto_id}:{hito_id}"))
+
+
+def _xsii_enlazar(s: Session, proyecto_id: int, a, hito_id: int, hito_codigo: str, codigo: str,
+                  nombre_tarea: str) -> bool:
+    """Sin commit. True si creó el enlace, False si ya estaba."""
+    if s.exec(select(XsiiHito.id).where(XsiiHito.proyecto_id == proyecto_id, XsiiHito.hito_id == hito_id,
+                                        XsiiHito.codigo == codigo, XsiiHito.activa == True)).first():   # noqa: E712
+        return False
+    s.add(XsiiHito(proyecto_id=proyecto_id, hito_id=hito_id, codigo=codigo, quien_id=a.id, quien_nombre=a.nombre))
+    _xsii_movimiento(s, proyecto_id, a, "hito_enlazado",
+                     f"Asoció el hito {hito_codigo} de la Mesa con {nombre_tarea}", codigo=codigo,
+                     cantidades={"hito": hito_codigo})
+    s.flush()
+    return True
+
+
+def xsii_enlazar_hito(s: Session, proyecto_id: int, actor, hito_id: int, codigo: str, nombre_tarea: str) -> bool:
+    """Enlaza el hito con la tarea (el hito tiene que ser de este proyecto: si no, 404).
+    Repetido no cambia nada. Devuelve si creó el enlace."""
+    a = _impl_actor(actor)
+    _id, hito_codigo, _hecho = _xsii_hito_de_proyecto(s, proyecto_id, hito_id)
+    _xsii_candado_de_hito(s, proyecto_id, hito_id)
+    try:
+        creado = _xsii_enlazar(s, proyecto_id, a, hito_id, hito_codigo, codigo, nombre_tarea)
+        s.commit()
+    except IntegrityError:
+        s.rollback()
+        return False                          # otro pedido lo enlazó al mismo tiempo: el resultado es el mismo
+    return creado
+
+
+def xsii_desenlazar_hito(s: Session, proyecto_id: int, actor, hito_id: int, codigo: str, nombre_tarea: str) -> None:
+    """Saca el enlace activo (queda quién y cuándo). Sin enlace activo -> 409."""
+    a = _impl_actor(actor)
+    _id, hito_codigo, _hecho = _xsii_hito_de_proyecto(s, proyecto_id, hito_id)
+    _xsii_candado_de_hito(s, proyecto_id, hito_id)
+    enlace = s.exec(select(XsiiHito).where(XsiiHito.proyecto_id == proyecto_id, XsiiHito.hito_id == hito_id,
+                                           XsiiHito.codigo == codigo, XsiiHito.activa == True)   # noqa: E712
+                    .with_for_update()).first()
+    if enlace is None:
+        raise XsiiError(409, "Ese hito no está asociado con esa tarea.")
+    enlace.activa = False
+    enlace.retirado_por_id, enlace.retirado_por_nombre = a.id, a.nombre
+    enlace.retirado_cuando = fechas.ahora_con_segundos()
+    s.add(enlace)
+    _xsii_movimiento(s, proyecto_id, a, "hito_desenlazado",
+                     f"Sacó la asociación del hito {hito_codigo} de la Mesa con {nombre_tarea}", codigo=codigo,
+                     cantidades={"hito": hito_codigo})
+    s.commit()
+
+
+def xsii_aceptar_hitos_sugeridos(s: Session, proyecto_id: int, actor, pares: list) -> int:
+    """Enlaza varios (hito_id, codigo, nombre_tarea) en UNA transacción (todo o nada).
+    Devuelve cuántos enlaces creó; los que ya estaban no cuentan."""
+    a = _impl_actor(actor)
+    codigos = {}
+    for hito_id in sorted({p[0] for p in pares}):
+        codigos[hito_id] = _xsii_hito_de_proyecto(s, proyecto_id, hito_id)[1]
+        _xsii_candado_de_hito(s, proyecto_id, hito_id)          # siempre en el mismo orden: sin abrazos
+    n = 0
+    try:
+        for hito_id, codigo, nombre in pares:
+            if _xsii_enlazar(s, proyecto_id, a, hito_id, codigos[hito_id], codigo, nombre):
+                n += 1
+        s.commit()
+    except IntegrityError:
+        s.rollback()
+        raise XsiiError(409, "Otra persona asoció hitos al mismo tiempo. Volvé a intentar.")
+    return n
+
+
+def xsii_marcar_hito(s: Session, proyecto_id: int, actor, hito_id: int, revalidar) -> "ImplHito":
+    """Tilda el hito de la Mesa a nombre de la persona, TODO en una transacción.
+    `revalidar(s)` corre ADENTRO, con el hito bloqueado, y devuelve `(frase,
+    codigos)`: la frase del conflicto (vacío si sigue propuesto) y los códigos de
+    las tareas que lo respaldan. Como la revalidación puede recalcular el tablero
+    (y un control que falla hace rollback, que suelta el candado), el hito se
+    bloquea de nuevo y se mira `hecho` recién ahí: dos marcados a la vez nunca
+    pasan los dos. Deja el movimiento `hito_marcado` (códigos, sin textos libres)."""
+    a = _impl_actor(actor)
+
+    def _bloquear():
+        return s.exec(select(ImplHito).where(ImplHito.id == hito_id, ImplHito.proyecto_id == proyecto_id)
+                      .with_for_update().execution_options(populate_existing=True)).first()
+    if _bloquear() is None:
+        raise XsiiError(404, "No existe ese hito en la Mesa de este proyecto.")
+    frase, codigos = revalidar(s)
+    h = _bloquear()
+    if h is None:
+        raise XsiiError(404, "No existe ese hito en la Mesa de este proyecto.")
+    if h.hecho:
+        raise XsiiError(409, "El hito ya está marcado como hecho en la Mesa.")
+    if frase:
+        raise XsiiError(409, frase)
+    impl_tildar_hito(s, proyecto_id, h.id, a, True, commit=False)
+    _xsii_movimiento(s, proyecto_id, a, "hito_marcado",
+                     f"Marcó el hito {h.codigo} como hecho en la Mesa (por {', '.join(codigos)})",
+                     codigo=codigos[0] if len(codigos) == 1 else "",
+                     cantidades={"hito": h.codigo, "tareas": list(codigos)})
+    s.commit()
+    s.refresh(h)
+    return h
+
+
+# ---------- Bloque 5: archivos de la Mesa en los insumos ----------
+def xsii_archivos_de_tarjeta(s: Session, proyecto_id: int, tarjeta_id: int) -> list:
+    """Los archivos de esa tarjeta (solo de este proyecto) sin sus bytes, los
+    borrados afuera, del más nuevo al más viejo."""
+    return list(s.exec(select(ImplArchivo).options(*_sin_bytes(ImplArchivo)).where(
+        ImplArchivo.proyecto_id == proyecto_id, ImplArchivo.tarjeta_id == tarjeta_id,
+        ImplArchivo.borrado_en == "").order_by(ImplArchivo.id.desc())).all())
+
+
+def xsii_archivos_nuevos(s: Session, proyecto_id: int, tarjetas) -> dict:
+    """{tarjeta_id: [subido_en, ...]} de los archivos que subió el SINDICATO a
+    esas tarjetas y siguen en pie (para contar los que llegaron desde un pedido)."""
+    ids = [i for i in set(tarjetas) if i]
+    if not ids:
+        return {}
+    salida: dict = {}
+    for tid, cuando in s.exec(select(ImplArchivo.tarjeta_id, ImplArchivo.subido_en).where(
+            ImplArchivo.proyecto_id == proyecto_id, ImplArchivo.tarjeta_id.in_(ids),
+            ImplArchivo.subido_por_lado == implementacion.SINDICATO, ImplArchivo.borrado_en == "")).all():
+        salida.setdefault(tid, []).append(cuando)
+    return salida
+
+
+def xsii_fijar_archivo(s: Session, proyecto_id: int, actor, clave: str, nombre_insumo: str,
+                       archivo_id: int) -> XsiiInsumo:
+    """Fija `archivo_id` como EL archivo del insumo y lo deja `recibido`. El insumo
+    tiene que tener una tarjeta enlazada y el archivo ser de ESA tarjeta y de este
+    proyecto y no estar borrado; si no, 404. El movimiento dice el código del
+    archivo, nunca su nombre ni su contenido."""
+    activo = s.exec(select(XsiiInsumo.tarjeta_id).where(
+        XsiiInsumo.proyecto_id == proyecto_id, XsiiInsumo.clave == clave,
+        XsiiInsumo.activa == True)).first()                                    # noqa: E712
+    if not activo:
+        raise XsiiError(404, "Este dato o archivo del sindicato no tiene una tarjeta de la Mesa asociada.")
+    arch = impl_archivo(s, proyecto_id, archivo_id)
+    if arch is None or arch.tarjeta_id != activo or arch.borrado_en:
+        raise XsiiError(404, "No encontré ese archivo en la tarjeta de este pedido.")
+    return xsii_registrar_insumo(
+        s, proyecto_id, actor, clave, nombre_insumo, "recibido", archivo_id=arch.id,
+        movimiento=("insumo_archivo", f"Fijó el archivo {arch.codigo} de la Mesa como el de «{nombre_insumo}»"))
+
+
+def xsii_movimientos(s: Session, proyecto_id: int, codigo: str = "", claves_insumo=(),
+                     limite: int = 50) -> list:
+    """Los movimientos del proyecto, del más nuevo al más viejo. Con `codigo`:
+    los de esa tarea y los de los insumos `claves_insumo`."""
+    q = select(XsiiMovimiento).where(XsiiMovimiento.proyecto_id == proyecto_id)
+    if codigo:
+        cond = XsiiMovimiento.codigo == codigo
+        if claves_insumo:
+            cond = or_(cond, XsiiMovimiento.clave_insumo.in_(list(claves_insumo)))
+        q = q.where(cond)
+    return list(s.exec(q.order_by(XsiiMovimiento.id.desc()).limit(max(1, min(int(limite), 200)))).all())

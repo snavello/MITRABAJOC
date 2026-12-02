@@ -58,7 +58,26 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   Sesión por INACTIVIDAD, no por tiempo fijo desde el login: 15 minutos sin uso
   (`auth.IDLE_TIMEOUT_SEGUNDOS`). El middleware `renovar_sesion_por_actividad`
   (main.py) reemite la cookie en cada request autenticado; un usuario activo
-  nunca se desloguea solo. NO se usa auth de terceros.
+  nunca se desloguea solo. **Auth propia; Google solo como identidad alternativa
+  para cuentas YA registradas, nunca crea cuentas ni reemplaza la clave**
+  (2026-11-06, decisión de SDN; `google_auth.py`, ver "Ingreso con Google" en
+  HISTORIAL.md). Identifica contra CUALQUIER mail de la ficha de la cuenta
+  (declarado, del padrón o de contacto); la verificación del mail la hace Google
+  (`email_verified`); el mail tiene que ser de UNA sola cuenta entre todas las
+  del rol. Alcance: trabajador, empresa y **panel del sindicato** (`/admin/google`,
+  desde 2026-11-06). El operador tiene su mail en su CUENTA (`CuentaPanel.mail`,
+  de la persona como la clave): lo cargan el alta de usuario (opcional, solo si la
+  cuenta no tenía uno) o ella misma en «Tu cuenta»; también vale el
+  `CuentaTrabajador.mail_padron` si está empadronada en alguno de SUS sindicatos.
+  Nunca el mail de contacto ni el declarado sin confirmar del afiliado (los escribe
+  quien se registre primero con ese CUIL). Una clave transitoria frena a Google.
+  **Una persona, una identidad: el `sub` de Google y el mail confirmado valen para
+  todos sus roles con el mismo CUIL** (2026-11-06): el panel también reconoce la
+  cuenta de afiliado del mismo CUIL por su `google_sub` o su `mail_declarado`
+  confirmado, **pero solo si esa cuenta prueba la identidad** (`nivel_origen` =
+  `mail_padron`, `recibo_propio` o `presencial`, `db.SSO_ORIGENES_VALIDOS`): una
+  cuenta de afiliado creada con el CUIL ajeno y un Gmail tipeado no abre el panel.
+  Al entrar un afiliado así respaldado, se ata también su `CuentaPanel`.
   **Cookie separada por rol** (`COOKIES_POR_ROL` en main.py:
   `sesion_sindicato`/`sesion_plataforma`/`sesion_trabajador`/`sesion_empleador`)
   — cada rol lee y renueva SOLO su propia cookie, nunca una genérica
@@ -88,21 +107,54 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   el panel: `CuentaPanel` es la clave del operador (por CUIL) y
   `UsuarioSindicato` su rol en cada sindicato.
 - auth.py — hash de claves y sesiones.
+- google_auth.py — ingreso con Google (OpenID Connect, código de autorización,
+  urllib de la stdlib): URL de autorización, canje del código y `mail_verificado`
+  (firma RS256 contra las claves públicas de Google + `iss`/`aud`/`exp`/
+  `email_verified`/`nonce`; falla cerrado). Puro, no importa `db`. Google solo
+  identifica: el mail verificado tiene que estar en la ficha de UNA sola cuenta
+  registrada, en cualquiera de sus campos (`db.cuenta_para_google`); al entrar
+  queda como declarado y confirmado (`db.entrar_con_google`). Alcance: trabajador,
+  empresa y panel (`CuentaPanel.mail`, ver "Auth").
 - extractor.py — lee recibos y comprobantes de aportes con IA.
 - validador.py — motor de validación de fórmulas.
 - semaforo.py — lógica del semáforo de aportes (ARCA).
 - precios_ia.py — catálogo de precios de la API (`data/precios_ia.json`), el
-  costo de cada llamada y los tres usos configurables. Puro, no importa db.
+  costo de cada llamada y los usos configurables (los tres de arriba, el
+  Asistente de trámites, `grilla_salarial` y, desde 2026-11-27, `xsii`). Puro, no importa db.
+- tu_dia.py — «Tu día», la franja de la portada del afiliado: rubros,
+  configuración por sindicato (`Sindicato.tu_dia`), ítem del día
+  determinista, **la trivia diaria** (`trivia_del_dia`: diez preguntas por
+  día, barajadas por tanda sin repetir, determinista por fecha de Buenos
+  Aires, así se renueva sola a la medianoche; `comentario_puntaje`) y
+  cumpleaños. Puro; el contenido vive en `data/tu_dia/*.json` (cada ítem es
+  un artículo: `titulo` + `parrafos` (3 o 4) + `url` https de la fuente; lo
+  marcado `dudosa` no se muestra nunca). `tu_dia_fuentes.py` habla con
+  MET Norway (clima) y el BCRA (dólar oficial), con caché en `CacheExterna`;
+  `static/tu_dia.js` dibuja (la hoja con párrafos y enlace, la trivia con
+  avance en `localStorage` por día). Ver "Estado actual" 39 y 46.
 - geo.py — geocodificación de domicilios: Georef (provincia/localidad) +
   Nominatim (calle y altura). Ver "Georreferenciación" para las reglas.
 - dashboard.py — agregados SQL del Panel Sindical (ver sección propia).
 - esquema.py — indicadores de la **Sala de mando** (`/entornos/esquema`,
   `templates/esquema.html`): el esquema físico de toda la solución, vivo.
   Recibe la sesión, todo en SQL agrupado. Ver "Estado actual" 27.
+- temas.py — los dos modelos de diseño (`laguna` por defecto, `noticiero`) y
+  las paletas (`colm3na` / `sindicato`); resuelve el que ve una persona: el
+  suyo, el de su sindicato o el por defecto. Puro. Ver PLAN_TEMAS.md.
+- imagenes.py — achica toda imagen que se sube (`achicar(datos, perfil)`):
+  webp, con alfa si lo tiene, sin agrandar, perfiles y topes por tipo. Puro, no
+  importa `db`. `test_imagenes.py` clasifica con `ast` toda ruta con `UploadFile`.
+- clave_inicial_plataforma.py — primera clave transitoria de un usuario de plataforma, desde la consola del servidor (ensayo / `--si --quien X`).
+- achicar_imagenes.py — achica las imágenes YA guardadas (15 columnas de 12
+  tablas) con el mismo `imagenes.achicar`: `diagnostico` / `aplicar` (ensayo) /
+  `aplicar --si --quien X`. Ver `DESPLIEGUE_RENDER.md`.
 - fechas.py — la hora de Buenos Aires, en un solo lugar. En el código de la
   app NO se llama a `datetime.now()` ni a `date.today()`: el servidor de
   Render corre en UTC y toda la app compara fechas como texto. Lo verifica
   `test_fechas.py` recorriendo los archivos con `ast`.
+- formato_ar.py — los números en formato argentino (miles con punto, decimales
+  con coma), puro; filtros de Jinja `miles`/`pesos`/`porcentaje`/`periodo_corto`/
+  `cuil` y su espejo `static/numeros_ar.js` (un test compara que den lo mismo).
 - cuit.py — el dígito verificador del CUIL/CUIT (módulo 11 de AFIP), ÚNICA
   implementación: `es_valido`, `normalizar`, `corregir`, `siguiente_libre`.
   Puro. `test_cuit.py` falla si otro .py escribe los pesos; `static/cuit.js`
@@ -142,6 +194,12 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   de `diagramas.py` y los textos de `contenido.py`. Se corre a mano tras
   cambios grandes: `python docs/generador/extraer.py && python
   docs/generador/generar.py`.
+- docs/integrador/ — **Documento integrador** (`recursos/colm3na-integrador.html`,
+  «Colm3na, de punta a punta»): un HTML por capítulo en `partes/`, 77 capturas
+  reales en `capturas/` (`manifest.json`, `LISTA.md`), `estilo.css` y
+  `COMPONENTES.md` (cómo se escribe una parte). Se regenera a mano con
+  `python docs/integrador/armar.py` (`--pdf` mide las páginas A4 y rehace la
+  miniatura); conviene actualizarlo tras cambios grandes de funcionalidad.
 - correo.py — el canal de mail (Resend, un POST con urllib, sin librería):
   códigos de registro y de recuperación de clave. `destino_valido` es la
   única puerta por la que sale una dirección; `pista()` la muestra tapada.
@@ -157,6 +215,27 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   hallazgos, corridas, avance). Todo Markdown con cabecera `clave: valor`,
   sin YAML ni tablas: versionado y portable. Lo sensible va en `.env`,
   nunca ahí. Ver "Estado actual" 26.
+- xsd/ — **XSANDERS Design Kit** (skill `xsd`, se pide con «revisá el diseño
+  con XSD» o `/xsd`): auditoría de diseño con revisores en paralelo, informe
+  interactivo donde SDN decide cada hallazgo, aplicación con agentes y segunda
+  vuelta. **El kit vive en su repo, `snavello/xsanders-design-kit`** (plugin
+  de Claude Code); `.claude/skills/xsd/` es su copia textual fijada a un commit
+  (`ORIGEN.md`, `test_xsd.py` compara los SHA-256): no se edita acá.
+  `xsd/proyectos/mitrabajo/` es lo de Colm3na (ficha, inventario, sesiones,
+  contexto, historial y las 113 fichas de estilo del catálogo). El kit trae
+  además el **catálogo de 60 estilos** sobre ACME (`/xsd catalogo`). Los archivos de trabajo van en `xsd-trabajo/` (fuera
+  de git). Ver `xsd/LEEME.md`.
+- xsii/ — **XSII, Implementación inteligente** (Suite XSanders, `PLAN_XSII.md`
+  X1–X20): `motor/` es genérico y PURO (tareas, estados calculados,
+  confirmaciones, paso recomendado, qué frena y qué destraba; un test falla
+  si importa algo de la app) y `proyectos/colm3na/` es el catálogo de las 34
+  tareas de implementación de un sindicato, con un control por tarea que
+  consulta la base (`controles.py`, firma `(s, sid)`, siempre por
+  `sindicato_id`). `python -m xsii.informe "Sindicato"` imprime el tablero; la
+  pantalla es `/entornos/xsii/{pid}` (`templates/xsii.html`, `static/xsii/`,
+  vista en `xsii/proyectos/colm3na/vista.py`, contrato `docs/xsii/API.md`).
+  Una tarea nueva es una entrada del catálogo más su control. Ver "Estado
+  actual" 53.
 - asistente.py — Asistente del Panel Sindical: pregunta en lenguaje
   natural → filtros del panel + resumen (ficha: `docs/ASISTENTE_PANEL.md`).
   `probar_asistente.py` + `medicion_asistente/` = set de aceptación del
@@ -168,6 +247,28 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   la lista cerrada de lo que Colm3na no hace; cuando algo se desarrolla, se
   saca de ahí. `asistente_tramites_ia.py` es la llamada a la IA (propone,
   nunca decide). Ver "Herramientas".
+- laboratorio_modelos.py — **Laboratorio de modelos** (Herramientas de
+  `/entornos`, `docs/LABORATORIO_MODELOS.md`): el banco de pruebas
+  replicado, aislado de la app y abierto a otros proveedores por formato
+  OpenAI (catálogo `data/laboratorio_modelos.json`: GPT de OpenAI, Kimi de
+  Moonshot, Qwen de Alibaba; Anthropic sale de `precios_ia`). Mismo prompt del extractor;
+  ensayos en `CasoHerramienta` sin identidad. Ninguna ruta de la app lo
+  importa. Ver "Herramientas".
+- implementacion.py — **Mesa de implementación** (`PLAN_IMPLEMENTACION.md`
+  I1–I14, contrato `docs/implementacion/API.md`): el motor PURO de la
+  ticketera equipo ↔ sindicato (seis tipos de tarjeta, estados y turnos,
+  quién resuelve una aprobación, códigos PE0001 / AR000123 / HI0001, saneo
+  de textos y topes). Modelos `Impl*` y funciones `impl_*` en db.py; rutas
+  `/implementacion*` y `/api/implementacion/*` en main.py. Ver
+  "Herramientas" y "Estado actual" 50.
+- fiesta.py + mercadopago.py — **Fiesta SUPARA**, el subproducto de entradas
+  de un evento masivo (`PLAN_FIESTA.md`, `docs/FIESTA.md`): `fiesta.py` es el
+  motor puro (cupo, topes acumulados, vencimiento, ventana de la entrada,
+  contenido del QR, CSV del padrón) y `mercadopago.py` el cobro por Checkout
+  Pro sin SDK (preferencia, firma del webhook, consulta del pago, modo
+  simulado). Modelos `Fiesta*` en db.py; rutas `/fiesta*` en main.py.
+  Vive en Herramientas de `/entornos`; no es parte de Colm3na. Ver
+  "Herramientas" y "Estado actual" 48.
 - cargar_demo.py — carga 2 sindicatos de demo desde cero (sin AEFIP).
   **Carga la demo AL IMPORTARSE** (no tiene `if __name__`): nunca importarlo
   para leer una constante. Sus números viejos → nuevos, en `identificadores_demo.py`.
@@ -184,11 +285,22 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
 - cargar_bancaria.py — alta de "La Bancaria" con los conceptos del CCT 18/75
   (ver `docs/cct-1875-bancarios.md`) + su lote. `--rehacer-recibos` regenera
   solo los recibos del lote; `--borrar-recibos-de CUIL [--si]` borra los de
-  una persona. Los montos salen de `grilla_bancaria.py` (puro), que lee las
-  grillas de `data/grillas_bancarias/AAAA-MM.json` (una por mes, transcriptas
-  del PDF firmado; hoy agosto 2026) y arma el recibo que corresponde para la
-  Calculadora bancaria (ver "Herramientas"); `docs/recibos-bancaria-prueba/`
+  una persona. Los montos salen de `grilla_bancaria.py` (puro, no importa `db`),
+  que arma el recibo que corresponde para la Calculadora bancaria (ver
+  "Herramientas"). **Las grillas viven en la base** (`GrillaSalarial`, una por
+  convenio y mes; ver "Convenio y escalas"): los `data/grillas_bancarias/AAAA-MM.json`
+  (hoy agosto 2026, transcripta del PDF firmado) son solo la SEMILLA, y la app
+  le pasa las publicadas con `grilla_bancaria.registrar()`. `cargar_bancaria.py`,
+  un script, sigue leyendo la semilla. `docs/recibos-bancaria-prueba/`
   tiene diez recibos PDF simulados del CUIL de prueba 27999999994.
+- consulta_escalas.py — motor PURO de la consulta «Escala vigente» (opciones,
+  selección, conceptos con etiqueta y evolución); `convenio_fichas.py` +
+  `data/convenios/cct-18-75.json` — el CCT 18/75 en fichas (texto literal,
+  situaciones, resúmenes `sin_revisar`); `escalas_fuente.py` (busca en
+  labancaria.org), `escalas_lectura.py` (PDF escaneado → IA, dos veces),
+  `escalas_controles.py` (los seis controles C1 a C6, puro) y `escalas_proceso.py`
+  (la pasada, el hilo diario y la publicación). Los cuatro últimos son la
+  actualización automática de la grilla; ver "Herramientas → Convenio y escalas".
 - medir_dashboard.py — mide los endpoints del Panel Sindical con 50.000 recibos.
 - e2e/ — robots de QA con Playwright (ver `e2e/README.md`).
 - chequeo.py — autodiagnóstico de la instalación.
@@ -210,9 +322,10 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   **Orientación, nunca fuente de verdad**: no ve llamadas dinámicas; ante la
   duda manda el código. **Es herramienta del proyecto en `/entornos` →
   pestaña "Mapa funcional"** (`/entornos/mapa`, mismo pase y 404 en demo):
-  el servidor lo arma del código DESPLEGADO una vez por proceso (2-3 s) y lo
-  guarda en memoria; se renueva solo con cada deploy y a pedido con
-  "Actualizar desde el código". Estética de la landing; vis-network va
+  el servidor lo arma del código DESPLEGADO una vez por proceso (2-3 s), **en un
+  proceso hijo** (`mapa_funcional.armar_aparte`), y guarda solo el HTML comprimido
+  (38 KB, no el grafo: eran +51 MiB retenidos); se renueva solo con cada deploy y a
+  pedido con "Actualizar desde el código". Estética de la landing; vis-network va
   VENDOREADO en `static/vendor/vis-network/` (la CSP no deja cargar CDN).
   En la PC, `python mapa_funcional.py` escribe y abre
   `mapa-funcional/mapa.html` (no se versiona). El prompt para usarlo en
@@ -271,7 +384,7 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
 
 ## Los cuatro roles
 1. Admin de plataforma — /plataforma con CUIT + PLATAFORMA_PASSWORD. Da de alta
-   sindicatos (con marca y logo) y sus admins. Login → `/plataforma/inicio`
+   sindicatos (con marca y logo) y **al primer administrador de cada uno**. Login → `/plataforma/inicio`
    (portada de tarjetas) → `/plataforma` (panel de siempre).
 2. Usuario de sindicato — /admin con CUIT + clave (una sola clave aunque
    trabaje en varios sindicatos: elige a cuál después del login). Gestiona conceptos, fórmulas,
@@ -285,17 +398,70 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
    Super Admin (= Admin de Sede Central, el de siempre, ve las 14),
    Admin de Seccional (lo mismo pero solo sobre SU seccional) y usuario de
    área (solo las secciones que le dé su área, y solo sobre su alcance).
+   **Quién da de alta a quién y cómo nace la clave**: ver "Alta de
+   administradores y clave inicial" (abajo de los cuatro roles).
 3. Trabajador — /ingresar con CUIL + clave. Identidad única (un CUIL para toda la
    plataforma). Empadronamiento por sindicato: si el CUIL está en varios, elige;
    la app se pinta con la marca del elegido. Login/elección → `/app/inicio`
    (portada) → `/app` ("Tu Recibo", 6 pestañas: Tu Recibo, Credencial,
-   Novedades, Mis Aportes/semáforo, Capacitación, Trámites).
+   Novedades, Mis Aportes/semáforo, Capacitación, Trámites; con el módulo
+   `grilla_convenio`, además «Grilla salarial y convenio»).
 4. Empresa (empleador) — /ingresar-empresa con CUIT + clave (autorregistro).
    Identidad única por CUIT, puede estar dado de alta en varios sindicatos
    (mismo criterio que pluriempleo). Login/elección → `/empresa/inicio`
    (portada) → `/empresa` (2 pestañas: Notificaciones, Trámites). Solo existe
    si el sindicato tiene el módulo `"empleadores"` habilitado — ver
    "Empleadores" en HISTORIAL.md.
+
+## Alta de administradores y clave inicial
+Una sola regla, sin excepciones (2026-11-06, pedido de SDN: «dónde se dan de
+alta los administradores y cómo ingresa la clave»):
+
+| Quién entra | Quién lo da de alta | Dónde | Qué escribe quien da el alta |
+|---|---|---|---|
+| **Primer administrador (Super Admin) de un sindicato** | el admin de **plataforma** | `/plataforma` → «Crear un administrador de sindicato» (`POST /plataforma/usuario`) | CUIL, nombre y una **clave inicial** |
+| **Cualquier otro usuario del sindicato** (otro Super Admin, Admin de Seccional, usuario de área) | el **Super Admin del sindicato** (un Admin de Seccional da de alta usuarios de SU seccional, nunca Super Admins) | `/admin` → «Áreas y Usuarios» → Usuarios (`POST /admin/usuario`) | CUIL, nombre, rol y una **clave inicial** (no se pide si la persona ya tiene clave del panel por otro sindicato: entra con la de siempre) |
+| **Usuario de plataforma** (otro rol, otra tabla) | un superadmin de plataforma | `/plataforma/usuarios` | usuario y **clave transitoria** (vence a los 7 días) |
+
+- **Mail opcional del administrador** (para entrar con Google, 2026-11-06): el
+  alta de usuario (`POST /admin/usuario`, también al editar) y la de plataforma
+  (`POST /plataforma/usuario`) tienen «Mail (opcional)». Va a la CUENTA de la
+  persona (`CuentaPanel.mail`) **solo si todavía no tenía uno**: un sindicato no le
+  cambia el mail con que entra al panel de otro. La persona lo carga o cambia en
+  «Tu cuenta» → «Tu mail» (`POST /admin/cuenta/mail`, pide la clave actual).
+- **La clave inicial es transitoria**: la escribe quien da el alta, y **se la
+  pasa a la persona por fuera de la app** (en mano o por un canal de
+  confianza; la app no manda mails con claves). Nunca es la clave definitiva.
+- **Primer ingreso al panel** (`POST /admin/login`): con la clave transitoria
+  la clave es correcta pero **no se abre la sesión**. La app lleva a «Elegí tu
+  clave» (`/admin/cambiar-clave`, token firmado de 10 minutos): clave
+  transitoria + clave nueva (mínimo 8 caracteres, distinta de la transitoria)
+  + repetirla. Recién ahí se abre la sesión (o el selector de sindicato, si
+  trabaja en varios). Si el token vence, vuelve a ingresar con la transitoria.
+- **Dónde vive la bandera**: `CuentaPanel.debe_cambiar_clave` (la clave es una
+  por persona, su estado también). `UsuarioSindicato.debe_cambiar_clave` se
+  deja como estaba: es solo la puerta de entrada de un alta
+  (`_mover_clave_a_la_cuenta` la copia a la cuenta y la fila no la vuelve a
+  leer). Sin migración: la columna de la cuenta ya existía desde 2026-10-17.
+- **Después del primer ingreso**:
+  - **Cambiar la propia clave**: «Tu cuenta» (portada del panel) → «Cambiar
+    mi clave» (`POST /admin/cuenta/clave`): clave actual + nueva + repetir.
+    Lo puede hacer cualquier operador, sea cual sea su rol.
+  - **Olvidó la clave**: el **Super Admin de su sindicato** usa «Restablecer
+    clave» en la fila del usuario (`POST /admin/usuario/restablecer-clave`):
+    genera una clave transitoria al azar, la muestra **una sola vez** y el
+    próximo ingreso vuelve a pasar por «Elegí tu clave». Reglas de
+    aislamiento: solo el Super Admin (nunca un Admin de Seccional), solo a un
+    usuario activo de SU sindicato, nunca a sí mismo (para eso está «Cambiar
+    mi clave»), y **nunca a quien también trabaja en otro sindicato**, porque
+    la clave es una sola y abre el otro panel: ese caso lo resuelve plataforma.
+  - **Plataforma** puede resetear la clave de cualquier operador
+    (`POST /plataforma/reset-clave`, tipo sindicato): lo que escribe también
+    es transitorio y obliga a elegir una propia. Es la salida para el único
+    Super Admin que perdió su clave y para quien trabaja en varios sindicatos.
+- **Qué NO hay** (decisión abierta, a confirmar por SDN): la clave transitoria
+  del panel **no vence** (la de plataforma sí, 7 días) y la que escribe quien da
+  el alta no tiene largo mínimo (la que elige la persona sí: 8).
 
 ## Variables de entorno (Render)
 - DATABASE_URL — Internal Database URL del Postgres de Render. Si está, usa Postgres.
@@ -338,6 +504,17 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   resumen del día a la hora de TELEGRAM_RESUMEN_HORA (21:00 BA por defecto,
   `resumen_diario.py`) y las alertas de Grafana por su propio punto de
   contacto. Sin las dos, apagado en silencio. Ver "Estado actual" 25.
+- OPENAI_API_KEY / MOONSHOT_API_KEY / DASHSCOPE_API_KEY (+ `*_BASE_URL`
+  opcionales) — claves de OpenAI (GPT), Moonshot (Kimi) y Alibaba (Qwen)
+  SOLO para el Laboratorio de modelos de `/entornos`; ninguna ruta de la
+  app las usa. Sin ellas, esos modelos se ven pero no se eligen (también se
+  pegan desde la misma pantalla).
+- DIDIT_API_KEY — clave de Didit (verificación de identidad: documento, prueba de
+  vida, cara y RENAPER) SOLO para la herramienta «Verificación de identidad» de
+  `/entornos`; ninguna ruta de la app real la usa. Las claves `sk_test_` son
+  sandbox (todo simulado). `IDENTIDAD_TOPE_INTENTOS` (5 por persona y hora) y
+  `DIDIT_GUARDAR_SESION=1` (Didit conserva la sesión; por defecto no). Sin la
+  clave, apagada en silencio.
 - VAPID_PRIVATE_KEY / VAPID_PUBLIC_KEY / VAPID_CLAIM_EMAIL — Web Push de la
   PWA (push.py); sin las tres, el canal queda apagado en silencio.
 - RESEND_API_KEY / MAIL_REMITENTE — canal de mail del registro y la
@@ -345,6 +522,33 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   registro cae a nivel 1. TURNSTILE_SITE_KEY / TURNSTILE_SECRET — captcha de
   los registros y la recuperación (`captcha.py`); sin las dos, apagado.
   Detalle y prerrequisitos (Cloudflare, Resend) en `DESPLIEGUE_RENDER.md`.
+- LECTURA_CUPO / LECTURA_ESPERA_S — lecturas de documentos (foto o PDF) que pueden
+  procesarse a la vez en un proceso (default 2) y cuántos segundos espera un pedido
+  su turno antes de contestar 503 (default 45). Cada lectura pica ~30 MiB.
+- MP_ACCESS_TOKEN / MP_WEBHOOK_SECRET / MP_MOCK — MercadoPago de la **Fiesta
+  SUPARA** (`mercadopago.py`), con las credenciales de la aplicación de
+  Checkout Pro del sindicato (para la prueba, la de SDN). `MP_MOCK=1` simula
+  el pago sin salir (checkout propio en `/fiesta/mp-simulado/{id}`); sin
+  token ni mock, el cobro está apagado y reservar da E-FIESTA-05. El webhook
+  falla cerrado sin `MP_WEBHOOK_SECRET`. Paso a paso en `docs/FIESTA.md`.
+- INTEGRADOR_PIN — PIN del **link directo al Documento integrador**
+  (`/documento-integrador`, 2026-11-13): para quien recibe el documento y no
+  tiene usuario. El pase (cookie `pase_integrador`, 7 días, firmado y atado al
+  PIN vigente) abre SOLO ese documento; cambiar el PIN corta los pases. Freno
+  por IP propio. Sin la variable, la ruta da 404. Test:
+  `test_documento_integrador.py`.
+- GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET — cliente OAuth de Google Cloud para
+  «Continuar con Google» en `/ingresar`, `/ingresar-empresa` y `/admin` (`google_auth.py`);
+  sin las dos, apagado: el botón no se dibuja y las rutas dan 404. Lleva una
+  sola URL de retorno por entorno (`/ingresar/google/callback`). Pasos en
+  `DESPLIEGUE_RENDER.md`.
+- ESCALAS_AUTO / ESCALAS_HORAS — el proceso diario que actualiza la grilla
+  salarial (`escalas_proceso.py`, ver «Convenio y escalas»). `ESCALAS_AUTO=1`
+  prende el hilo y SOLO corre en el entorno `pruebas`; sin la variable, apagado
+  (el botón «Buscar ahora» de la vista de estado anda igual). `ESCALAS_HORAS`
+  son las pasadas, hora de Buenos Aires (default `10:00,16:00`). Para leer
+  necesita `ANTHROPIC_API_KEY` y `MOCK_EXTRACTOR` distinto de 1; los avisos
+  salen por Telegram si está configurado.
 
 ## Accesos de la demo
 - Plataforma: CUIT 20000000000 + PLATAFORMA_PASSWORD.
@@ -369,6 +573,11 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   20900000015 / diag-code-2026 (Admin de Seccional) y 20900000023 /
   diag-code-2026 (usuario de área Secretaría General). Sirven para repetir
   cualquier verificación del alcance sin crear nada.
+- **Recargados el 2026-10-23 en Demo y Pruebas** (`cargar_demo.py` + el lote de
+  la UOM): todos los accesos de arriba entran en los dos entornos, verificado
+  por HTTP. La UOM quedó con id 8 y la Gastronómica es "Federación
+  Gastronómica" (id 9). Trabajador del lote de la UOM: CUIL 27730000000 /
+  clave 27730 (los demás, del bloque 7300000x).
 - Todos estos números cumplen el módulo 11 desde 2026-10-10 (PLAN_CUIT_MOD11.md,
   etapa 3). Los de antes (`20111111110`, `20111111119`...) ya no sirven en una
   base cargada de cero; el mapa viejo → nuevo es `identificadores_demo.py`.
@@ -488,6 +697,48 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   (manda el gremio, igual que en el encabezado) y **`Colm3na — <pantalla>`**
   donde no lo hay (ingresos, plataforma, verificación). Queda "Mi Trabajo"
   solo en documentación interna y comentarios de código.
+- **Toda imagen se achica en el servidor al subirla** (2026-11-05, SDN,
+  `imagenes.py`): lado mayor por perfil -- `logo` 512 px (admite SVG de hasta
+  200 KB), `firma` 800, `perfil` 512 (afiliado y empresa), `publicacion` 1.600
+  (noticias y beneficios), `adjunto` 1.600 (imágenes de notificaciones y
+  trámites; PDF y Word pasan tal cual). Siempre webp (con alfa si la original
+  lo tiene), nunca agranda, tope de entrada 8 MB **y de 40 millones de píxeles,
+  mirado ANTES de decodificar** (un PNG liso de 11.000x11.000 pesa 117 KB y ocupa
+  606 MB: una bomba para el web de 512 MB), y un GIF animado queda fijo (primer
+  cuadro). Un SVG con `<script`, `on*=` o `javascript:` se rechaza. Una imagen
+  inválida da 400 / aviso en pantalla, nunca 500. Lo ya guardado se achica con
+  `achicar_imagenes.py` (ensayo y `--si`, `DESPLIEGUE_RENDER.md`).
+  Quedan afuera a propósito los documentos para la IA, el contrato, el
+  convenio, Recursos y `fotos_tema` (incluidas las fotos propias del sindicato). Una puerta nueva de imagen pasa por
+  `imagenes.achicar` (lo exige `test_imagenes.py`). **Los formatos que se abren
+  son cuatro, JPEG, PNG, WEBP y GIF** (`imagenes.FORMATOS_PERMITIDOS`), y todo
+  `Image.open` sobre bytes de una persona pasa por `imagenes.abrir_imagen` o lleva
+  `formats=`: lo exige `test_formatos_imagen.py`, que recorre el código con `ast`.
+  Un JPEG sin pérdida o de otra variante poco común se rechaza mirando los
+  marcadores, antes de decodificar; TIFF, BMP, ICO y el resto dan el mismo error
+  que un archivo que no es imagen.
+- **Una foto que lee la IA se decodifica UNA vez, ya reducida a 2.000 px** (2026-11-06,
+  OOM de Pruebas con una foto de celular: ~150 MiB de pico sobre un servicio de 512 MiB
+  que reposaba en 356). `lectores.abrir_imagen` (JPEG con `draft`, EXIF en el lugar) es la
+  única puerta; OCR, tapado y lo que viaja a la IA usan esa misma imagen
+  (`imagenes.LADO_MAXIMO_LECTURA`), y el tope de píxeles de entrada se mira en la cabecera
+  antes de decodificar (`E-IMAGEN-01`, 400; `main._exigir_imagen_manejable`). Una ruta
+  nueva que abra un documento para la IA pasa por `_preparar_para_ia`, y no abre los bytes
+  por su cuenta. `test_memoria_lectura.py` fija el pico (55 MiB con una foto de 12 MP y el
+  diagnóstico de Pruebas prendido). Las lecturas simultáneas por proceso tienen **cupo**
+  (`LECTURA_CUPO`, 2; `LECTURA_ESPERA_S`, 45): el pedido espera su turno y solo pasado el
+  tope contesta 503 `E-SERVIDOR-04`. `Preparado` no guarda imágenes PIL, solo bytes.
+  **Solo se lee una imagen JPG, PNG o WEBP o un PDF**: todo otro archivo (TIFF, BMP,
+  GIF, HEIC, SVG, texto, vacío, un JPEG de variante no admitida) se rechaza ANTES de
+  cualquier otro trabajo con `E-IMAGEN-02` (400) y no sale hacia ningún modelo. El tipo
+  sale del CONTENIDO (`imagenes.tipo_de_documento`, solo cabecera), nunca de lo que declara
+  el cliente, y el tipo de medio que recibe la IA es el detectado. Rige en los tres modos del
+  enmascarado y con `MOCK_EXTRACTOR=1`: lo aplica `main._exigir_imagen_manejable` en
+  `_preparar_para_ia` y, por si una ruta se olvida, `extractor.preparar_imagen` falla con
+  `FormatoNoAdmitido`. Una ruta nueva que mande un documento a un modelo pasa por una de las
+  dos; lo vigila `test_formato_lectura.py` (con `ast`). Los tests que suben un archivo usan
+  `documentos_muestra.py`, no relleno.
+
 - **Logos sin fondo blanco forzado**: un PNG con fondo transparente se ve
   transparente de verdad; si un sindicato quiere fondo de color, lo sube ya
   incluido en el archivo. Excepción: el círculo de iniciales de fallback (sin
@@ -497,9 +748,22 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   `MODULOS`, los de origen en `MODULOS_INICIALES`). Trabajadores y
   Seccionales quedan SIEMPRE visibles, no dependen de ningún módulo. El
   backend rechaza (403, `_exigir_modulo`) igual que esconde el botón — no
-  alcanza con ocultar en el cliente. Cualquier feature grande nueva evalúa
+  alcanza con ocultar en el cliente. **La ficha del sindicato en
+  `/plataforma` solo cambia los módulos que MOSTRÓ** (`modulos_ofrecidos`,
+  una casilla oculta por módulo; `main._modulos_tras_editar`): una pantalla
+  abierta antes de que un módulo existiera no lo apaga al guardar. Así se
+  perdió «Tu día» en La Bancaria (2026-10-24). Cualquier feature grande nueva evalúa
   primero si necesita su propia entrada acá (opt-in, no en
   `MODULOS_INICIALES`) en vez de estar siempre encendida para todos.
+- **Toda respuesta del servidor que la pantalla del afiliado lee pasa por
+  `pedirJson()`** (2026-11-06, `templates/trabajador.html`): un 502/503/504 de
+  Render trae HTML, y `await r.json()` a pelo mostraba «Unexpected token '<'».
+  `pedirJson` convierte red caída, cuerpo que no es JSON o 5xx sin cuerpo de la app
+  en «El servidor no respondió» con el código HTTP, y deja pasar los errores E-...
+  de siempre. Un fetch nuevo del flujo del recibo lo usa (`test_recibo_afip_2011.py`
+  lo verifica). Un 502 no es una excepción de la app: se confirma con el log de
+  Render antes de buscarle causa al código.
+
 - **Postgres y nada más, en todos lados** (2026-09-11). Desarrollo local
   con el `docker-compose.yml` de la raíz desde 2026-08-16, y desde el
   11-09 también **la suite**: `conftest.py` crea una base Postgres
@@ -559,6 +823,36 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   para los filtros de empresa/afiliado). `test_dashboard_concurrencia.py` lo
   verifica sobre los endpoints del panel. Detalle en HISTORIAL.md.
 
+- **Los bytes de la base nunca viajan si nadie los pide** (2026-11-05, PR #203
+  a #206). Toda columna `LargeBinary` queda diferida a nivel del mapeo
+  (`db._diferir_columnas_de_bytes`): una fila se trae sin ella y solo se carga si
+  el código la lee adentro de la sesión. Para medir una imagen o preguntar si
+  existe se usa `octet_length(...)` o `IS NOT NULL` en SQL, nunca el atributo.
+  `test_paginas_sin_bytes.py` captura el SQL de las pantallas y falla si una
+  columna de bytes viaja. Con 200 lectores, un logo de 1 MB leído en cada pedido
+  clavaba el pool. Aparte, PBKDF2 baja a 300.000 vueltas por decisión de SDN con
+  medición (600k costaba 0,6 a 1 s de CPU por login; rehash al próximo login).
+
+- **PBKDF2 a 300.000 vueltas** (2026-11-05, decisión de SDN, `auth.ITERACIONES`,
+  `auth.necesita_rehash`): con 200 lectores logueándose, el hash a 600k comía el
+  CPU del web. Los hashes viejos (600k y 100k) se siguen validando y se rehashean
+  al próximo login en los cuatro ingresos (`test_pbkdf2_300k.py`). Lo que protege
+  de verdad es el largo de la clave más el freno por IP. H-0009 sigue Solucionado.
+
+- **Caché de prompt del extractor encendido** (2026-11-05, PR #208,
+  `EXTRACTOR_CACHE=1`, se lee en cada llamada): −25 % de costo por recibo
+  (US$ 0,0178 contra 0,0237) y lectura más pareja; `UsoIA` guarda los tokens de
+  caché y `precios_ia` cobra 0,1× la lectura y 1,25× la escritura. Vuelta atrás:
+  la variable en 0. Va con la regla de la línea «no remunerativa» en el `ESQUEMA`
+  (el lector ya era no determinista antes de la caché).
+
+- **Sonnet 5.5 es el modelo de lectura de recibos, no Haiku 5.5** (2026-11-05):
+  con 600 recibos reales de La Bancaria Haiku cuesta 12 veces menos pero no es
+  más rápido (mediana 9,0 s contra 7,4 s) y lee exacto algo menos (98,0 % contra
+  99,8 %); una lectura inexacta es una diferencia inventada contra un afiliado.
+  Se elige en `/plataforma` (`db.modelo_ia("recibos")`); se reevalúa si el costo
+  llegara a pesar.
+
 - **Los datos personales del afiliado tienen UN SOLO dueño: la persona**
   (2026-09-22). Nombre, domicilio, teléfono y mail viven en
   `CuentaTrabajador` (una fila por CUIL); `Trabajador` quedó con lo que
@@ -614,6 +908,69 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   `_recibo_propio`); antes un afiliado podía marcar como enviado el recibo de
   otro. Detalle en HISTORIAL.md.
 
+- **Todo cambio visual aplica a los DOS modelos de diseño, salvo indicación
+  en contrario** (SDN, 2026-10-25). Si se ofrecen `laguna` y `noticiero`, los
+  dos se mantienen al día: un ajuste de encabezado, botón, logo, color o
+  espaciado se resuelve en ambos (hoja de cada modelo en `static/temas/`) y se
+  revisa en ambos antes de dar el trabajo por hecho. Una condición escrita
+  para uno solo (`apariencia.tema == 'laguna'`) es una señal de alarma. Ej.:
+  el logo en tono oscuro de `_encabezado.html` se había hecho solo para
+  Laguna y Noticiero (encabezado gris claro) seguía con el logo invisible.
+
+- **La foto de portada se guarda en gris Y en color; cuánto color se ve lo
+  elige el sindicato por modelo, nunca por foto** (2026-10-29, pedido de
+  los sindicatos, definido por SDN). `fotos_tema.normalizar` saca las dos
+  versiones del mismo achique; la portada pone la de color ENCIMA de la
+  normalizada con la opacidad del nivel (`fotos_tema.SATURACIONES`: 0, 25,
+  50, 75, 100), no un `saturate()` sobre la original: a 0 % tiene que verse
+  exactamente como antes, y los velos del modelo siguen arriba. Una foto sin
+  versión en color se muestra normalizada aunque el nivel pida color.
+  **Las fotos de Noticias y Beneficios siguen la misma regla** con su
+  propio nivel por modelo (`Sindicato.saturacion_publicaciones`), que rige
+  solo donde el modelo las usa de ambiente (tapa y carrusel de la portada);
+  abiertas, se ven tal cual se subieron. Detalle en HISTORIAL.md, "Las
+  fotos de los modelos, también en color" y "Las fotos de noticias y
+  beneficios, en gris o en color".
+
+- **La foto de portada la sube el sindicato en Apariencia; plataforma solo
+  mantiene una biblioteca global opcional** (2026-11-06, pedido de SDN: subir
+  la foto sin depender de que plataforma la cargue antes; en La Bancaria la
+  portada «no se veía» porque la biblioteca de Pruebas no tenía nada para
+  ese gremio). `FotoTema.sindicato_id`: NULL = biblioteca global (las de
+  siempre, sin cambios); con valor = foto PROPIA de ese sindicato, que solo
+  él lista, edita, borra y elige (un id ajeno o global por las rutas
+  `/admin/apariencia/fotos*` es **404**, nunca 403; `db._foto_del_ambito`).
+  Una propia nace disponible (`publicada=True`, sin borrador ni alcance).
+  `/plataforma/fotos-tema` lista y toca solo las globales. `GET
+  /foto-tema/{id}` y `/color` sirven una propia como una publicada (decorado
+  de la app, no secreto; el aislamiento está en listar/editar/borrar/elegir).
+  El selector de Apariencia lista primero las propias y después las globales
+  disponibles; «Automática» = la más nueva de esa lista. **Un solo lugar
+  para las reglas de imagen**: formato, 8 MB, 600 px mínimo, lado largo
+  1.600, 40 Mpx y los niveles de color viven en `fotos_tema.py`
+  (`reglas()`, global de Jinja `fotos_reglas`); los textos de ayuda y los
+  topes del JS de las dos pantallas los leen de ahí, nunca a mano
+  (`test_fotos_admin.py` lo verifica). Las dos puertas pasan por
+  `main._normalizar_foto_subida` (`fotos_tema.normalizar`; son excepciones
+  declaradas en `test_imagenes.py`). Detalle en HISTORIAL.md.
+
+- **Dos modelos de diseño; la elección de la persona vive en su CUENTA**
+  (2026-10-23, `PLAN_TEMAS.md`). `laguna` (162) por defecto y `noticiero`
+  (147); cada persona cambia el suyo (afiliado: `CuentaTrabajador.tema`;
+  operador: `CuentaPanel.tema`; empresa: `CuentaEmpleador.tema`, y usuario
+  de plataforma: `UsuarioPlataforma.tema`, los dos desde 2026-10-25; plataforma
+  va siempre con la paleta de Colm3na), vacío = el que eligió su sindicato (`Sindicato.tema_afiliados`
+  / `tema_panel`; la empresa toma el de afiliados). La **paleta** (colores de
+  Colm3na o del sindicato) la decide el sindicato, nunca la persona. Un valor
+  fuera del catálogo no se guarda y, si aparece en la base, vale el por
+  defecto. Las fotos se normalizan al subirlas y el color lo pone el modelo.
+  **La opción seleccionada de un menú no se marca con una barra o corchete de
+  color a un costado** (SDN): se pinta en el color del modelo.
+  **No hay más «portada clara»** (2026-10-25): la portada la pinta el modelo,
+  las tres portadas van siempre `oscuro` y las columnas `portada_clara` /
+  `admin_portada_clara` quedaron en la base sin uso (`test_portada_clara.py`).
+  Los avisos de error de los ingresos van en rojo fijo, nunca en el acento.
+
 - **El CUIL/CUIT cumple el módulo 11 donde NACE, y no se cambia desde una
   edición** (2026-10-10, `PLAN_CUIT_MOD11.md`, primera medida de la serie
   XSK). Es el campo más importante del modelo y entre tablas se une POR
@@ -640,7 +997,9 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   no está), **el recibo se analiza igual** y queda un registro para revisar
   después; si el cupo del OCR está lleno o se pasa de su tiempo máximo, no
   se espera: sale sin tapar y se registra. Se tolera la fuga eventual de un
-  CUIT o un nombre -- no se construye una jaula de acero. Lo que NO se
+  CUIT o un nombre -- no se construye una jaula de acero. Mejor esfuerzo es
+  para un documento admitido que no se pudo tapar: un formato no admitido no se analiza
+  ni sale (`E-IMAGEN-02`). Lo que NO se
   relaja es la verificación de pertenencia (un CUIL ajeno leído localmente
   corta como E-RECIBO-04): es seguridad, no enmascarado.
 
@@ -717,20 +1076,31 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   guardado; mayúsculas indistintas). Detalle en HISTORIAL.md, "Ingreso y
   validación".
 
-## Estado actual (actualizado 2026-10-17)
+## Estado actual (actualizado 2026-10-23)
 Todo lo listado acá está mergeado a `main` y desplegado en Pruebas (Render
 sigue `main`, cada push redeploya), **incluido el punto 21**, que ya se portó
 sobre `main`.
 
-**La demo está al día desde el 2026-09-23** (tag `demo-2026-09-23-v0.40.01`):
-se promovieron de una vez los 241 commits acumulados desde el 2026-09-05 —
-Encuestas, Áreas V2, georreferenciación, Asistente del Panel, landing
-`/entornos`, costo de la IA, XSK y la Sala de mando—, con 18 migraciones
-ensayadas antes sobre una copia de la base real. Trabajador 0.40.01, Admin
-0.43.01, Plataforma 0.35.10. **En demo, `/entornos` y `/entornos/xsanders`
-responden 404 a propósito** (la landing interna solo existe donde hay
-distintivo de entorno), y el login genérico de plataforma quedó apagado: se
-entra con usuario nominal. Detalle del ensayo y del resultado en BITACORA.md.
+**La demo es idéntica a Pruebas desde el 2026-10-23, código Y datos** (PR #154,
+merge `261a261`; Trabajador 0.47.01, Admin 0.65.01, Plataforma 0.52.03). Esta
+vez no se migró la base de la demo: se la **reemplazó por una copia de la de
+Pruebas** (ya en head), con un Job de Render dentro del servicio de la demo
+(`pg_dump` del origen por la URL interna + `pg_restore --clean
+--single-transaction`), y después se promovió el código. Se vaciaron las tablas
+propias de Pruebas (`imagenenmascarado`, `suscripcionpush`, `planprogramado`,
+`cambioplan`, `codigoverificacion`, `testcarga`). **Respaldo de la demo
+anterior**: la base `mitrabajo_db_respaldo_20261023` en el mismo servidor
+(borrarla cuando ya no haga falta). Ese mismo día, en los DOS entornos, se
+borraron la UOM y la gastronómica viejas y se recargó la demo con
+`cargar_demo.py` + el lote de la UOM (respaldo previo en
+`<base>_respaldo_20261023b` de cada servidor); en la Demo además se borró
+"Sindicato de Pruebas -- Carga", que en Pruebas sigue para los tests de carga. Con eso la demo quedó además con los
+CUIL/CUIT regularizados (cierra H-0020 en la práctica). La demo lleva
+`ENMASCARADO=activo` como Pruebas. **En demo, `/entornos` y `/entornos/xsanders`
+responden 404 a propósito** (solo existen donde hay
+distintivo de entorno), y el login genérico de plataforma está apagado: se
+entra con usuario nominal. Detalle en BITACORA.md y en HISTORIAL.md
+("La demo, copia de Pruebas").
 
 **SPRINT_REFORMA.md (adaptación a la Reforma Laboral, Dto 407/2026) —
 COMPLETO**, los 5 puntos de los dos sprints originales: extractor bi-formato
@@ -850,7 +1220,7 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     **El cron de GitHub no dispara** (más de 1 h en cero, aun en minutos no
     redondos): el colector tiene además un **disparador** (check de Grafana que le
     hace `workflow_dispatch` a GitHub cada 5 min, `aplicar_disparador.py`). Su token
-    de GitHub **vence el 2026-10-18**: hay alerta por mail 7 días antes
+    de GitHub **vence el 2027-01-31** (regenerado el 2026-12-02): hay alerta por mail 7 días antes
     (`aplicar_vencimientos.py`, `observabilidad/config.json` → `renovaciones`) y la
     pestaña lo muestra. Tabla completa de vencimientos en el plan de observabilidad.
     Se puede actualizar a pedido: enlace a GitHub en el tablero, botón en la pestaña
@@ -934,12 +1304,12 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     hallazgo. Además, lote de fixes chicos: **H-0007 Parcial** (cabeceras de
     seguridad —nosniff, X-Frame-Options, Referrer-Policy, CSP, HSTS en
     demo/prod—; CSP permisiva por el inline, endurecer con nonces pendiente),
-    **H-0009 Solucionado** (PBKDF2 600k, formato versionado backward-compat) y
+    **H-0009 Solucionado** (PBKDF2 600k, luego bajado a 300k el 2026-11-05; formato versionado backward-compat) y
     **H-0013 Aceptado** (CUIL/CUIT es dato público). Estado: **5 Solucionado,
     3 Parcial, 8 Pendiente, 2 Aceptado; bloquean 3**. Trabajador 0.39.03,
     Admin 0.42.04, Plataforma 0.30.02. **Primera pasada dinámica hecha**
     (HTTP real, uvicorn local): AUT-02 confirmó H-0004 (verificado), IDS-01
-    el freno de H-0008, DIS-04 H-0018 abierto. Lo que queda son piezas
+    el freno de H-0008, y H-0018 sigue abierto. Lo que queda son piezas
     grandes: sub-sprint R1 (H-0002/H-0003/H-0016), perímetro INF-05 (H-0008,
     necesita dominio+Cloudflare), y lotes menores (H-0018, H-0014+H-0015,
     H-0010+H-0012), más carga (DIS-01/02) y repetir la dinámica contra Pruebas.
@@ -950,16 +1320,105 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     con bitácora (`LogPlataforma`), y transición cerrada — el genérico
     20000000000 y el PIN quedaron apagados por defecto (reversibles con
     `LOGIN_GENERICO=1` / `PIN_ENTORNOS_HABILITADO=1` en emergencia). Dos
-    superadmin sembrados por migración: snavello, arsantagati. **H-0002,
+    superadmin sembrados por migración: snavello, arsantagati, **sin clave
+    utilizable** (`clave_hash` vacío; la migración `a8c1e5d3b7f9` anula la
+    sembrada que siga vigente en las bases ya desplegadas): la primera clave la
+    pone otro superadmin desde `/plataforma/usuarios` o, si ninguno puede entrar,
+    `clave_inicial_plataforma.py` (`DESPLIEGUE_RENDER.md`). Una sesión que ya
+    estaba abierta no completa la cuenta si la clave dejó de valer: se cierra y
+    vuelve al ingreso. **H-0002,
     H-0003 y H-0016 → Solucionado.** Plataforma 0.33.01. Estado del kit: 8
     Solucionado, 2 Parcial, 6 Pendiente, 2 Aceptado; bloquean 1 (H-0008,
     cierra con el perímetro INF-05).
     **Verificación del 2026-10-12** (`corridas/2026-10-12-2215-VERIFICACION.md`):
     re-corridos los tests de regresión, todo lo corregido pasó a
     `verificado`. Estado: 10 Solucionado, 5 Parcial, 4 Pendiente, 3
-    Aceptado (22 hallazgos); bloquean 3: H-0019 (claves semilla públicas),
+    Aceptado (22 hallazgos); bloquean 3: H-0019,
     H-0008 (perímetro) y H-0020 (regularizar la Demo). La solapa Seguridad
     ya no tiene "Cómo seguir": lo pendiente se lee en "Estado de resolución".
+    **XSSK (plan acordado el 2026-12-01, rama `sprint/xssk`)**:
+    [`PLAN_XSSK.md`](PLAN_XSSK.md) revisa el kit contra lo que cambió desde
+    septiembre: vigilancia continua, ejes nuevos Perímetro (PER) y Cadena de
+    suministro (CAD), catálogo de 31 a 87 tests. **Las diez decisiones K1 a
+    K10 están respondidas** (sección 8 del plan): lo de red se corre desde la
+    PC de SDN (K6); urgentes y kit en paralelo (K7); **los hallazgos abiertos
+    no se escriben en este repositorio, que es público**: van a un
+    repositorio privado aparte (`snavello/colm3na-seguridad`, ya creado), y acá
+    queda una ficha mínima por hallazgo (K2); lo destructivo corre en local o en un Render
+    descartable, **nunca en Pruebas ni en la Demo** (K3); la sigla nueva vale
+    solo hacia adelante, nada existente se renombra (K1); plazos de
+    corrección de 7, 30 y 90 días para Crítico, Alto y Medio (K5); PBKDF2 a
+    300.000 queda como excepción aceptada con revisión antes del 2027-06-01
+    (K8); todo el registro migra a Top 10:2025 y ASVS 5.0 conservando las
+    referencias viejas (K9); las dependencias se corrigen en dos pasos (K10).
+    **Hecho**: la comprobación en solo lectura de lo que no pide red (plan,
+    sección 1.1); el paso 1 de K10 (formatos de imagen y pypdf); y **parte
+    del bloque 2** (Plataforma 0.90.04): once ejes (`xsk/motor/registro.py`),
+    catálogo de 87 tests, y los 31 tests y 23 hallazgos anteriores migrados
+    (`owasp` es Top 10:2025 y `asvs` es ASVS 5.0, validados por el motor
+    contra `xsk/motor/asvs_5.txt`; lo de antes queda en `owasp_2021` y
+    `asvs_4`). Cada test declara su `entorno` (`codigo`, `local`,
+    `descartable`, `pruebas`, `demo`) y **el motor rechaza un test
+    destructivo en Pruebas o en la Demo**. H-0009 quedó aceptado. **Un test
+    del catálogo dice qué se verifica y cómo, nunca qué está mal hoy en este
+    sistema.** **Método y tablero** (Plataforma 0.91.01): once etapas (la
+    10 es Vigilancia), plazo de corrección por nivel contado desde
+    `plazos_desde` de `configuracion.md` (2026-12-01) o desde `encontrado`,
+    lo más tarde; la marca `explotacion_activa` va primero en el ranking sin
+    cambiar el riesgo; `salida: si` marca los tests que tienen que pasar para
+    salir a producción; y la solapa Seguridad muestra **siete criterios de
+    salida** (`xsk/motor/tablero.py`), el vencimiento de cada hallazgo y hace
+    cuánto se corrió cada eje y se generó el mapa. `puede_salir` es los siete
+    en cumple. El motor sigue puro: `hoy` le llega por parámetro. **Todo plan
+    nuevo (`PLAN_*.md`) lleva una sección corta de seguridad**: rutas nuevas y
+    su guardián, datos que toca, terceros, secretos y activo afectado.
+    **Falta**: lo de red del bloque 0 (perímetro, DNS, Cloudflare, Render), la
+    tarea diaria de vigilancia, el resto del bloque 1 y los bloques 3 a 6;
+    ningún test nuevo se corrió todavía.
+    **Fichas reservadas** (2026-12-02, Plataforma 0.92.01): un hallazgo con
+    `reservado: si` lleva solo la cabecera mínima (id, eje, estado, probabilidad,
+    daño, complejidad, fecha) y el cuerpo vacío; cuenta igual para riesgo, plazo
+    y salida, y la solapa Seguridad lo muestra como «Hallazgo reservado» más su
+    eje. `configuracion.md` con `registro_privado: si` y `reservado_desde` hace
+    que el motor rechace todo hallazgo abierto, o nuevo y sin verificar, que no
+    sea ficha reservada; al quedar verificado el detalle vuelve acá.
+    `test_xsk_reservado.py` vigila el registro real (toda ficha reservada, ninguna con
+    cuerpo ni claves de más). El detalle vive en `snavello/colm3na-seguridad`.
+    **Primer lote de arreglos** (2026-12-02, Trabajador 0.64.03, Admin
+    0.81.05, Plataforma 0.91.02), cinco controles que quedan como regla:
+    (1) **ninguna llamada a la IA fuerza la herramienta**: `tool_choice` va
+    siempre en `auto` y una respuesta sin herramienta, cortada o vacía es un
+    error con su gasto registrado (`test_tool_choice.py` recorre el código con
+    `ast`); (2) **las cookies llevan `Secure` y se manda HSTS en `pruebas`,
+    `demo` y `prod`, y siempre que la app corra en Render** (variable `RENDER`),
+    aunque `ENTORNO` falte: `entorno.cookies_seguras()`. El arnés de tests
+    habla HTTP y por eso `conftest.py` y el hook de sesión ponen
+    `COOKIES_HTTP_EN_PRUEBAS=1`, que solo vale en `pruebas` fuera de Render y
+    **no se carga en Render**; quien levante la app a mano en `pruebas` por
+    HTTP con un cliente que no sea navegador tiene que exportarla. Toda cookie
+    pasa por `set_cookie_segura` (un test con `ast` lo vigila); (3) **guardar
+    o quitar una clave del Laboratorio de modelos exige usuario nominal de
+    plataforma** (el pase de la landing no alcanza) y queda en `LogPlataforma`
+    sin el valor; (4) **todo archivo bajo `static/vendor/` y
+    `static/chart.umd.min.js` figura en un `ORIGEN.md` con su SHA-256**
+    (`test_vendoreados.py`, falla ante un archivo nuevo sin anotar); y (5) lo
+    mismo para las skills y subagentes de terceros de `.claude/`
+    (`test_skills_terceros.py`): actualizar una skill obliga a rehacer su tabla
+    de huellas.
+    **El permiso de consola del asistente lleva una lista de prohibiciones**
+    (2026-12-02, decisión de SDN): `.claude/settings.json` conserva `allow:
+    ["Bash"]` y suma `deny` para leer `.env`, forzar o borrar ramas, borrar por
+    la API de GitHub y borrar carpetas fuera del proyecto. Es prevención de
+    accidentes, no una barrera: una sesión a la que se le niega un comando no lo
+    rodea, avisa. `test_config_asistente.py` falla si la lista pierde una
+    familia. Las tres aceptaciones viejas tienen fecha de revisión: H-0011 el
+    2027-02-01; H-0013 y H-0022 el 2027-06-01.
+    **Comprobaciones de red del bloque 0** (2026-12-02): corridas desde la PC de
+    SDN por una sesión de Code, solo lectura (perímetro, DNS, Render y GitHub;
+    falta Cloudflare por API, que pide `CLOUDFLARE_API_TOKEN` de solo lectura en
+    el `.env` de la PC). Las instrucciones, la corrida y la evidencia viven en el
+    registro privado; acá quedaron cinco fichas reservadas nuevas (H-0039 a
+    H-0043).
 
 27. **Sala de mando: el esquema físico de la plataforma, vivo** (2026-09-21,
     rama `feature/esquema-fisico`): el boceto en papel de Sd llevado a una
@@ -1095,6 +1554,12 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     "Herramientas". El importador del JSON queda para después de probar con
     trámites reales de La Bancaria. El mismo día se acordó el plan de Listas
     y validaciones por función (`PLAN_LISTAS_VALIDACIONES.md`, PR #127).
+    **Segunda vuelta HECHA el 2026-10-28** (Plataforma 0.59.01,
+    `PLAN_ASISTENTE_TRAMITES_V2.md`): hoja de trabajo clara con varios
+    trámites a la vez, sin cuestionario (dudas con opciones o texto), el
+    veredicto de seis puntos con la complejidad del desarrollo, y el
+    **importador** que crea el tipo de trámite como borrador en el sindicato
+    elegido. Ver "Herramientas".
 
 35. **Listas del sindicato** (2026-10-16, Admin 0.54.01, bloque 1 de
     `PLAN_LISTAS_VALIDACIONES.md`): pestaña Listas propia de `/admin` con
@@ -1124,8 +1589,10 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     `/plataforma` la lista general "Usuarios de los paneles". Migración
     `b8d2f6a4c1e9`: si una persona tenía claves distintas, queda la de su fila
     activa más vieja. Ver la decisión en "Decisiones tomadas".
-    **Queda**: que el panel obligue a cambiar la clave inicial en el primer
-    ingreso y que la persona pueda cambiar la suya (hoy solo plataforma).
+    **Cerrado el 2026-11-06** (Admin 0.79.01, Plataforma 0.65.11): el panel
+    obliga a cambiar la clave inicial en el primer ingreso, la persona cambia
+    la suya desde «Tu cuenta» y el Super Admin del sindicato restablece la de
+    su gente — ver "Alta de administradores y clave inicial".
 
 37. **El alta de usuario consulta el padrón y el padrón ofrece dar usuario**
     (2026-10-17, Admin 0.57.01): al salir del campo CUIL en Áreas y Usuarios,
@@ -1185,6 +1652,645 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     de casillas del HTML del acotado, fail-closed). Hecho por dos
     desarrolladores y dos QA independientes (código y robot Playwright
     contra la demo local), con aprobación final de Code.
+
+38. **Dos modelos de diseño que se cambian a gusto** (2026-10-23,
+    [`PLAN_TEMAS.md`](PLAN_TEMAS.md), cierre del concurso de diseño de diez
+    rondas): `laguna` (el 162, por defecto) y `noticiero` (el 147). **Bloque 1
+    HECHO** (Trabajador 0.48.01, Admin 0.66.01): `temas.py` (catálogo y
+    resolución, puro), `CuentaTrabajador.tema` / `CuentaPanel.tema` (la
+    elección de la persona, en la cuenta), `Sindicato.tema_afiliados` /
+    `tema_panel` / `paleta_tema`, migración `d4a8e2f6b1c3`,
+    `db.apariencia_de`, `POST /api/apariencia` y `POST /admin/apariencia/mia`,
+    y las cuatro páginas marcadas con `data-tema` / `data-paleta` (todavía sin
+    cambio visual). Tests: `test_temas.py`. **Bloque 2 HECHO** (Plataforma
+    0.53.01): `fotos_tema.py` normaliza toda foto al subirla (gris, niveles
+    con 2% de recorte, brillo medio 0,46, lado largo 1.600 px, webp; rechaza
+    lo ilegible, lo de más de 8 MB y lo de menos de 600 px), tabla `FotoTema`
+    y `Sindicato.fotos_portada` (migración `e5b9f3a7c2d4`), rutas de
+    plataforma `/plataforma/fotos-tema` (listar, subir, editar, borrar) y
+    `GET /foto-tema/{id}` (pública si está publicada, como el logo). Tests:
+    `test_fotos_tema.py`. **Bloque 3 HECHO**, las pantallas de Apariencia:
+    en "Tu perfil" del afiliado (elige Laguna o Noticiero; la paleta se lee),
+    la pestaña **Apariencia** del panel, solo Super Admin (`POST
+    /admin/apariencia`, clasificada como `SECCION_SUPER_ADMIN`: modelo por
+    defecto de afiliados y operadores, paleta con la **prueba de lectura**
+    `temas.prueba_de_lectura` —contraste WCAG de las combinaciones que usan
+    los modelos; avisa y el modelo corrige el tono, no bloquea— y foto de
+    portada por modelo), "Tu modelo" en "Tu cuenta" de la portada del panel
+    para cualquier operador, y la pestaña **Fotos** de `/plataforma` (subir,
+    original → normalizada, punto de interés, publicar, para qué
+    sindicatos). Tests: `test_apariencia_afiliado.py`,
+    `test_apariencia_panel.py`, `test_biblioteca_fotos_pantalla.py`.
+    **Modelo Laguna en las cuatro pantallas HECHO** (Trabajador 0.49.01, Admin
+    0.67.01): una hoja por pantalla en `static/temas/` (`laguna-portada.css`,
+    `laguna-app.css`, `laguna-panel-portada.css`, `laguna-panel.css`), todo
+    bajo `html[data-tema="laguna"]`, paleta del modelo y `[data-paleta=
+    "sindicato"]` derivada de `--marca-*`, cargada con sello solo para ese
+    modelo. Pautas comunes en las plantillas (valen para los dos modelos):
+    portada del afiliado sin diferencias ni faltantes, recibo con menos peso,
+    la última noticia como nota de tapa, accesos y tira de /app en el orden
+    acordado, Inicio fuera de las portadas y Salir flotando con rótulo junto a
+    Inicio (en la portada del afiliado Salir va arriba y quieto, no flota: SDN 2026-10-25), importes en formato argentino (`peso()` de /app), y el panel con
+    **riel lateral** (la misma `nav.nav-strip`, solo CSS). Tipografías nuevas
+    vendoreadas: Manrope, Anton y Archivo (`static/fonts/licencias/`). Tests
+    `test_tema_laguna_*.py`. **Modelo Noticiero en las cuatro pantallas
+    HECHO** (Trabajador 0.50.01, Admin 0.68.01): `noticiero-portada.css`,
+    `noticiero-app.css`, `noticiero-panel-portada.css` y `noticiero-panel.css`;
+    las plantillas cargan `temas/<modelo>-<pantalla>.css` genérico, solo si el
+    archivo existe. Tests `test_tema_noticiero_*.py`. **Prueba de lectura en
+    la ficha del sindicato de `/plataforma`** (Plataforma 0.54.01,
+    `GET /plataforma/prueba-lectura`, misma `temas.prueba_de_lectura`): los
+    tres gremios de la demo tienen avisos. Riesgos conocidos: en Noticiero el
+    logo de Colm3na se cambia con `content:url()` (en Firefox puede quedar el
+    de fondo oscuro), y varias reglas pisan con `!important` estilos en línea
+    del JS. Narrativa en HISTORIAL.md, "Dos modelos de diseño". Sigue: el
+    bloque 7 (control de contraste en el alta del sindicato) y mirarlo con
+    datos reales de trámites y recibos. **Bloque 7 HECHO** (Trabajador 0.50.02,
+    Admin 0.68.02, Plataforma 0.55.01): `temas.paleta_legible` calcula una
+    sola vez los colores corregidos (texto sobre el acento, acento como texto,
+    primario y base como fondo, base como tinta) y las cuatro plantillas los
+    vuelcan con `templates/_paleta_legible.html`; las hojas dejaron de
+    corregir por su cuenta (`oklch(from…)`, luminancias en Jinja). La prueba
+    de lectura muestra el color original y el corregido. Medido con un
+    auditor de contraste sobre las 52 vistas: una paleta adversaria pasó de
+    98 (Laguna) y 332 (Noticiero) textos ilegibles a 0. Tests
+    `test_paleta_legible.py`. De paso: "Editar" sindicato en `/plataforma`
+    estaba roto desde Plataforma 0.54.01 (el código de la prueba de lectura
+    quedó dentro de un `<script src>`).
+
+39. **Tu día en la portada del afiliado** (2026-10-24, Trabajador 0.52.01,
+    Admin 0.70.01; reemplaza a "Datos útiles", que se borró): hora y clima de
+    la localidad siempre, y un rubro que rota (efemérides, dólar oficial,
+    curiosos, ciencia, salud, entretenimiento, consumidor) con hoja de detalle
+    y fuente. Decisiones de SDN: **clima de MET Norway** (atribución CC BY 4.0
+    en la hoja), **sin feriados**, **solo el dólar oficial del BCRA**, el
+    **cumpleaños es una animación de 8 s que la persona ve una sola vez**
+    (`CuentaTrabajador.cumple_visto`) y las **alertas del SMN apagadas**
+    (`alerta: null`). Módulo `tu_dia` **prendido por defecto** (en
+    `MODULOS_INICIALES`; las migraciones `f6c1a8d3e2b7` y `a9d4e7c2f1b8` lo
+    prendieron en los existentes); rubros, política e intervalo los elige el
+    Super Admin en Apariencia, donde el bloque se ve SIEMPRE: apagado, dice
+    que lo prende Colm3na (SDN: un módulo que no aparece no se adivina). Las coordenadas nunca llegan al
+    navegador y un tercero caído no da 500. **Falta revisar el contenido**
+    (todo `revisado: false`). Detalle en HISTORIAL.md, "Tu día en la portada
+    del afiliado".
+
+40. **Laboratorio de modelos** (2026-10-29, Plataforma 0.60.01, pedido de
+    SDN: diversificar la API de recibos solo en un módulo de prueba aislado):
+    herramienta de `/entornos` que replica el banco de pruebas y lo abre a
+    otros proveedores (Kimi K3 / K3.1 Pro de Moonshot, Qwen 3.8 de Alibaba
+    y, desde el mismo día, GPT-6.x de OpenAI) por formato OpenAI, con el mismo prompt, tapado antes de mandar, ensayos
+    guardados sin identidad, resumen por modelo y CSV. Ver "Herramientas" y
+    `docs/LABORATORIO_MODELOS.md` (paso a paso de las claves y comparativa).
+    **OpenAI (GPT-6.x) sumado el mismo día** (Plataforma 0.63.01). **Queda
+    de SDN**: cargar `DASHSCOPE_API_KEY` y `MOONSHOT_API_KEY` en
+    Pruebas y correr el primer lote de ensayos.
+
+41. **Las fotos de los modelos, también en color** (2026-10-29, Trabajador
+    0.56.01, Admin 0.76.01, Plataforma 0.64.01; pedido de los sindicatos):
+    la biblioteca guarda de cada foto la normalizada (gris, como siempre) y
+    la **original en color** (`FotoTema.datos_color`, mismo tamaño,
+    migración `b7c9d1e3f5a2`; `GET /foto-tema/{id}/color`). El Super Admin
+    elige en Apariencia, por modelo, cuánto color mostrar
+    (`fotos_tema.SATURACIONES`: Normalizada / 25 / 50 / 75 % / Full color,
+    `Sindicato.saturacion_fotos`): la portada funde la de color sobre la
+    normalizada con esa opacidad (clase `foto-color`, `--foto-sat`), en las
+    tres portadas y los dos modelos. Una foto de antes no tiene color
+    (chip «Solo en gris» en `/plataforma`): se muestra normalizada hasta
+    que plataforma la reponga con «Volver a subir el archivo» (`POST
+    /plataforma/fotos-tema/{id}/archivo`, conserva id, foco y publicación).
+    Detalle en HISTORIAL.md, "Las fotos de los modelos, también en color".
+    **Lo mismo para las fotos de Noticias y Beneficios** (misma tarde,
+    Trabajador 0.57.01, Admin 0.77.01): la normalizada se guarda al lado
+    de la de color (`Noticia.imagen1_norm`/`imagen2_norm`,
+    `Beneficio.imagen_norm`, migración `c8d0e2f4a6b3`; al subir y, en las
+    de antes, la primera vez que se pide: `db.imagen_normalizada`),
+    rutas `/noticia-imagen/{id}/{n}/normalizada` y
+    `/beneficio-imagen/{id}/normalizada`, y un segundo selector por modelo
+    en Apariencia (`Sindicato.saturacion_publicaciones`) que rige la nota
+    de tapa y el carrusel de la portada; al abrir la noticia o el
+    beneficio, la foto va siempre tal cual se subió. HISTORIAL.md, "Las
+    fotos de noticias y beneficios, en gris o en color".
+
+42. **Rendimiento y exactitud del lote de La Bancaria** (2026-11-05,
+    Trabajador 0.58.08, Admin 0.77.06, Plataforma 0.65.06): el cuello con 200
+    lectores no era la máquina sino los bytes que la base mandaba a cada
+    pantalla; corregido en los PR #203 a #206 (listas sin imágenes, columnas
+    de bytes diferidas, adjuntos preguntados por su largo, PBKDF2 a 300.000).
+    **Veredicto de carga**: el arranque real (web 4c-8g × 2, base 4c-16g,
+    ≈ US$ 550/mes de lista) aprobó ráfagas (lectores p95 299 ms, 0 de 503) y
+    el día de cobro de 400 (p95 470 ms, 0 % de falla), todo con
+    `MOCK_EXTRACTOR`; el cambio de plan en caliente no se prueba (SDN). **Con
+    IA real**, 600 recibos: Sonnet 5.5 399/400 lecturas exactas y 395/400 con
+    el veredicto esperado (US$ 0,0231 por recibo, 0,0178 con caché); Haiku
+    5.5 196/200 y 194/200 (US$ 0,00137), sin ser más rápido. **Los «no
+    esperados» son configuración de Pruebas** (tolerancia $ 5.000 en vez de $ 1
+    y tope SS de 2026-03 mal cargado), no la app: corregido en el PR #211 (base
+    de Pruebas, aviso de tolerancia > $ 100 en Reglas y chequeo de topes en
+    `chequeo.py`); y el caso 6 (descuentos en positivo
+    fuera de su sección) sí era de la app: corregido en el PR #212. **Estado de Pruebas**: web 0.5c-512mb × 1,
+    base 0.1c-256mb, `MOCK_EXTRACTOR=0`, `EXTRACTOR_CACHE=1`, modelo de recibos
+    Sonnet 5.5. Detalle en HISTORIAL.md, «Rendimiento con el lote de La
+    Bancaria», y Tests 20 a 28 de `/entornos`; plan en
+    `PLAN_PRUEBAS_BANCARIA.md`.
+
+43. **Topes de imágenes** (2026-11-05, Trabajador 0.58.09, Admin 0.77.07,
+    Plataforma 0.65.07, PR #216 y #217 (falso positivo de SVG); pedido de SDN: «ningún logo necesita ser tan
+    grande», el de La Bancaria pesaba 996 KB): toda imagen se achica en el servidor
+    al subirla (`imagenes.py`, perfiles por tipo, webp), con tope de 40 Mpx contra la
+    bomba de píxeles y rechazo de SVG con script, ambos hallazgos del QA. Lo ya
+    guardado se achica con `achicar_imagenes.py` (PR #215, merge 70a9452, con ensayo y `--si`; en
+    Pruebas ya corrida: 13,14 MB en 75 imágenes a 5,75 MB, el logo de La
+    Bancaria de 996 KB a 28 KB; en la Demo con la próxima promoción).
+    Detalle en HISTORIAL.md, «Toda imagen se achica al subirla: topes por tipo».
+
+44. **Las fotos de portada las sube el sindicato** (2026-11-06, Admin 0.78.01,
+    Plataforma 0.65.10, rama `fix/fotos-admin`): en `/admin` → Apariencia, el
+    Super Admin sube (por modelo), ve normalizada y en color, fija el punto de
+    interés, edita la descripción, vuelve a subir el archivo y borra sus
+    fotos propias (`/admin/apariencia/fotos*`, JSON, `static/fotos_propias.js`),
+    y las elige con el selector de siempre. `FotoTema.sindicato_id`
+    (migración `a9c2e4f6b8d1`). La pestaña Fotos de `/plataforma` queda como
+    biblioteca global opcional. Ver la decisión en «Decisiones tomadas».
+
+45. **Alta de administradores y clave inicial** (2026-11-06, Admin 0.79.01,
+    Plataforma 0.65.11; pedido de SDN: «dónde se dan de alta los
+    administradores y cómo ingresa la clave»): documentado en "Alta de
+    administradores y clave inicial" (quién da de alta a quién, la clave
+    inicial transitoria que se pasa por fuera de la app) y construido lo que
+    faltaba: el login del panel no abre la sesión con una clave transitoria y
+    lleva a «Elegí tu clave» (`/admin/cambiar-clave`), «Cambiar mi clave» en
+    Tu cuenta (`/admin/cuenta/clave`) y «Restablecer clave» del Super Admin
+    sobre su gente (`/admin/usuario/restablecer-clave`). La columna
+    `CuentaPanel.debe_cambiar_clave` ya existía; la migración de datos
+    `b2d4f6a8c0e2` la pone en False en TODAS las cuentas existentes al
+    desplegar (estaba en True desde cada alta y nadie la leía: sin eso, toda
+    cuenta de Pruebas y Demo hubiera tenido que elegir clave sin aviso). La
+    obligación corre solo para las altas y los reseteos nuevos. Tests:
+    `test_admin_clave_inicial.py`. HISTORIAL.md, «Alta de administradores y
+    clave inicial».
+
+46. **Tu día: artículos con fuente y la trivia diaria** (2026-11-10,
+    Trabajador 0.60.01, Admin 0.80.03; pedido de SDN): la hoja de cada ítem es
+    un artículo corto (título, 3 o 4 párrafos, enlace a la fuente) en TODOS los
+    rubros, dólar y clima incluidos; Entretenimiento es una trivia de diez
+    preguntas con puntaje 0-10, comentario elogioso creciente desde 5 y aliento
+    por debajo, repaso al final y avance guardado por día en el navegador. El
+    kit se renueva solo con la fecha de Buenos Aires (`tu_dia.trivia_del_dia`,
+    determinista por tanda de `len(banco) // 10` días sin repetir; sin tarea
+    programada). Banco de 210 preguntas y 617 artículos escritos por 16 agentes
+    en paralelo: **todo sigue `revisado: false`** y las urls son portadas
+    institucionales sin abrir (los datos a confirmar están listados en
+    HISTORIAL.md, «Tu día: artículos con fuente y la trivia diaria»).
+
+47. **Verificación de identidad, herramienta de `/entornos`** (2026-11-11,
+    Plataforma 0.66.01; pedido de SDN: probar internamente el flujo selfie + foto
+    del DNI antes de llevarlo a la app del afiliado o a un tag de delegado).
+    `identidad.py` (motor, intermediario **Didit**, una sola cuenta de Colm3na)
+    corre en orden y corta apenas un paso rechaza, para no gastar: chequeos
+    locales (CUIL con módulo 11, DNI = dígitos del CUIL, género vs prefijo) →
+    documento (lectura + autenticidad) → prueba de vida → selfie contra el
+    retrato → RENAPER. Veredicto aprobable / revisar / rechazar (aprobable NO es
+    aprobado: pasa a la mesa del sindicato). **Ninguna imagen se guarda y el caso
+    (`CasoHerramienta`, herramienta `identidad`) no lleva CUIL, nombre ni DNI.**
+    La pantalla es el recorrido del afiliado (0.66.02): datos → **selfie con la
+    cámara en vivo** (óvalo guía, consejos de luz, nitidez y movimiento, sin subir
+    una foto vieja) → **DNI con cámara guiada o archivo** (imagen o PDF) → dorso
+    opcional → revisar. Un fotograma negro se rechaza; la selfie se muestra en
+    espejo pero se envía sin invertir.
+    Sin paso de revisión: el último paso verifica directo y la espera es el **aro
+    con reloj y fases del análisis de recibo**, que termina en un tilde verde, una
+    X roja (o «!» ámbar si pide revisión) dentro del mismo aro, a la vista sin
+    bajar; los cuatro pasos van en una sola línea para que la foto entre sin
+    scroll en el celular (0.66.04).
+    Tope de intentos pagos por persona y hora. Un error de red o de saldo no es
+    un rechazo de la persona. La aprobación del sindicato como compuerta
+    obligatoria NO rige la regla de «ningún nivel esconde nada» (SDN, 2026-11-11).
+    Pendiente: probar con la key real (puntaje del face-match con
+    `save_api_request=false`, valores de género), elegir proveedor definitivo
+    (comparar con otro) y decidir quién paga la verificación. Ver
+    `test_identidad.py` y `test_identidad_rutas.py`.
+
+48. **Fiesta SUPARA: entradas de un evento masivo con MercadoPago** (2026-11-12,
+    Plataforma 0.67.01, `PLAN_FIESTA.md`; pedido de SDN: un trabajo chico y
+    gratuito para un sindicato, aparte de Colm3na, como puerta de entrada). Dos
+    apps en Herramientas de `/entornos` (404 en demo): la del **afiliado**
+    (`/fiesta`: entra con legajo + DNI contra el padrón que cargó el sindicato,
+    reserva hasta el tope por persona, paga por Checkout Pro y ve el pago
+    reflejado al volver; la entrada es un ticket de espectáculo con filigrana,
+    talón y QR firmado y efímero que se habilita `horas_antes` del evento) y la
+    del **sindicato** (`/fiesta/sindicato`, usuario y clave propios con roles
+    `admin` y `puerta`: panel con contadores y reservas, padrón por CSV con
+    ensayo, cortesías «Invitado Especial» con enlace, configuración del evento y
+    foto de fondo, operadores, y la **Puerta**: escáner con la cámara y jsQR
+    vendoreado o texto pegado, resultado en verde/ámbar/rojo, ingreso parcial e
+    **ingreso con documento** para quien perdió el teléfono). El sindicato no
+    maneja dinero: la plata va de MercadoPago a su cuenta con sus credenciales.
+    Reglas que importan: cupo general y tope por afiliado se descuentan en la
+    misma transacción con `FOR UPDATE`; el vencimiento (lo elige el sindicato)
+    es perezoso y devuelve cupo; el webhook se valida con `x-signature` y falla
+    cerrado, un pago con monto distinto no marca pagada, el mismo `payment_id`
+    no se procesa dos veces, y un pago aprobado sobre una reserva vencida se
+    toma igual y queda `sobrecupo` (D9). Con `MP_MOCK=1` el checkout es
+    simulado por el mismo camino que el webhook. Diseño «de gala» todo en
+    tokens `--f-*` (`static/fiesta/fiesta.css`): SDN elige un modelo del
+    catálogo XSD y se cambia esa hoja. Hecho por tres desarrolladores y dos QA
+    (Sonnet 5.5) en paralelo. Tests `test_fiesta.py`, `test_mercadopago.py`,
+    `test_fiesta_pantallas.py`, robot `e2e/test_robot_fiesta.py`. **Queda de
+    SDN**: crear la aplicación en MercadoPago y cargar `MP_ACCESS_TOKEN` y
+    `MP_WEBHOOK_SECRET` de prueba en Pruebas; probar la cámara en un teléfono.
+
+49. **Documento integrador** (2026-11-12, Plataforma 0.68.02; pedido de SDN): para
+    quien se suma al equipo y para funcionarios de los sindicatos. Ocho capítulos
+    (ecosistema; actores y módulos; ventajas; mapa de las apps y `/entornos`;
+    descripción funcional con énfasis en recibos y trámites; modelo técnico;
+    seguridad y auditabilidad; implementación) más glosario, 32 diagramas y 74
+    capturas reales de la app con los datos sintéticos de la demo, todo contrastado
+    contra el código. HTML autocontenido, claro e imprimible (~118 páginas A4), en
+    Recursos de `/entornos`. Fuentes en `docs/integrador/`. **Respuestas de SDN
+    (2026-11-13, Plataforma 0.68.03)**: queda una sola versión larga (~116 páginas),
+    sin PDF; las notificaciones se presentan como **domicilio electrónico** (llegan
+    y queda registrado si se leyeron y cuándo); La Bancaria, en preparación con un
+    plan de referencia de ~13 semanas, sin más detalles por ahora; **el dominio en
+    Cloudflare y el correo de Resend están configurados**, en migración a cuentas
+    corporativas (falta Turnstile y el perímetro); **H-0020 cerrado** (bloquean
+    producción 2: H-0019 y H-0008). **Sin valores, costos ni decisiones
+    empresarias** (SDN, 2026-11-13): sin precios de IA ni de Render, sin la sección
+    de oportunidad de mercado y sin las capturas que muestran precios. **Diagramas
+    con norma propia** (`docs/integrador/DIAGRAMAS.md`, diagrama de referencia
+    `partes/_referencia_diagrama.svg`): zonas grises, cajas blancas, un solo acento
+    miel, flechas ortogonales rotuladas; `node docs/integrador/revisar_diagramas.js
+    <parte>` verifica textos fuera de caja o encimados y colores fuera de paleta, y
+    debe dar 0 problemas. Plataforma 0.68.04, ~113 páginas. **Tercera vuelta
+    (2026-11-13, Plataforma 0.69.01)**: sin la Fiesta SUPARA; sin decir dónde va el
+    logo de Colm3na (se va a mover al pie, más chico; las capturas quedan como
+    están); sello «Uso interno · Reservado» como marca de agua en cada pantalla y
+    cada hoja impresa; las pautas de diseño (XSD + patrones validados con la
+    metodología de Emil Kowalski) en 5.14; y **acceso por link directo con PIN
+    propio** (`/documento-integrador`, variable `INTEGRADOR_PIN`).
+
+50. **Mesa de implementación** (2026-11-14, Plataforma 0.70.01,
+    `PLAN_IMPLEMENTACION.md` I1–I14; pedido de SDN: una herramienta de guía y
+    registro de la implementación que no haya que explicar). Pestaña
+    **Implementación** en `/entornos` (proyectos, usuarios del sindicato,
+    plan general, herramientas) y la **Mesa** en `/implementacion`, donde el
+    sindicato entra con usuarios propios: tarjetas grandes por color (Pedido,
+    Consulta, Entrega de archivo, Aprobación, Error, Aviso), un solo flujo
+    que dice siempre quién tiene que responder, notas «solo equipo»,
+    archivos con marca de datos personales y descargas registradas, carpetas
+    Entrada / Salida, registro de aprobaciones, plan operativo de seis fases
+    con hitos, códigos para nombrar todo (PE0001, AR000123, HI0001,
+    PE0004-3) con relaciones y «Responder con…», avisos por mail y
+    exportación en ZIP. El **Plan general de implementación**
+    (`recursos/colm3na-plan-general-implementacion.html`, 12 páginas)
+    reemplaza al Plan Maestro y al plan de septiembre. Hecho por agentes
+    (4 de desarrollo, 2 de QA independiente: 18 defectos de servidor y 9 de
+    pantalla corregidos antes del merge). **Vive en Pruebas con datos reales**
+    (I3): las tablas `impl*` quedan fuera de todo clonado y recarga. **Queda
+    de SDN**: nada; los hitos de La Bancaria los revisó SDN el mismo día
+    (45, en `data/implementacion/hitos_bancaria.json`). Lo
+    interno se numera aparte (I15) y la Entrega la cierra quien la recibe
+    (I16).
+    Ver "Herramientas" y HISTORIAL.md, «Mesa de implementación».
+
+51. **Convenio y escalas** (2026-11-16, Plataforma 0.71.01,
+    `PLAN_CONVENIO_ESCALAS.md` D1–D25; pedido de SDN): Herramienta de
+    `/entornos` con la escala vigente del CCT 18/75 (rama, antigüedad o cargo,
+    título y caja; cada valor con su etiqueta Publicado o Referencia), el
+    convenio en fichas con buscador y la actualización automática de la grilla
+    (buscar en labancaria.org, leer el PDF dos veces con IA, seis controles,
+    publicar o retener). Las grillas pasaron de archivos a la base. Hecho por
+    agentes Sonnet coordinados por Code, con desarrollo y QA independiente por
+    bloque. El QA encontró una carrera al publicar, el inventario de CUIL sin
+    la tabla nueva, entradas hostiles que daban 500, resúmenes y mapeos del
+    convenio dudosos, una conectividad nueva que ningún control miraba, un C4
+    flojo, y gasto de IA sin registrar cuando la respuesta venía mal formada:
+    todo corregido. Ver «Herramientas → Convenio y escalas» y HISTORIAL.md.
+    **Bloque 6 HECHO, la prueba real** (mismo día, Plataforma 0.71.04, corrida
+    como Job de Render en Pruebas): **agosto**, la lectura automática coincide
+    con la transcripta a mano en las 622 celdas, en las dos lecturas;
+    **septiembre** la publicó el propio proceso con los seis controles en verde
+    (193 importes con un único factor 1,01896125, desvío máximo un centavo), y
+    es la vigente en Pruebas; **octubre** (el sindicato la publicó ese día)
+    entró sola y quedó **retenida** por C1: una firma tapa una celda del PDF
+    (Maestranza · Capataz Gral. · básico) y la IA devolvió vacío en vez de
+    adivinar. La prueba destapó dos límites de la API que la IA simulada no
+    mostraba (Sonnet 5.5 no admite la herramienta forzada; un esquema estricto
+    admite hasta 16 campos anulables) y calibró dos reglas con SDN: **D26**
+    (los topes de tramo del ROE aceptan 1 peso) y **D27** (un trimestre de
+    conectividad vencido puede faltar y se conserva). Costo: unos US$ 0,50 por
+    grilla (8 llamadas). **Mismo día, Plataforma 0.72.01 y 0.73.01**: D28
+    (una celda tapada se completa por cálculo) y D29 (los comentarios de la IA
+    no retienen), con lo que **octubre se publicó sola y es la vigente**; D30
+    (tolerancias a $ 10); la vista de estado rediseñada en claro; y el proceso
+    diario **prendido** en Pruebas (`ESCALAS_AUTO=1`). **2026-11-17, Plataforma
+    0.74.01**: la vista Convenio se rehízo (D31 a D37): consulta con IA
+    restringida (Haiku) y 149 preguntas frecuentes con convenio y ley separados,
+    para que las cure el sindicato; ver «Herramientas». **2026-11-18, Plataforma
+    0.75.01**: quedan 119 preguntas con respuesta concreta (D38 a D40) y hay
+    pantalla para curarlas, con las preguntas en la base (D41). **Queda**: (b) marcar los resúmenes como
+    revisados desde la herramienta (D21): **todavía no está construido**, hoy
+    la pantalla solo muestra «sin revisar»; (c) el pase a la app del afiliado
+    (D12), la vista de estado en `/admin` (D23) y la conectividad de un
+    trimestre nuevo (retiene siempre).
+
+52. **Grilla salarial y convenio en la app del afiliado** (2026-11-19,
+    Trabajador 0.63.01, Plataforma 0.76.01, `PLAN_CONVENIO_ESCALAS.md` D42 a
+    D48; pedido de SDN mientras se curan las preguntas). Módulo opt-in
+    `grilla_convenio`; plataforma lo prende y elige el convenio del sindicato
+    en su ficha (`Sindicato.convenio_grilla`, migración `e3a5c7d9b1f2`; vacío
+    = ninguno, nunca se deduce por el nombre). Con las dos cosas, `/app` suma
+    la pestaña «Grilla salarial y convenio» (después de Mis Recibos; acceso en
+    la portada, `/app?tab=grilla`) con dos sub-vistas: **Grilla salarial** (la
+    consulta de la herramienta, sin selector de modelo, sin IA, sin frecuentes
+    y sin alusiones internas; sigue siendo consulta y no control) y
+    **Convenio** (solo los artículos en texto literal por sección, las
+    transitorias y «Descargar el convenio (PDF)», copia propia en
+    `data/convenios/cct-18-75.pdf`; sin resúmenes ni situaciones). API
+    `/api/app/grilla/{opciones,consulta,convenio,convenio.pdf}`: sesión de
+    trabajador, módulo (403) y convenio asignado (404); mismo motor que la
+    herramienta. Pantalla en `static/grilla_app.js` + `grilla_app.css` + una
+    hoja por modelo (`static/temas/<modelo>-grilla.css`). **La herramienta de
+    `/entornos` queda entera, transitoriamente.** El curado de preguntas sumó
+    **Eliminar** (D48: estado `eliminada`, no aparece en ningún listado ni
+    llega al afiliado ni a la IA, la semilla no la revive, su clave no se
+    reutiliza). Tests `test_grilla_app.py`, `_pantalla` y `_qa`. **Queda**:
+    decidir qué preguntas curadas suben a la app, y la vista de estado de las
+    grillas en `/admin` (D23).
+
+53. **XSII, Implementación inteligente** (2026-11-26, `PLAN_XSII.md` X1–X20;
+    pedido de SDN: reducir drásticamente la primera implementación de un
+    sindicato con un asistente que conozca todas las tareas). Tercera pieza
+    de la Suite XSanders. **Bloque 0 HECHO**: motor genérico y catálogo de
+    Colm3na (34 tareas en siete grupos, con dependencias duras y blandas,
+    insumos y un control calculado por tarea), informe por consola y QA
+    independiente (9 defectos corregidos antes del merge). El estado se
+    calcula mirando la base, nunca se tilda; lo que no se puede calcular se
+    confirma con registro, y cualquier usuario de plataforma puede completar
+    una tarea a mano con motivo (X15, X16). El plan lista
+    diez diferencias entre los hitos de la Mesa y el sistema, confirmadas
+    contra el código.
+    **Bloque 1 HECHO** (2026-11-26, Plataforma 0.78.01, contrato
+    `docs/xsii/API.md`): la pantalla del equipo en `/entornos/xsii/{pid}`
+    (botón «Abrir XSII» por proyecto en la pestaña Implementación; puerta del
+    equipo de la Mesa, 404 en demo), con **Guía** (Play con el paso
+    recomendado y por qué, alternativas, panorama angosto), **Tablero**
+    (grupos, filtros por estado y por marca) y **Mapa** (flechas en ángulo
+    recto solo por pasillos; al tocar una tarea se ilumina su camino), y la
+    ficha de cada tarea con su control, insumos, enlace a la pantalla y las
+    acciones. Tablas `XsiiDecision`, `XsiiInsumo` y `XsiiMovimiento`
+    (migración `a4c6e8b0d2f4`; datos reales de Pruebas: fuera del clonado y
+    del borrado de un sindicato, `db.XSII_TABLAS`), API
+    `/api/entornos/xsii/*`. Reglas vigentes: **una tarea admite varias marcas
+    a la vez** (confirmada y pospuesta, por ejemplo; «no aplica» y
+    «completada a mano» se excluyen); **confirmar exige que el control pase y
+    que el insumo haya llegado**; completar a mano y «no aplica» piden motivo;
+    deshacer no borra, deja quién y cuándo; decidir toma un candado por tarea
+    y revalida adentro; **una tarea con datos ya cargados no «espera un dato»**
+    aunque el insumo no esté registrado (la ficha lo avisa); un insumo es
+    `pedido` o `recibido` y puede apuntar a una tarjeta de la Mesa del mismo
+    proyecto; «demorado» es pedido hace 2 días o más. Las reglas de «se puede
+    o no» viven en `xsii/proyectos/colm3na/vista.py` (`regla_de_decision`),
+    que usan la pantalla (`acciones`) y el POST. «Preguntame» está dibujado y
+    apagado. **Tutorial** (X20) en Recursos: `recursos/xsii-tutorial.html`,
+    fuentes en `docs/xsii/tutorial/`; crece con cada bloque.
+    **Bloque 2 HECHO** (2026-11-27, Plataforma 0.80.01; decisiones de SDN:
+    Sonnet 5.5 por defecto y el bloque incluye reclamar): **«Preguntame»**
+    prendido en el paso recomendado, la ficha y el Mapa (`POST
+    /api/entornos/xsii/p/{pid}/preguntar`). No es un chat: una pregunta por
+    vez sobre un punto, sin historial. `xsii/asistente.py` (genérico, no
+    importa `db`) corre un bucle de herramientas de solo lectura sobre el
+    tablero ya calculado (`xsii/proyectos/colm3na/herramientas.py`); la
+    llamada al modelo va FUERA de la sesión de base. **Toda cifra de dos o
+    más dígitos y todo código de tarea de la respuesta tienen que salir de lo
+    que devolvieron las herramientas**; lo que no pasa `validar` (cifras,
+    códigos, enlaces, formato, invisibles, largo) sale como texto fijo del
+    servidor. Nada del padrón ni de recibos viaja al modelo. Sexto uso de IA
+    `xsii` (`precios_ia.USOS`, `ConfiguracionPlataforma.modelo_xsii`,
+    migración `c7e1a3b5d9f2`), en `UsoIA` como `herramienta`; tope
+    `XSII_IA_TOPE` (40 por usuario y hora). Sin clave queda apagado y lo
+    demás anda; con `MOCK_EXTRACTOR=1`, simulado y avisado. **Reclamar un
+    dato** (`GET`/`POST …/insumo/{clave}/reclamo`): el asistente solo
+    PROPONE título y texto, la persona edita y confirma; «Reclamar en la
+    Mesa» hace lo mismo sin IA con un borrador del servidor. Crea un Pedido
+    en la Mesa del proyecto (o responde en la tarjeta enlazada si sigue
+    abierta), deja el insumo `pedido` y el movimiento `insumo_reclamado`,
+    todo o nada. Las funciones `impl_*` que toman un correlativo con `FOR
+    UPDATE` releen la fila (`populate_existing`): valen con cualquier sesión.
+    Límites sabidos: una cifra en letras o de un solo dígito no se controla.
+    **La guía más clara** (2026-11-27, Plataforma 0.81.01, pedido de SDN):
+    cada tarea del catálogo lleva `para_que` (una oración) y `pasos` (2 a 5
+    instrucciones, verificadas contra las pantallas; un test controla largos y
+    que no nombren rutas) y cada insumo `tipo` (`archivo` / `dato`) y
+    `formato`. La pantalla los muestra como «Qué tenés que hacer» (numerado)
+    y la banda ámbar «Se espera del sindicato»; «Preguntame» va en amarillo
+    (`--miel`) y arriba; el Play tiene Atrás y Adelante a los costados
+    (recorrido = orden del catálogo, `S.paso`), también en la ficha; control,
+    dependencias, decisiones e historial quedan plegados. Una tarea nueva del
+    catálogo tiene que traer sus `pasos`.
+    **Bloque 3 HECHO** (2026-11-27, Plataforma 0.82.01): la primera **tarea
+    asistida**, Seccionales y Sede Central desde planilla (EST-01), y el
+    **protocolo de los cuatro momentos**: qué voy a hacer → ensayo (no guarda
+    nada) → carga → control. Una asistida es un módulo de
+    `xsii/proyectos/colm3na/asistidas/` registrado en `ASISTIDAS`
+    (`describir`, `leer` pura, `ensayar`, `cargar`); las rutas son genéricas
+    (`GET …/tarea/{codigo}/asistida`, `…/modelo.csv`, `POST …/ensayo`,
+    `POST …/carga`) y la pantalla no tiene textos de una tarea puntual: la
+    próxima asistida suma un módulo, no rutas ni pantalla. Reglas: CSV por
+    archivo o texto pegado (no Excel), hasta 500 filas y 1 MB; el ensayo y la
+    carga usan el MISMO parseo y la carga exige la `huella` del ensayo (409
+    si el archivo cambió); la carga va en una transacción con candado por
+    tarea **y por sindicato** (dos proyectos pueden apuntar al mismo), deja
+    el movimiento `asistida_carga`, el insumo `recibido` y corre el control;
+    **no confirma la tarea** (X15). De Seccionales: **una fila sin
+    coordenadas entra «sin ubicar»** y EST-02 queda pendiente (X21, SDN);
+    una que ya existe (mismo nombre sin mirar mayúsculas, acentos ni
+    espacios) no se toca salvo «Actualizar las que ya existen», lo vacío no
+    pisa lo cargado, `ve_todas` nunca baja y nada se borra (X22); las
+    coordenadas de la planilla quedan `manual` (X23); no se geocodifica (ningún
+    servicio externo). SDN confirmó X22 y X24 el 2026-11-27; X23 se revisó
+    (abajo).
+    **Bloque 4a HECHO** (2026-11-27, Plataforma 0.83.01, Admin 0.81.01,
+    Trabajador 0.64.01): **Padrón desde planilla** (PAD-02), segunda
+    asistida. **Las reglas por fila del alta masiva viven en
+    `padron_carga.py`** (`procesar`): la usan `POST /admin/trabajador/masivo`
+    (adaptador) y la asistida, así no pueden diferir; la carga toma un candado
+    global `padron-carga` (dos cargas con un CUIL en común chocaban al
+    guardar). **Reconocimiento de columnas** (genérico, en
+    `asistidas/base.py`; también en Seccionales): la cabecera se detecta por
+    sinónimos, el ensayo devuelve `mapeo` (columnas, `sin_usar`, `faltan`) y
+    la persona lo corrige con `opciones.mapeo`; el mapeo entra en la huella.
+    Un DNI no vale como identificación. Opciones con número (`total_declarado`
+    → comparación declarado / en el sistema / diferencia), resultados grandes
+    (`motivos`, `filas` solo las no válidas hasta 300). Hasta 20.000 filas y
+    5 MB por carga (X27; 14 s medidos). Una seccional escrita que no existe:
+    la persona entra sin seccional y queda dudosa, o afuera con la opción
+    (X26). Quien ya está en el padrón solo recibe mail y fecha de afiliación.
+    Nada de la planilla va a movimientos ni a «Preguntame». **Seccionales**:
+    la columna `precision_geo` se respeta (`aproximada` entra dudosa; sin
+    columna, `manual`: X23 revisada) y hay campo nuevo
+    **`Seccional.responsable`** (migración `d3f5a7b9c1e4`; alta y edición del
+    panel, ficha, app del afiliado y planilla). **Todo dato de una seccional
+    que se dibuja en el panel o en la app pasa por escape** (`esc` / `escS`):
+    antes nombre, dirección, horario, teléfono y mail iban crudos. X25 a X27
+    las definió Code: a confirmar por SDN.
+    **Bloque 4b HECHO** (2026-11-28, Plataforma 0.84.01, Admin 0.81.02):
+    **Conceptos desde los recibos de muestra** (REC-04), tercera asistida y
+    la primera con `entrada: "recibos"` (las otras son `"planilla"`).
+    **X28 (SDN): la IA propone y la persona revisa; recién ahí se cargan, ya
+    revisados.** Las reglas de Aprendizaje viven en `conceptos_carga.py`
+    (`proponer`, `aplicar`): las usan `/admin/aprender*` (adaptadores, misma
+    respuesta que antes) y la asistida. El ensayo lee UN recibo por pedido
+    (la pantalla manda de a dos y junta las propuestas por código +
+    empleador), con la IA fuera de la sesión de base, sin guardar nada y sin
+    devolver identidad ni importes; tope `XSII_RECIBOS_TOPE` (120 por usuario
+    y hora, por proceso). La carga es JSON, validada todo o nada, con el
+    candado por tarea y por sindicato (que también toma
+    `/admin/aprender/aplicar`: `Concepto` no tiene índice único). Lo que
+    devuelve la IA se acota antes de usarse (`conceptos._recibo_acotado`: 400
+    líneas, 300 caracteres). El recibo simulado (`MOCK_EXTRACTOR=1`) trae un
+    CUIT de empleador válido. Límites sabidos: el nombre del archivo vuelve
+    tal cual en la respuesta y una descripción leída con un nombre propio
+    adentro viaja en la propuesta.
+    **Bloque 5 HECHO** (2026-11-28, Plataforma 0.85.01): **la vuelta a la
+    Mesa**. **X29 (SDN): cuando una tarea queda hecha XSII PROPONE marcar el
+    hito de la Mesa y alguien del equipo lo acepta; nunca lo tilda solo.**
+    Los hitos son texto libre, así que el vínculo se guarda aparte:
+    `XsiiHito` (migración `e5a7c9b1d3f6`, en `db.XSII_TABLAS`), varios a
+    varios, con sugerencias en `data/xsii/hitos_sugeridos.json` (10 de los
+    45 hitos de La Bancaria; los demás son reuniones, acuerdos o el piloto y
+    se marcan a mano). Un hito se propone si tiene tareas asociadas y todas
+    están resueltas («no aplica» no cuenta; si todas lo son, no se propone);
+    `POST …/hitos/{hid}/marcar` revalida adentro de la transacción (409 si
+    dejó de estar propuesto) y tilda con `db.impl_tildar_hito` a nombre de la
+    persona. Cuarta vista **Hitos**; en pantalla se dice **«asociar»**, no
+    «enlazar». **Archivos de la Mesa**: `XsiiInsumo.archivo_id` se usa: la
+    ficha lista los archivos de la tarjeta del pedido, avisa «Llegó un
+    archivo en PE…» (`archivos_nuevos`, solo del lado sindicato y con el
+    insumo `pedido`) y «Usar este archivo» lo fija y deja el insumo
+    `recibido`; las asistidas de planilla aceptan `archivo_mesa` (tiene que
+    ser el fijado a ESE insumo; cada uso registra la descarga en la Mesa,
+    que el sindicato lee como «bajó X para cargarlo en el sistema»). Cambiar
+    la tarjeta de un insumo suelta el archivo fijado. **Un archivo que no es
+    CSV se rechaza por firma o extensión** (PDF, Excel, imágenes), subido o
+    de la Mesa. «Preguntame» tiene `ver_hitos` (sin texto libre) y todo
+    código de la Mesa de su respuesta tiene que figurar tal cual en lo que
+    vio. Límite sabido: volver a reclamar un insumo reinicia la cuenta de
+    «archivos nuevos».
+    **Bloque 6 HECHO** (2026-11-28, sin cambios en la app): el **método**,
+    `xsii/METODO.md`, genérico (no nombra al producto salvo en su última
+    sección; `test_xsii_metodo.py` lo vigila, junto con que exista todo
+    archivo que nombra): qué es y qué no, doce principios, las piezas, cómo
+    aplicarlo a un producto nuevo, cómo se construye cada bloque, nueve
+    lecciones del QA y qué falta para llevarlo a un repositorio propio (hoy
+    están listos el motor y el asistente; el registro, las rutas, las reglas
+    de decisión y la pantalla siguen mezclados con la app).
+    **Textos claros** (2026-11-28, Plataforma 0.85.02, pedido de SDN al
+    armar el tutorial de La Bancaria): la pantalla no dice «insumo» (es «el
+    dato o archivo del sindicato»; lo vigila `test_xsii_textos_claros.py`),
+    una tarea cuyo control pasa y espera confirmación muestra una sola chapa
+    («Lista: falta que alguien la confirme»), cada cifra de un control tiene
+    su frase en `vista.ETIQUETAS_CIFRA` (un control nuevo tiene que sumar las
+    suyas), `tarea.aclaracion` avisa cuando una tarea hecha tiene una previa
+    sin resolver, y confirmar una tarea con observaciones pide un segundo
+    toque (la regla de confirmar no cambió).
+    **Navegación y mini mapa** (2026-11-29, Plataforma 0.86.01, pedido de
+    SDN al revisar el tutorial): toda pantalla y todo estado de XSII tiene al
+    pie la misma barra, «Regresar», «Continuar» y «Salir» (ya no «Volver a
+    Entornos»). **Continuar solo navega, nunca guarda**: donde el paso
+    siguiente escribe (cargar) queda deshabilitado y dice qué falta («Para
+    continuar: …»). Un estado nuevo de la pantalla tiene que resolver sus dos
+    botones en `navEstado()` de `static/xsii/xsii.js`. Debajo de Panorama va
+    un **mini mapa** de bolitas con el color de cada tarea y «Usted está
+    aquí» (en Tablero e Hitos, una franja plegable con «Paso recomendado»);
+    comparte `columnasMapa()` con la vista Mapa.
+    **Detalle del control** (2026-11-29, Plataforma 0.87.01, pedido de SDN:
+    «Preguntame» no sabía decir quiénes eran los administradores): un control
+    puede devolver, además de cifras, `detalle` (grupos `{titulo, items,
+    total}`, hasta 50 items de 120 caracteres, `grupo_detalle` en el motor):
+    QUIÉNES o CUÁLES son lo contado. Se ve en la ficha, en «Lo que dice el
+    control», y «Preguntame» lo usa para nombrarlos. **Solo estructura del
+    sindicato** (administradores y usuarios del panel sin CUIL ni usuario de
+    ingreso, seccionales, áreas, módulos, reglas, formularios, listas,
+    empleadores por razón social, noticias, documentos, encuestas). **Del
+    padrón de afiliados y de los recibos sigue sin viajar nada al modelo.**
+    Qué tareas tienen detalle es una lista cerrada, `controles.CON_DETALLE`:
+    un control nuevo con detalle se suma ahí a conciencia
+    (`test_xsii_detalle.py` falla si no).
+    **Una sola navegación y padrón flexible** (2026-11-29, Plataforma
+    0.88.01, decisiones de SDN de a una): (1) **la barra del pie es la única
+    navegación**: se sacaron «Volver a la guía», «Atrás / Adelante» de la
+    ficha y de la Guía, y «Volver / Seguir / Cerrar / Listo» de las
+    asistidas; el contador «Paso N de 34» queda como texto; una pantalla
+    nueva no agrega botones de navegar propios. (2) «Para continuar: …» es
+    una **banda ámbar** (`#x-nav-nota`, `role="status"`). (3) **X25
+    revisada: XSII carga el padrón con solo CUIL válido y nombre**; sin
+    provincia o localidad la persona entra SIN domicilio (bloque entero, no
+    se guarda la calle suelta) marcada «Falta domicilio», y sin mail,
+    «Falta mail». `padron_carga.procesar(..., domicilio_obligatorio=False)`
+    solo desde la asistida: **«Alta masiva» del panel sigue exigiendo
+    provincia y localidad**. El control de PAD-02 suma «Sin domicilio» y
+    «Sin mail» y pasa con observaciones. **X26 y X27 confirmadas por SDN**
+    como estaban. (4) El detalle de «Cuota sindical» (código y nombre del
+    concepto) se queda.
+    **Bloque 7 HECHO, plan COMPLETO** (2026-11-29, Plataforma 0.88.03): el
+    tutorial interno (`recursos/xsii-tutorial.html`, fuentes en
+    `docs/xsii/tutorial/`) quedó con el recorrido completo: 27 pasos y 68
+    capturas rehechas contra la pantalla final (barra Regresar / Continuar /
+    Salir, banda ámbar, mini mapa, detalle del control, padrón flexible), en
+    tono neutral y sin referencias internas. Sus cifras dependen de la base
+    de partida (`cargar_demo.py` + `cargar_lote_uom.py`). 
+    **Marcar como pendiente y Reverificar** (2026-11-30, Plataforma 0.89.01,
+    pedido de SDN: una tarea hecha por error no tenía vuelta atrás). Decisión
+    nueva `reabierta`: solo sobre una tarea **hecha** (por control, confirmada
+    o a mano), con motivo obligatorio; mientras está activa la tarea NUNCA
+    resulta hecha (el motor la calcula como no resuelta y lo que depende de
+    ella queda frenado) y, al registrarla, `confirmada` y `completada_a_mano`
+    quedan inactivas en la misma transacción. Se sale confirmando o
+    completando a mano de nuevo (quitan la marca) o con «Quitar la marca de
+    pendiente»; no convive con «no aplica». Un hito ya tildado en la Mesa no
+    se destilda. **Reverificar** (`POST …/tarea/{codigo}/reverificar`): corre
+    el control en el momento, muestra el resultado con la hora y si el estado
+    cambió, y deja el movimiento `control_reverificado` (como mucho uno por
+    persona y minuto si nada cambió; con el candado por tarea); no cambia
+    ninguna decisión. Tests `test_xsii_reabrir.py` y `_qa`. Las capturas de
+    los dos tutoriales son anteriores a estos botones.
+    **El tutorial de La Bancaria está en
+    Recursos** desde el 2026-11-29 (Plataforma 0.88.02,
+    `recursos/xsii-tutorial-bancaria.html`, 15 páginas y 28 capturas en un
+    solo archivo sin script; fuentes en `docs/xsii/tutorial-bancaria/`): se
+    rehace con `capturar.js` y `armar.py --recursos` cuando cambia la
+    pantalla; `armar.py <carpeta>` arma la versión con cajas de opinión del
+    artefacto (ver `docs/INDICE.md`). Queda reclamar
+    desde un proyecto sin
+    sindicato (el servidor lo admite, la pantalla no lo ofrece) y la primera
+    consulta con la API real, que hay que mirarla en Pruebas.
+
+54. **Afiliación en línea, prueba** (2026-12-01, Plataforma 0.90.01; pedido de
+    SDN: simular el procedimiento de afiliación que haría un delegado, sin
+    registrar nada). Herramienta de `/entornos` (404 en demo,
+    `/entornos/herramientas/afiliacion-prueba`) con la marca de La Bancaria
+    (el sindicato que se llame «Bancaria»; sin él, nombre y colores neutros) y
+    un menú de delegado simulado. Recorrido: CUIL válido (módulo 11) y datos →
+    DNI frente y dorso → selfie → recibo de sueldo de **hasta 3 años** (tope de prueba; la regla pensada es 6 meses, `afiliacion.MESES_MAX_RECIBO`) (foto
+    o PDF) → verificación → **firma con el dedo** en un recuadro → cartel
+    «Bienvenido/a X al sindicato Y». La verificación corre barato→caro y corta
+    apenas algo se rechaza: datos locales → lectura del recibo con el mismo
+    extractor y enmascarado de `/api/leer` (CUIL del recibo = el declarado,
+    nombre, antigüedad dentro del tope, lectura incierta o adulteración → revisión)
+    → los cuatro pasos de `identidad.py` (Didit). Rechazado no deja firmar;
+    «para revisar» deja firmar y avisa que queda para una persona del
+    sindicato. **No se guarda nada**: ni imágenes, ni firma, ni resultado
+    (no usa `CasoHerramienta`); la respuesta no lleva CUIL, nombre ni DNI. La
+    firma llega como PNG del lienzo y el servidor exige trazo y ancho mínimos
+    (`afiliacion.firma_valida`). Comparte la clave `DIDIT_API_KEY` y el tope de
+    intentos por CUIL y hora de la verificación de identidad. Reglas puras en
+    `afiliacion.py`; rutas `/api/entornos/herramientas/afiliacion/*`
+    (`estado`, `verificar`, `firmar`); pantalla `templates/afiliacion.html`
+    (reusa el capturador de cámara de `identidad.html`). Tests
+    `test_afiliacion.py` y `test_afiliacion_rutas.py`. Pendiente: probar con
+    cámara y recibo reales, y decidir si la afiliación real pasa por la mesa
+    del sindicato.
 
 **Qué queda pendiente** — ver "Pendientes (features)" más abajo para el
 detalle; resumen: (a) capacitación por-sindicato (además de la fija de
@@ -1408,15 +2514,18 @@ Seccional" que figuraban acá los absorbió el punto 21: la rama vieja quedó
    `docs/OPERATIVA.md` §9.
 10. **Registro confirmado por mail y niveles de fiabilidad** (H-0017, R2 y
     R3): plan en [`PLAN_REGISTRO.md`](PLAN_REGISTRO.md), **código HECHO**
-    (ver "Estado actual" 32). Queda de SDN: delegar `colm3na.com.ar` a
-    Cloudflare, dar de alta `avisos.colm3na.com.ar` en Resend, crear el sitio
-    de Turnstile y cargar `RESEND_API_KEY`, `MAIL_REMITENTE`,
-    `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET` en Pruebas; hasta entonces el
-    canal está apagado y el registro nace nivel 1. Después: smoke test del
+    (ver "Estado actual" 32). **Dominio en Cloudflare y Resend configurados**
+    (SDN, 2026-11-13; en migración a cuentas corporativas). Queda crear el sitio
+    de Turnstile y cargar `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET` en Pruebas. Después: smoke test del
     widget en Pruebas y H-0017 → Solucionado. Pendientes menores anotados en
     BACKLOG.md (bitácora de acciones del panel, teléfono como segundo canal).
-11. **Panel Sindical v2 con Preact** (2026-10-12, **completa en Pruebas,
-    falta la decisión D9**): [`PLAN_DASHBOARD_V2.md`](PLAN_DASHBOARD_V2.md). Primer piloto
+11. **Panel Sindical v2 con Preact** (2026-10-12; **D9 decidida el
+    2026-10-25: la v2 REEMPLAZA a la v1**, sirve `/admin/dashboard` en todos
+    los entornos, `/admin/dashboard-v2` redirige ahí con la misma query, y
+    `templates/dashboard.html` + `static/dashboard.js` se borraron; con los
+    dos modelos de diseño, hojas `static/temas/<modelo>-tablero.css`, y los
+    gráficos toman sus colores de las variables `--graf-*` del modelo. Lo que
+    sigue es la historia del piloto): [`PLAN_DASHBOARD_V2.md`](PLAN_DASHBOARD_V2.md). Primer piloto
     de una capa de componentes: Preact 10.29.8 + htm 3.1.1 vendoreados, sin
     build, en `/admin/dashboard-v2` (solo local y Pruebas) al lado de la v1,
     con los mismos endpoints y sin tocar el backend. Estética mejorada sobre
@@ -1489,12 +2598,11 @@ Seccional" que figuraban acá los absorbió el punto 21: la rama vieja quedó
 12. **Asistente de trámites e importación de formularios** (prototipo de Chat
     del 2026-10-16, **construido el mismo día como Herramienta de `/entornos`**,
     ver "Estado actual" 34 y "Herramientas"): el JSON `colm3na.tramite` v1
-    sale con la forma exacta de `_campos_tramite_validos`. **Lo que queda**: el
-    importador, especificado como propuesta en
-    `docs/chat/2026-10-16-contrato-importacion-tramites.md`, que NO se
-    construye hasta probar el asistente con un trámite acordado con el
-    sindicato; la entrada por foto o PDF del formulario actual; y el uso desde
-    el panel del sindicato. Criterios: las correcciones van por el chat del
+    sale con la forma exacta de `_campos_tramite_validos`. **El importador
+    está HECHO desde 2026-10-28** (crea el tipo como borrador en el
+    sindicato, ver "Herramientas"). **Lo que queda**: probarlo con un trámite
+    acordado con La Bancaria, la entrada por foto o PDF del formulario
+    actual, y el uso desde el panel del sindicato. Criterios: las correcciones van por el chat del
     trámite; los formularios encadenados son solo para datos nuevos después de
     la aprobación.
 14. **El Admin de Seccional acotado en todo el panel**
@@ -1589,7 +2697,39 @@ su página (`/entornos/herramientas/<nombre>`) y la pestaña solo la presenta.
 
 **Asistente de trámites** (`templates/asistente_tramites.html` +
 `static/asistente_tramites/`, rutas `/api/entornos/herramientas/asistente/*`,
-plan `PLAN_ASISTENTE_TRAMITES.md`):
+planes `PLAN_ASISTENTE_TRAMITES.md` y, desde 2026-10-28,
+`PLAN_ASISTENTE_TRAMITES_V2.md` V1–V10, que manda donde cambia):
+- **Es una hoja de trabajo con varios trámites a la vez** (V1, V2, V8): el
+  riel de la izquierda tiene «Nuevo trámite», los cuatro pasos del trámite
+  abierto (el relato → lo que entendí → los datos → el veredicto) y la lista
+  de los trámites tratados (los casos guardados, con su veredicto); la hoja
+  al centro y la vista del afiliado fija a la derecha, en claro, como el
+  constructor. **No hay cuestionario**: las doce respuestas (seis preguntadas
+  y seis inferidas, más `previo`) se muestran como frases con su selector,
+  y lo que el relato no aclara llega como **dudas con opciones** (si la duda
+  es sobre una pregunta del catálogo, elegir una la responde) o se contesta
+  con texto (`aclaraciones`, van al prompt). Guardar un trámite ya guardado
+  lo actualiza (`POST /casos/{id}`), no crea otro.
+- **El veredicto son seis preguntas con respuesta** (V5,
+  `asistente_tramites.veredicto`, puro): ¿ya se puede importar?, ¿conviene
+  terminarlo a mano?, ¿hace falta preparar algo (área, módulo, lista con
+  datos)?, ¿hace falta desarrollar, de qué complejidad (alta / media /
+  baja)?, ¿se completa o adjunta un formulario que ya existe?, ¿hay que
+  construir antes otro formulario? Con titular y resumen. Un formulario
+  previo de Colm3na es la inferida `previo` + `previo_nombre` (V4): existe
+  → punto 5 (y la brecha `previo`, porque hoy no se puede exigir como
+  requisito), no existe → punto 6. Un documento ajeno es un campo archivo.
+- **Importar crea el tipo de trámite como BORRADOR** en el sindicato elegido
+  (V6, `POST .../importar`, `main._importar_tramite`): áreas por nombre
+  (`plan_importacion`: destino por defecto = el área homónima de la
+  seccional con `ve_todas`, mapa por seccional, pase), encadenados primero,
+  campos por `_campos_tramite_validos(..., borrador=True)`, requisitos
+  saneados, código renumerado si ya existe (KE27 → KE27B); `ensayo: true`
+  no escribe. Lo que no se resuelve queda listado como pendiente y el
+  borrador se crea igual; se publica desde el constructor. La importación
+  queda registrada en el caso (`diferencias.importaciones`) y el caso pasa a
+  `aplicado`. `_sindicato_para_asistente` trae además listas cargadas y
+  formularios existentes con ids (V7).
 - **La IA propone, el código arma** (D1). `asistente_tramites_ia.entender`
   lee el relato y devuelve, por una herramienta con esquema cerrado, nombre,
   respuestas a las preguntas, campos y dudas; TODO pasa por
@@ -1646,12 +2786,358 @@ plan `PLAN_ASISTENTE_TRAMITES.md`):
   lista» exporta una validación por función real y las respuestas de
   requisitos salen como `requisitos` del formulario (`requisitos_colm3na`);
   `duplicados` quedó solo para «por familiar o por período».
-- **El importador NO existe** (D7): se construye después de probar con uno o
-  dos trámites reales de La Bancaria, con el contrato
-  `docs/chat/2026-10-16-contrato-importacion-tramites.md`.
+- **El formulario viene con el nombre y el CUIL de quien lo pide** (SDN,
+  prueba del 2026-10-28): `campos_colm3na(..., con_solicitante=True)` pone
+  adelante del principal dos campos extraídos del padrón
+  (`CAMPOS_SOLICITANTE`, calculado con ingreso `sistema.afiliado.nombre` /
+  `cuil`, datos nuevos de `DATOS_SISTEMA`) y descarta un campo de la IA que
+  los repita; no cuentan como preguntas. **Terminar con un pago no es pagar
+  desde Colm3na**: la inferida `pago_colm3na` (default no) es la única que
+  dispara la brecha `pago`; lo normal es que el sindicato pague por su
+  circuito y avise por el chat. Y el prompt pide una duda con opciones
+  cuando el relato no dice cómo termina o quién atiende, en vez de suponer.
+  En pantalla, **Guardar pide confirmación y dice qué hace**, e Importar
+  ensaya antes de confirmar; debajo de los botones se lee qué hace cada uno.
+- **El listado de pedidos con sus respuestas existe** (SDN, 2026-10-28:
+  «no es pendiente, es un filtro más en las consultas de trámites»; y el
+  29: **«ponés los filtros para todo el listado y con lo filtrado bajás a
+  CSV»**). Los filtros de la bandeja de Trámites son de la tabla entera:
+  nombre o CUIL, expediente, **formulario**, estado y **seccional** (solo si
+  hay más de una a la vista), más la pastilla; «Descargar CSV» baja
+  exactamente lo que quedó a la vista (`GET /admin/tramites/listado.csv?
+  tipo_id&estado&grupo&seccional_id&q&expediente`, misma lectura de
+  filtros en `filtrosTramites()`), una fila por trámite y, con un
+  formulario elegido, una columna por pregunta (los archivos, con su
+  nombre; sin formulario, la columna «Formulario»). No hay un formulario
+  aparte para el CSV. Dentro del alcance del operador
+  (`db.listado_tramites` recorta en la consulta; `db.GRUPOS_TRAMITE` son
+  las pastillas) y con cada descarga registrada en `DescargaListado`
+  (migraciones `d9e1b3c5a7f2` y `e2a4c6b8d0f1`, formulario en NULL = sin
+  elegir). La brecha `exportar` se sacó de `BRECHAS`; «listado = sí» ya no
+  es brecha y la instrucción dice de dónde se baja. Tests:
+  `test_listado_tramites.py`.
+- **El importador existe desde 2026-10-28** (V6; antes D7 lo postergaba):
+  sigue el contrato `docs/chat/2026-10-16-contrato-importacion-tramites.md`
+  salvo en dos cosas dichas: lo que falta no frena la importación (nace como
+  borrador y se lista) y el sindicato sale del caso, no de la sesión.
 - Tests: `test_asistente_tramites.py` (motor), `test_asistente_tramites_api.py`
-  (rutas e IA simulada), `test_asistente_tramites_v2.py` (pantalla) y el robot
+  (rutas e IA simulada), `test_asistente_tramites_v2.py` (pantalla),
+  `test_asistente_importar.py` (veredicto e importador sobre un sindicato
+  con la estructura de La Bancaria) y el robot
   `e2e/test_robot_asistente_tramites.py`.
+
+**Laboratorio de modelos** (`templates/laboratorio_modelos.html`, rutas
+`/api/entornos/herramientas/laboratorio/*`, motor `laboratorio_modelos.py`,
+ficha `docs/LABORATORIO_MODELOS.md`; 2026-10-29, pedido de SDN):
+- **Es el banco de pruebas de `/plataforma`, aislado y abierto a otros
+  proveedores**: el mismo archivo leído por Claude, Kimi (Moonshot) y Qwen
+  (Alibaba) con el **mismo prompt** de `extractor.py`, lado a lado, con
+  tokens, tiempo y costo de lista, y la tabla línea por línea. No cambia el
+  modelo de ningún uso de la app.
+- **Un proveedor es una entrada en `data/laboratorio_modelos.json`**, no
+  código (formato OpenAI, `base_url`, `variable` de la clave, `extra`, y sus
+  dialectos: `quitar` saca del pedido lo que rechaza, `tope_salida` renombra
+  el tope de tokens). **OpenAI entró el 2026-10-29** con los cuatro GPT
+  vigentes (6.1 Sol, 6.1 Terra, 6 Luna, 6 Astra): todos razonan, piden
+  `max_completion_tokens` y no aceptan `temperature`; van con
+  `reasoning_effort: low` porque `none` devuelve 400 en Chat Completions.
+  Anthropic no está ahí: sale de `precios_ia`. **La clave se pega en la
+  misma pantalla** y se guarda en `ConfiguracionPlataforma.claves_laboratorio`
+  (migración `a1b2c3d4e5f6`; solo evaluación; una variable de entorno con el
+  mismo nombre manda y ahí no se edita). Sin clave, el modelo se ve pero no se
+  puede elegir.
+- **Cada corrida es un ensayo** (`CasoHerramienta`, `herramienta=
+  "laboratorio"`) **sin identidad** (nombre, CUIL y legajo se borran antes
+  de guardar), con estados, CSV y el **resumen por modelo** (ensayos,
+  leídos, tiempo mediano, costo promedio, coincidencia con la referencia:
+  medida de acuerdo, no de verdad).
+- **Las lecturas de Anthropic se registran en UsoIA como `prueba`**; las de
+  otros proveedores no (UsoIA es el consumo de Anthropic).
+- **Tapar antes de mandar** viene tildado si el enmascarado está prendido;
+  `MOCK_EXTRACTOR=1` se avisa en rojo (los Claude no llaman a la API).
+- **El progreso se ve en vivo** (2026-10-29): `POST .../correr-en-vivo`
+  transmite NDJSON (`inicio`, un `modelo` por cada uno que termina, `fin`)
+  desde el mismo generador que `/correr`; la pantalla muestra aro, reloj y
+  barra por modelo. **Un modelo que no vuelve no deja sin resultado a los
+  demás** (SDN, 2026-10-29): tope `LABORATORIO_LIMITE_S` por modelo (queda
+  «no terminó»), botón **Detener** por modelo (`POST .../correr/{rid}/detener`,
+  corridas en memoria del proceso) y reintento ante 429 del proveedor
+  (`REINTENTOS_429`, Qwen limita pedidos en paralelo en el nivel gratis).
+  **La referencia es el modelo de producción** (2026-10-29): el que hoy lee
+  recibos en la app (`db.modelo_ia("recibos")`, elegible en /plataforma;
+  Sonnet 4.6 es solo el default), marcado «producción hoy» y tildado de
+  entrada; el servidor lo ordena primero. Si no está elegido, el primero
+  que contestó. **Y la referencia no es la verdad**: Cuando los demás (dos o más) coinciden entre sí y ella se aparta,
+  la fila y el campo se marcan `ref_sola` (ámbar, «los demás coinciden») y
+  el análisis dice que la sospechosa es la referencia; con dos modelos no se
+  marca nada. Y `extractor.comparar_lineas` empareja en TRES pasadas (código,
+  descripción, sección + importe si la pareja es única).
+  **El signo solo se SEÑALA en ámbar (±), nunca en rojo**:
+  en las líneas (`celdas[].signo`, `lineas.signos`) y en los totales del
+  resumen (se comparan en valor absoluto); la app usa el valor absoluto.
+  **«Qué implica» habla SOLO del impacto en el sistema** (SDN, 2026-10-29:
+  sin análisis de precios ni tiempos): `laboratorio_modelos.analisis` abre
+  con el veredicto «Impacto en el sistema: NINGUNO / SÍ» y sigue con qué
+  cambiaría en la validación (quién falló, totales/período/CUIT distintos,
+  cada línea distinta por código, la referencia sola, el verificador) y el
+  que más se aparta (resumen + líneas, sin `ref_sola` ni signo; nadie si
+  nadie, todos en empate). Confianza y Formato no impactan. Determinista,
+  en el resultado y en cada ensayo guardado.
+- Tests: `test_laboratorio_modelos.py` (la llamada se simula en `_post`).
+
+**Mesa de implementación, en corto «XS TIK»** (`implementacion.py`, `templates/impl_*.html`,
+`static/implementacion/`; `PLAN_IMPLEMENTACION.md` I1–I14, contrato
+`docs/implementacion/API.md`, informes `docs/implementacion/QA-*.md`;
+2026-11-14):
+- **Dos puertas** (I1, I2): el equipo, con su usuario nominal de plataforma,
+  por `/entornos` → Implementación; el sindicato por `/implementacion`, con
+  **usuarios propios** (`ImplUsuario`, mail + clave transitoria que se cambia
+  en el primer ingreso; cookie `sesion_implementacion` en `COOKIES_POR_ROL`).
+  `main._actor_impl` es la única puerta: el sindicato alcanza SOLO su
+  proyecto y un id ajeno es **404**, nunca 403. Todo es 404 en demo.
+- **Vive en Pruebas con datos reales** (I3, decisión de SDN): las tablas
+  `impl*` (`db.IMPL_TABLAS`) no las toca `clonar_demo_a_pruebas.py` ni el
+  borrado de un sindicato, y sus migraciones son idempotentes (la marca de
+  Alembic sí se clona). Un test falla si aparece una tabla `impl` nueva sin
+  excluir. `exportar.zip` (solo equipo) es el resguardo.
+- **Un proyecto por sindicato** (I4), que puede no tener sindicato de
+  Colm3na asociado: la implementación empieza antes del alta.
+- **Seis tipos, un flujo** (Abierta → En curso → Respondida → Cerrada,
+  Reabrir). Responder y cambiar de estado es un solo acto. **Una aprobación
+  la resuelve solo el lado que NO la pidió** y resuelta es inmutable. Un
+  aviso nace cerrado y solo registra quién lo leyó. `acciones` lo calcula el
+  servidor (`implementacion.acciones_de`): la pantalla no decide permisos.
+- **Notas «solo equipo»** (I8): el filtro va EN LA CONSULTA; para el
+  sindicato no viajan la nota, sus archivos, sus eventos ni sus relaciones.
+  Lo interno se numera aparte (`PE0001-N1`, `AI000001`, I15): la serie que
+  ve el sindicato no tiene saltos.
+- **Archivos** (I5): hasta 5 por envío, 20 MB cada uno, bytes en la base;
+  son documentos y no pasan por `imagenes.achicar` (excepción declarada).
+  Con «datos personales» los bajan solo el equipo y quien los subió; toda
+  descarga queda registrada; borrar deja la constancia. Siempre salen como
+  descarga. Una ruta con archivos **autoriza antes de leer el cuerpo**
+  (`_impl_formulario`).
+- **Todo tiene código** (I12–I14): un contador por tipo y proyecto
+  (`ImplContador`, `FOR UPDATE`); nombrar un código en un texto deja la
+  relación (`ImplRelacion`) y «Responder con…» vincula la tarjeta nueva y sus
+  archivos. La API manda `refs`, nunca HTML. `buscar?codigo=` contesta el
+  mismo 404 para inexistente, ajeno e interno.
+- **Avisos solo por mail** (I6), a quien tiene que responder: código, título
+  y enlace armado con la URL del entorno (nunca el `Host`), sin el texto ni
+  archivos. Freno de 30 envíos por 10 minutos por usuario del sindicato.
+- **Diseño** (I10, I11): dirección B, «sala de mando» en fondo claro; la
+  vista por defecto es «Mis pendientes» y **no se usa «me toca / te toca»**.
+- **Una ruta que lee el cuerpo a mano usa SIEMPRE el mismo `request`**
+  (2026-11-15): con Sentry prendido (Pruebas y Demo, no local ni el CI) su
+  integración puede leer el cuerpo antes que la ruta; un `Request` nuevo
+  espera para siempre. Sentry va con `max_request_body_size="never"`.
+  `test_implementacion_sentry.py` corre la API con Sentry prendido desde el
+  arranque, en otro proceso y con tope de tiempo.
+- **El plan tiene fechas por fase y una proyección semana por semana**
+  (2026-11-26, Plataforma 0.77.01, I18): `ImplEtapa.fecha_desde`/`fecha_hasta`
+  (ISO, NULL = sin fecha) y `ImplProyecto.fechas_acordadas` (False =
+  «Fechas tentativas»). La proyección la arma el servidor
+  (`implementacion.calendario`, puro; «hoy» de `fechas.py`) y viaja en
+  `GET plan`; la ven los dos lados. Solo el equipo las cambia, todas juntas y
+  todo o nada (`POST plan/fechas`, `db.impl_fechar_plan`): ISO estricto, años
+  2000 a 2099 y como mucho `MAX_SEMANAS_PLAN` (260) de punta a punta.
+  «Mover también las fases siguientes» es del navegador. La semilla de La
+  Bancaria trae fechas tentativas (`cargar_implementacion_bancaria.py
+  --fechas` las pone solo donde no hay).
+- **El equipo puede editar una tarjeta; lo que había queda registrado** (I19,
+  2026-11-26, Plataforma 0.79.01): `POST tarjetas/{tid}/editar`
+  (`db.impl_editar_tarjeta`) cambia título, texto del planteo, fase, hito y
+  fecha límite. Solo el equipo (sindicato 403); nunca el tipo (el código no
+  cambia), el estado ni el responsable; una aprobación resuelta da 409. Cada
+  edición deja UN evento inmutable con quién, cuándo y antes/después por
+  campo (`ImplEvento.detalle`), que ven los dos lados; sin cambios no hay
+  evento. Las menciones de código se recalculan. `acciones.editar` y
+  `editada` los calcula el servidor. El historial se lee en castellano, sin
+  la clave técnica de la acción y con el código de la tarjeta. Al crear, una
+  fecha límite anterior al `hoy` del servidor (`resumen.hoy`) avisa y no
+  bloquea.
+- Tests: `test_implementacion.py` (motor), `_db`, `_acceso`, `_api`,
+  `_codigos`, `_editar`, `_pantalla`, `_sentry` y `_qa` (los del QA independiente).
+
+**Fiesta SUPARA** (`fiesta.py`, `mercadopago.py`, `templates/fiesta_*.html`,
+`static/fiesta/`, `static/vendor/jsqr/`; `PLAN_FIESTA.md` D1–D10, guía
+`docs/FIESTA.md`; 2026-11-12):
+- **No es parte de Colm3na**: padrón propio (`FiestaPadron`, legajo + DNI),
+  cuentas propias (`FiestaOperador`), cookies propias (`sesion_fiesta`,
+  `sesion_fiesta_op` en `COOKIES_POR_ROL`). Las páginas del afiliado y el
+  webhook son públicas (sin PIN): el afiliado y MercadoPago no tienen pase.
+  La tarjeta de Herramientas (con pase) tiene el **arranque**: crear el
+  evento y el primer admin.
+- **Una reserva es una entrada con N personas** (no nominal), con `token`
+  opaco; el QR lleva `/fiesta/e/{token}?k=<código efímero de qr.py>` y la
+  puerta lo valida con `verificar_codigo_efimero`. Una cortesía es una
+  reserva `tipo="cortesia"` pagada en $ 0.
+- **El cobro lo hace el servidor con las credenciales del sindicato**: el
+  afiliado se redirige al `init_point`; el pago se confirma SOLO por el
+  webhook (o el simulado, mismo camino `_fiesta_procesar_pago`), nunca por
+  la `back_url`. Colm3na no cobra comisión ni toca fondos.
+- **Nunca se pierde un pago**: aprobado sobre una vencida o una anulada →
+  pagada (+ `sobrecupo` si supera el tope, y una nota); un segundo aprobado
+  sobre una ya pagada no cambia nada y deja la nota «Pago duplicado …:
+  devolver desde MercadoPago». El monto tiene que coincidir con `importe`.
+- Lo que sale del tope: pendientes vigentes + pagadas; vencidas y anuladas
+  no. Anular desde el panel solo una pendiente o una cortesía; un pago hecho
+  se devuelve desde MercadoPago.
+
+**Convenio y escalas** (`templates/convenio_escalas.html`,
+`static/convenio_escalas.js`, rutas `/api/entornos/herramientas/escalas/*`;
+`PLAN_CONVENIO_ESCALAS.md` D1–D30, donde D13 a D30 mandan sobre D1 a D12;
+2026-11-16, Plataforma 0.73.01):
+- **Dónde vive**: `/entornos/herramientas/convenio-escalas`, misma puerta que
+  las otras herramientas (`_exigir_pase` en la página, `_exigir_herramientas` en
+  la API, 404 en demo). No toca `/app`, Tu recibo, `/app/convenio` ni la
+  Calculadora. Tres vistas: Escala vigente, Convenio y la vista de estado.
+- **Se ve como la app del afiliado** (D13): con la marca de La Bancaria de la
+  base de Pruebas y el afiliado de prueba (27999999994), vía `db.marca_sindicato`
+  / `db.apariencia_de`; sin La Bancaria cae a Colm3na. Un selector (`?tema=` y
+  `?paleta=`, no guarda nada) prueba las cuatro combinaciones de modelo y
+  paleta. Hojas `static/temas/{laguna,noticiero}-escalas.css`.
+- **Es una consulta, no un control** (D4, D14, D15, D25): ningún total, ninguna
+  suma, ningún veredicto ni semáforo, no compara con ningún recibo ni importe
+  tipeado, y el texto fijo de alcance siempre visible. **No hay lista de palabras
+  prohibidas** (D14: «control» se usa donde corresponde); lo que se exige es el
+  tono y el alcance. **No hay salida hacia Tu recibo** (D25).
+- **Toda cifra lleva su etiqueta** (D5): **Publicado** (período, fecha de
+  publicación y enlace al PDF) o **Referencia**. Evolución (D7): un solo valor de
+  la categoría elegida (el conformado; el básico en un cargo jerárquico, D22),
+  solo meses con grilla publicada.
+- **ROE** (D16): por defecto el valor mensual del comunicado, **Referencia**;
+  si la persona carga el tramo de su banco, el valor de la tabla para ese tramo,
+  también Referencia. El sistema no sabe la banda del banco.
+- **La selección vive en el navegador** (D6, tilde «Recordar mi selección»); una
+  guardada que la grilla nueva ya no admite se descarta. Dónde se guarda en la
+  app es del pase (D12).
+- **Grillas en la base, por convenio** (D8, D17): `GrillaSalarial` (genérica,
+  columna `convenio`, hoy `cct-18-75`; estados `publicada`, `retenida`,
+  `reemplazada`, `descartada`; una sola publicada por convenio y período, lo
+  fuerza un índice único parcial), migración `a5c8e1f3b7d2`. El archivo de
+  `data/` es la semilla (`db.sembrar_grillas`). `grilla_bancaria.py` sigue puro
+  y recibe las publicadas por `registrar()`; la Calculadora da lo mismo que antes
+  (`test_grillas_base*.py`). **JSONB no conserva el orden de las claves**: todo
+  lo que se muestra (ramas, títulos, zonas, jerarquías) se ordena explícito
+  (`grilla_bancaria._con_orden`); nunca se confía en el orden que vuelve de la base.
+- **Actualización automática** (D9, D18–D20): `escalas_proceso.pasada` busca en
+  labancaria.org (`escalas_fuente`: la nota de grillas y el comunicado del mismo
+  mes, el período es el MES del comunicado), lee el PDF **dos veces** en
+  llamadas independientes (`escalas_lectura`, una por rama y una de adicionales,
+  ROE y Día del Bancario; un importe que no leyó va vacío, nunca adivinado), corre los seis
+  controles (`escalas_controles`, puro: C1 estructura, C2 doble lectura, C3 anclas
+  del comunicado, C4 factor único, C5 coherencia interna, C6 período) y **publica
+  sola si pasan todos o queda `retenida` con el detalle**, avisando por Telegram
+  en los dos casos. La vigente sigue siendo la anterior hasta que se resuelve.
+  **Todas las tolerancias de importe son de $ 10** (D30, `TOLERANCIA_PESOS`:
+  anclas, factor único, topes del ROE y coherencia interna); el factor del mes
+  se sigue midiendo al centavo y la doble lectura sigue exacta. Límite sabido:
+  un corrimiento de hasta $ 10 por celda puede acumularse mes a mes en lo que
+  el comunicado no ancla (medido: $ 121 en 12 meses).
+  **Un trimestre de conectividad vencido puede faltar en el PDF** y la grilla
+  nueva lo conserva de la anterior, dicho en la nota (D27).
+  **La lectura nunca fuerza la herramienta** (`tool_choice` va en `auto` con
+  esquema estricto: Sonnet 5.5 rechaza `any`/`tool`) y **el esquema estricto no
+  pasa de 16 campos anulables** (`escalas_lectura.LIMITE_UNIONES`, con test).
+  **Una celda de importe tapada se completa por cálculo** (D28: como mucho 2
+  por grilla, vigente × factor del mes, todo lo demás en verde, compatible con
+  la lectura parcial `*_parcial` si la hay; un conformado solo con lectura
+  parcial; queda marcada «calculada» en la nota, el aviso y la vista) y **los
+  comentarios de la IA no retienen** (D29: se guardan y se muestran; los
+  defectos de la respuesta sí retienen).
+  **Un trimestre nuevo de conectividad retiene siempre**
+  (`RETENER_TRIMESTRE_NUEVO_DE_CONECTIVIDAD`): no escala con el factor del mes y
+  no hay contra qué compararla.
+- **No gasta IA de más**: una nota con grilla de cualquier estado o que agotó
+  sus intentos no se vuelve a leer (reclamo con INSERT condicional), un salto de
+  período no se lee, y dos instancias no publican dos veces.
+- **El hilo es solo de Pruebas con `ESCALAS_AUTO=1`** (pasadas a `ESCALAS_HORAS`,
+  default 10:00 y 16:00 de Buenos Aires; si el día 21 no hay grilla del mes, avisa
+  una vez). Nunca tumba el arranque. Mientras hay un comunicado nuevo sin grilla
+  publicada, la consulta lo dice («Hay una actualización publicada el dd/mm. La
+  estamos cargando.»).
+- **Vista de estado para el equipo** (D23): `/entornos/herramientas/convenio-escalas/estado`
+  (fondo claro, `static/escalas_estado.css`; se abre desde la tarjeta de
+  Herramientas): resumen en lenguaje llano (escala vigente, si hay algo para
+  hacer, proceso diario), las retenidas primero con el porqué y el campo para
+  cargar el valor, los seis controles con nombre y explicación en castellano
+  (nunca «C1…C6» a secas ni rutas técnicas a la vista), historial y su detalle
+  por control, «Buscar ahora», ensayo de lectura contra una grilla ya publicada
+  (sin publicar nada), corregir celdas de una retenida y volver a controlar,
+  publicar o descartar con registro de quién y cuándo. Cuando el sindicato
+  apruebe y la herramienta pase a la app, esa página se muda al menú de `/admin`
+  con permiso propio: se construyó para que sea mover la página.
+- **Vista Convenio, segunda versión** (D31 a D37, 2026-11-17, Plataforma 0.74.01;
+  SDN: el buscador sin IA «no es muy útil»). Arriba **«Preguntale al convenio»**
+  y debajo las **preguntas frecuentes** por tema; el texto literal de cada
+  artículo (`data/convenios/cct-18-75.json`) queda como destino de las citas y en
+  un índice plegado. Se sacaron el buscador por palabra y las tarjetas por
+  situación.
+  - **Preguntas frecuentes** (`convenio_faq.py`, puro; `data/convenios/cct-18-75-faq.json`,
+    119 preguntas en 12 temas; **solo las que tienen respuesta concreta por
+    convenio o por ley** (D40, SDN 2026-11-17: las 32 sin respuesta o dudosas
+    están en `cct-18-75-faq-retiradas.json`, que la app no carga, para que las
+    complete el sindicato; ni la pantalla ni la IA dicen lo que el convenio «no
+    trata»): cada una **abre con `en_corto`, la respuesta
+    directa** (D38, Plataforma 0.74.02: SDN rechazó las que abrían con «el
+    convenio no lo trata»), y debajo, solo si tienen contenido, `respuesta`
+    (SOLO lo que dice el convenio, con sus artículos), `segun_ley` (con sus
+    `normas`) y `por_banco` (acuerdos de La Bancaria con bancos puntuales, con
+    `fuentes_banco`; salen de notas del sindicato y prensa, no de las actas);
+    nunca mezclados ni con importes. **El estatuto bancario (Ley 12.637, Dto.
+    20.268/46) está derogado por la Ley 22.425** (D39): en bancos privados rige
+    la LCT y las vacaciones son la tabla del art. 150 con la mejora del art. 48 d). **Nacen todas `sin_revisar`: las cura el
+    sindicato**; `nota_curador` (no viaja al afiliado; sí a `frecuentes/curado`)
+    lleva la duda concreta. La ley se verificó contra el texto vigente al
+    2026-11-16 (LCT con la reforma de la Ley 27.802): si la ley cambia, hay que
+    volver a verificar. El cargador descarta y reporta lo mal formado.
+  - **Curado desde una pantalla** (D41, 2026-11-18, Plataforma 0.75.01):
+    `/entornos/herramientas/convenio-escalas/preguntas` (`templates/escalas_preguntas.html`,
+    `static/escalas_preguntas.js`; rutas `.../escalas/curado*`). **Las preguntas
+    viven en la base** (`PreguntaFrecuente`, migración `d8f2b4a6c0e1`); los dos
+    archivos de `data/convenios/` son solo la SEMILLA y `convenio_faq.py` sigue
+    puro: recibe las vigentes por `registrar()` y la app refresca por un sello
+    en cada pedido. Estados `sin_revisar` / `revisada` / `retirada`; el afiliado
+    y la IA nunca ven una retirada. Cada cambio queda en
+    `PreguntaFrecuenteCambio` (quién, cuándo, antes y después) y se puede volver
+    a una versión. Guardar con una `version` vieja da 409 (no se pisa a otro).
+    Topes del conjunto: `convenio_faq.TOPE_PROMPT_CARACTERES` (200.000) y
+    `TOPE_PREGUNTAS` (400), para que el prompt de la IA no pase de 100.000
+    tokens. El curado rechaza lo que la IA no podría repetir (enlaces, marcas de
+    formato, caracteres invisibles) y enlaces de norma con host engañoso. Límite
+    sabido: acepta cifras que la IA trata como importe (12,50 %, 10.000
+    afiliados); esa respuesta cae en la fija. Los temas no se editan desde la
+    pantalla. Tests: `test_convenio_curado.py`, `_pantalla` y `_qa`.
+  - **Consulta con IA** (`consulta_convenio_ia.py`, separada del piloto RAG:
+    no toca `rag.py` ni `/app/convenio`): `claude-haiku-5-5` como constante del
+    módulo, **fuera de `precios_ia.USOS` y de `/plataforma` hasta que SDN decida
+    seguir**. El modelo recibe el convenio entero y las frecuentes (con caché),
+    una pregunta por vez, sin historial, de 3 a 300 caracteres, y contesta por
+    una herramienta de esquema cerrado. **Lo que no pasa `validar` recibe la
+    respuesta FIJA que escribe el servidor** («Eso no lo puedo responder con el
+    convenio. Envianos tu consulta particular o consultá a tu delegado.»): sin
+    cita que exista, con enlaces, contactos, importes, marcas de formato, otro
+    alfabeto, texto de las reglas o una norma que no está en las fuentes. Tope
+    por IP y por hora (`CONVENIO_IA_TOPE`, 30) más uno global por proceso. Cada
+    llamada queda en `UsoIA` (tipo `herramienta`) y cada pregunta en
+    `PreguntaConvenio`, **sin identidad**; «Enviar mi consulta» la marca para el
+    equipo, que la ve en la vista de estado. Límite sabido: la forma no frena
+    una afirmación falsa bien citada ni un veredicto personal sin marcas; ahí
+    la defensa es el prompt y la cita a la vista.
+- **Quinto uso de IA** `grilla_salarial` (`precios_ia.USOS`, default
+  `claude-sonnet-5-5`, `db.modelo_ia("grilla_salarial")`, columna
+  `ConfiguracionPlataforma.modelo_grilla_salarial`, migración `b6d9e2a4c8f1`),
+  elegible en `/plataforma` → Uso de IA y registrado en `UsoIA`, también cuando la
+  respuesta viene mal formada. Antes de bajar de modelo hay que repetir el ensayo
+  de lectura contra una grilla publicada. La tabla `EscalaNovedad` (notas vistas)
+  está en el inventario de `regularizar_cuit.py`.
+- Tests: `test_convenio_faq.py`, `test_consulta_convenio_ia.py`,
+  `test_convenio_v2_qa.py` (ataques), `test_grillas_base.py` y `_qa`, `test_consulta_escalas.py`,
+  `test_convenio_fichas.py`, `test_convenio_escalas_pantalla.py` y `_qa`,
+  `test_escalas_fuente.py` (con las respuestas reales de `fixtures/escalas/`),
+  `_controles` (grillas adulteradas a propósito), `_lectura`, `_proceso` y `_qa`.
+  Guía para quien valide: `docs/GUIA_CONVENIO_ESCALAS.md`.
 
 ## Planes de Render desde la app (solapa "Planes" de `/entornos`)
 
@@ -1859,7 +3345,9 @@ por función en Trámites"); la 4 (externa) sigue en BACKLOG.md. Reglas vigentes
   fecha, vigente), `numero_credencial`, `edad`, `antiguedad_meses`,
   `ultimo_recibo_periodo`, `meses_sin_recibo`, `ultimo_recibo_bruto`,
   `empleador_cuit`, `empleador_nombre`, `tramites_abiertos` y
-  `dias_desde_ultimo_pedido_de_este_tipo`. Un dato nuevo es una entrada ahí
+  `dias_desde_ultimo_pedido_de_este_tipo`; y desde 2026-10-28 `nombre` y
+  `cuil`, para EXTRAER en un campo calculado (el Asistente de trámites los
+  pone adelante de todo formulario). Un dato nuevo es una entrada ahí
   más su cálculo en `contexto_validaciones` **y su ayuda en `AYUDA_SISTEMA`**
   (grupo, qué devuelve, ejemplo, qué significa; `AYUDA_FUNCION` para las
   funciones; `COMO_SE_COMPARA` por tipo): sin ayuda el test falla, y cada
@@ -1999,8 +3487,8 @@ vigentes:
   mudo. Es la regla de `fechas.py` del lado del cliente. Y como red, **un
   rechazo del servidor se ve**: el `detail` del 422 se muestra en un cartel
   arriba de los KPIs y en cada panel, en vez de morir en un `catch`.
-- **UI**: página propia `GET /admin/dashboard` (`templates/dashboard.html` +
-  `static/dashboard.js`), linkeada desde la tira de /admin y la portada,
+- **UI**: página propia `GET /admin/dashboard` (`templates/dashboard_v2.html` +
+  los módulos Preact de `static/panel_v2/`, desde 2026-10-25), linkeada desde la tira de /admin y la portada,
   gateada por módulo. Chart.js 4.4.9 VENDOREADO en `static/chart.umd.min.js`
   (jamás CDN); `/static/` sale con `Cache-Control: public, max-age=3600` +
   sello `?v=` (mismo patrón que /logo). Estado de filtros serializado en la
@@ -2064,7 +3552,10 @@ levantado. Playwright es dependencia de DESARROLLO (`requirements-dev.txt`),
 Modelo `Noticia` (db.py): título, bajada, texto completo (con auto-link de
 URLs), vigencia por fecha_desde/fecha_hasta (ambas obligatorias), hasta 2
 imágenes. Admin la carga en `/admin` → Noticias. El trabajador la ve en la
-portada (hasta 3) y en la pestaña Novedades — detalle en HISTORIAL.md.
+portada (dos, como notas de tapa; la cinta de Noticiero lleva tres) y en la
+pestaña Novedades — detalle en HISTORIAL.md. **«On top»** (`Noticia.on_top`,
+2026-10-26): la marcada va primera mientras esté vigente, en la portada y en
+Novedades; las demás, de la más nueva a la más vieja (`db.noticias_vigentes`).
 
 ## Beneficios (sindicato → trabajador)
 Modelo `Beneficio` (db.py): rubro, descripción, link opcional, vigencia
@@ -2213,8 +3704,9 @@ seccional y área). Scopeada siempre al `sindicato_id`, y para un Admin de
 Seccional además a SU seccional. Solo la ven los dos roles de administrador
 — es la única sección que NO se puede asignar a un área
 (`permisos.SECCION_SUPER_ADMIN`, a propósito fuera de `SECCIONES`).
-Cambiar la clave de un usuario YA EXISTENTE sigue siendo solo vía
-plataforma. No se puede desactivar al último administrador activo —
+La clave inicial es transitoria y el Super Admin puede **restablecer** la de
+un usuario de su sindicato desde la fila («Restablecer clave») — ver "Alta
+de administradores y clave inicial". No se puede desactivar al último administrador activo —
 detalle en HISTORIAL.md.
 
 ## Alerta de posible adulteración en recibos
@@ -2316,7 +3808,10 @@ actual" de este archivo. La bitácora **apunta** a ambos, no los repite.
    HTML en `recursos/` y registrarlo en `recursos.SEMILLA`.
 
 **Commits.** El autor del commit es la persona (su `git config user.name`
-y `user.email`), nunca "Claude". Todo commit cuyo código escribió Claude
+y `user.email`), nunca "Claude". **Excepción: en las sesiones de Code en la nube
+el autor sale como «Claude»** (así viene configurado git ahí; decisión de SDN,
+2026-11-14: se deja como está y no se reescribe), siempre con la línea
+`Co-authored-by` de abajo. Todo commit cuyo código escribió Claude
 Code lleva al pie del mensaje:
 
 ```
@@ -2351,6 +3846,17 @@ se agrega ahí.
 - **La suite completa la corre el CI, no la sesión** (2026-10-11): en local
   se corren los `test_*.py` del área tocada; las 4 tandas del CI corren los
   127 archivos en ~4 minutos, contra 20 a 25 en un contenedor de la nube.
+- **Code planifica y coordina; los desarrollos, el QA y el deploy se delegan a
+  agentes** (Sonnet 5.5), varios en paralelo (regla de SDN, 2026-11-05). Los
+  reportes son cortos, con ejemplos, y **cada error se clasifica por origen: la
+  app, los recibos de prueba o la configuración** antes de tocar código (en la
+  tanda de La Bancaria casi todos los «fallos» eran de configuración).
+- **Las preguntas, de a UNA, con opciones y la recomendación** (regla de SDN,
+  2026-11-14, vale para todos los proyectos): al refinar una idea o un plan no
+  se manda una lista de preguntas. Se hace una sola por vez, con sus opciones
+  cerradas (más «otra»), marcando cuál se recomienda y por qué en una línea;
+  recién con la respuesta se pasa a la siguiente. Cada respuesta queda como
+  decisión numerada en el plan del bloque.
 - **Reportes, no narración** (regla de SDN, 2026-10-11): no contar paso por
   paso lo que se va haciendo. Mientras dura el trabajo, un reporte cada ~10
   minutos o al terminar, con tres partes: qué se hizo, qué quedó listo y qué

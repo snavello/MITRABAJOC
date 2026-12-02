@@ -146,10 +146,10 @@ def test_la_ia_propone_y_el_motor_sanea_y_se_registra_el_uso(sindicato):
     assert p["campos"][1]["opciones"] == "jpg,jpeg"
     assert set(p["de_ia"]) == {"quien", "fin", "requisitos"}
     assert r.json()["uso"]["tokens_entrada"] == 1200
-    # La llamada fue UNA, con la herramienta obligatoria y el relato adentro.
+    # La llamada fue UNA, con la herramienta disponible y el relato adentro.
     assert len(falso.llamadas) == 1
     ll = falso.llamadas[0]
-    assert ll["tools"][0]["name"] == "proponer_tramite" and ll["tool_choice"] == {"type": "any"}
+    assert ll["tools"][0]["name"] == "proponer_tramite" and ll["tool_choice"] == {"type": "auto"}
     assert "kit escolar" in ll["messages"][0]["content"]
     assert ll["output_config"] == {"effort": "low"}
     # Quedó en Uso de IA con tipo "herramienta", a nombre del sindicato elegido.
@@ -235,8 +235,8 @@ def test_guardar_listar_cambiar_estado_y_csv(sindicato):
     lista = c.get(API + "/casos").json()["casos"]
     mio = next(x for x in lista if x["id"] == caso_id)
     assert mio["nombre"] == "Kit escolar 2027" and mio["sindicato"] == "Sindicato Asistente"
-    # 7 brechas distintas desde el bloque 5 de Listas y validaciones (antes 8: «requisitos» ya existe).
-    assert mio["quien"] == "snavello" and mio["distintos"] == 7 and "ventana" in mio["brechas"]
+    # 6 brechas distintas desde 2026-10-28 (antes 7: el listado con las respuestas ya existe).
+    assert mio["quien"] == "snavello" and mio["distintos"] == 6 and "ventana" in mio["brechas"]
     detalle = c.get(API + f"/casos/{caso_id}").json()
     assert detalle["resultado"]["json"]["formato"] == "colm3na.tramite" and detalle["entrada"]["sindicato"]["id"] == sindicato
     assert c.post(API + f"/casos/{caso_id}/estado", json={"estado": "revisado"}).status_code == 200

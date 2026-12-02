@@ -1,0 +1,171 @@
+{
+  "nota": "Proveedores del Laboratorio de modelos (Herramientas de /entornos). Anthropic NO esta aca: sus modelos y precios salen de precios_ia.json. Precios de LISTA en USD por millon de tokens (entrada sin cache / salida), copiados a mano; vale la fecha `leido` de cada proveedor. `extra` son parametros propios del proveedor que se suman al pedido tal cual. `variable_url`, si esta cargada en el entorno, reemplaza a `base_url`. `quitar` son parametros que el proveedor rechaza y se sacan del pedido; `tope_salida` es como llama al tope de tokens de salida (por defecto `max_tokens`).",
+  "proveedores": [
+    {
+      "id": "openai",
+      "nombre": "OpenAI (GPT)",
+      "estilo": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "variable": "OPENAI_API_KEY",
+      "variable_url": "OPENAI_BASE_URL",
+      "sitio": "https://platform.openai.com",
+      "leido": "2026-10-29",
+      "fuente": "developers.openai.com/api/docs/pricing (precios de lista, contexto corto hasta 272K), /api/docs/models (los cuatro vigentes, todos con imagen) y /api/docs/guides/reasoning (esfuerzos permitidos por modelo)",
+      "nota": "Chat Completions sigue soportado pero sus modelos vigentes razonan todos: exigen `max_completion_tokens` (no `max_tokens`) y rechazan `temperature` fuera del valor por defecto, asi que se saca del pedido. `reasoning_effort: none` devuelve 400 en Chat Completions y Astra y Sol no lo aceptan de ningun modo: a los cuatro se les pide `low`, como a los Claude que razonan. La imagen se cobra por parches de 32x32 px (x1,2 en Astra). Sin credito gratis para cuentas nuevas: recarga minima de US$ 5.",
+      "tope_salida": "max_completion_tokens",
+      "quitar": [
+        "temperature"
+      ],
+      "modelos": [
+        {
+          "id": "gpt-6.1-sol",
+          "nombre": "GPT-6.1 Sol",
+          "entrada": 2.0,
+          "salida": 10.0,
+          "contexto": "1M",
+          "vision": true,
+          "json_mode": true,
+          "extra": {
+            "reasoning_effort": "low"
+          },
+          "resumen": "El de uso general de la familia (2026). Mismo precio de lista que Kimi K3.1 Pro y Qwen 3.8 Max en entrada."
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "nombre": "GPT-6.1 Terra",
+          "entrada": 1.0,
+          "salida": 5.0,
+          "contexto": "1M",
+          "vision": true,
+          "json_mode": true,
+          "extra": {
+            "reasoning_effort": "low"
+          },
+          "resumen": "La mitad de Sol. Admite razonamiento `none`, pero Chat Completions lo rechaza: va con `low` como los demas."
+        },
+        {
+          "id": "gpt-6-luna",
+          "nombre": "GPT-6 Luna",
+          "entrada": 0.1,
+          "salida": 0.5,
+          "contexto": "1M",
+          "vision": true,
+          "json_mode": true,
+          "extra": {
+            "reasoning_effort": "low"
+          },
+          "resumen": "El barato: mismo precio de lista que Claude Haiku 5.5 y que Qwen 3.8 Flash."
+        },
+        {
+          "id": "gpt-6-astra",
+          "nombre": "GPT-6 Astra",
+          "entrada": 10.0,
+          "salida": 50.0,
+          "contexto": "1M",
+          "vision": true,
+          "json_mode": true,
+          "extra": {
+            "reasoning_effort": "low"
+          },
+          "resumen": "El tope de la familia y el que OpenAI recomienda para razonamiento complejo. Cinco veces Sol: esta para medir si lee mejor, no para producir."
+        }
+      ]
+    },
+    {
+      "id": "moonshot",
+      "nombre": "Moonshot AI (Kimi)",
+      "estilo": "openai",
+      "base_url": "https://api.moonshot.ai/v1",
+      "variable": "MOONSHOT_API_KEY",
+      "variable_url": "MOONSHOT_BASE_URL",
+      "sitio": "https://platform.kimi.ai",
+      "leido": "2026-10-29",
+      "fuente": "platform.kimi.ai/docs (modelos, vision, response_format) + endpoint oficial de Moonshot en OpenRouter para los precios: la tabla de precios de platform.kimi.ai se dibuja con JS y no se pudo leer directo",
+      "nota": "Plataforma internacional (platform.kimi.ai, base api.moonshot.ai). Sin credito gratis para cuentas internacionales: hay que recargar US$ 1 antes de la primera llamada y el nivel 0 queda en 3 pedidos por minuto. Razona siempre; se le pide esfuerzo bajo, como a los Claude que razonan. La serie K2 se cierra a cuentas nuevas el 2026-10-31 y no se lista. Los K3 solo aceptan temperature 1 (la API rechaza cualquier otro valor con 400): va en `extra`, que pisa el 0 por defecto del laboratorio.",
+      "modelos": [
+        {
+          "id": "kimi-k3.1-pro",
+          "nombre": "Kimi K3.1 Pro",
+          "entrada": 2.0,
+          "salida": 10.0,
+          "contexto": "1M",
+          "vision": true,
+          "json_mode": true,
+          "extra": {
+            "reasoning_effort": "low",
+            "temperature": 1
+          },
+          "resumen": "El recomendado por Moonshot (2026-10-23). Vision nativa. Mas barato que K3 y, segun Moonshot, mejor."
+        },
+        {
+          "id": "kimi-k3",
+          "nombre": "Kimi K3",
+          "entrada": 3.0,
+          "salida": 15.0,
+          "contexto": "1M",
+          "vision": true,
+          "json_mode": true,
+          "extra": {
+            "reasoning_effort": "low",
+            "temperature": 1
+          },
+          "resumen": "El K3 original (2026-07). Vision nativa. Mismo precio de lista que Claude Sonnet 4.6."
+        }
+      ]
+    },
+    {
+      "id": "alibaba",
+      "nombre": "Alibaba Cloud Model Studio (Qwen)",
+      "estilo": "openai",
+      "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      "variable": "DASHSCOPE_API_KEY",
+      "variable_url": "DASHSCOPE_BASE_URL",
+      "sitio": "https://modelstudio.console.alibabacloud.com/ap-southeast-1",
+      "leido": "2026-10-29",
+      "fuente": "alibabacloud.com/help/en/model-studio (fichas de qwen3.8-max, qwen3.8-flash, qwen3.8-27b, qwen3-vl-plus; model-pricing; new-free-quota; vision; json-mode)",
+      "nota": "Region Singapur, cuenta internacional. Cupo gratis oficial: 1.000.000 de tokens POR MODELO, 90 dias, solo Singapur. La base por defecto es el host legado (tope de 16 MiB por pedido); la recomendada lleva el Workspace ID y se carga en DASHSCOPE_BASE_URL. Con imagen, el modo JSON es json_object (json_schema no aplica a entradas multimodales).",
+      "modelos": [
+        {
+          "id": "qwen3.8-flash",
+          "nombre": "Qwen 3.8 Flash",
+          "entrada": 0.15,
+          "salida": 0.47,
+          "contexto": "1M",
+          "vision": true,
+          "json_mode": true,
+          "resumen": "El barato de la familia: veinte veces menos que Sonnet 4.6 en entrada. 1M de tokens gratis por 90 dias."
+        },
+        {
+          "id": "qwen3.8-max",
+          "nombre": "Qwen 3.8 Max",
+          "entrada": 2.0,
+          "salida": 6.0,
+          "contexto": "1M",
+          "vision": true,
+          "json_mode": true,
+          "resumen": "El tope de la familia (2026-08). Segundo en Vision Arena al salir. Su propio millon de tokens gratis."
+        },
+        {
+          "id": "qwen3.8-27b",
+          "nombre": "Qwen 3.8 27B",
+          "entrada": 0.5,
+          "salida": 3.0,
+          "contexto": "1M",
+          "vision": true,
+          "json_mode": true,
+          "resumen": "Pesos abiertos (Apache 2.0): el que se podria correr en casa el dia que haga falta. Multimodal."
+        },
+        {
+          "id": "qwen3-vl-plus",
+          "nombre": "Qwen3 VL Plus",
+          "entrada": 0.2,
+          "salida": 1.6,
+          "contexto": "256K",
+          "vision": true,
+          "json_mode": true,
+          "resumen": "La generacion anterior especializada en vision; precio escalonado, el de lista es hasta 32K de entrada."
+        }
+      ]
+    }
+  ]
+}

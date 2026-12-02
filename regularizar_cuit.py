@@ -272,6 +272,18 @@ INVENTARIO = (
 # Tiene dos funciones: documentar (D5: la historia no se toca) y que el test
 # fail-closed pueda distinguir "lo decidimos" de "nadie lo miró".
 EXCLUIDAS = {
+    # -- Grillas salariales del convenio: importes y controles, sin identidades.
+    "grillasalarial.contenido": "grilla salarial del convenio (importes por categoría), sin identidades",
+    "escalanovedad.datos": "nota pública del sitio del sindicato (porcentaje, inicial, ROE, PDF), sin identidades",
+    "preguntaconvenio.articulos": "números de artículo del convenio citados en una respuesta de la IA, sin identidades",
+    "preguntaconvenio.frecuentes": "ids de preguntas frecuentes del convenio citadas, sin identidades",
+    "preguntafrecuente.articulos": "artículos del convenio citados por una pregunta frecuente, sin identidades",
+    "preguntafrecuente.normas": "normas citadas por una pregunta frecuente, sin identidades",
+    "preguntafrecuente.fuentes_banco": "fuentes públicas de acuerdos por banco, sin identidades",
+    "preguntafrecuente.inspirada_en": "fuentes de inspiración del texto de una pregunta frecuente, sin identidades",
+    "preguntafrecuentecambio.antes": "instantánea del texto de una pregunta frecuente antes de un cambio, sin identidades de afiliados",
+    "preguntafrecuentecambio.despues": "instantánea del texto de una pregunta frecuente después de un cambio, sin identidades de afiliados",
+    "grillasalarial.controles":"resultado de los controles de una grilla salarial, sin identidades",
     # -- Bitácoras: la historia no se reescribe (D5). La traza de lo que sí
     #    se cambió es `cambioidentificador`.
     "logplataforma.usuario": "bitácora: el usuario NOMINAL de plataforma que hizo la acción (D5)",
@@ -282,10 +294,26 @@ EXCLUIDAS = {
     "eventoencuesta.detalle": "bitácora de la encuesta: texto libre (D5)",
     "cambioplan.detalle": "bitácora de planes de Render: no lleva identidades (D5)",
     "avisoenviado.clave": "candado de avisos por día: no lleva identidades",
+    "fototema.sindicatos": "ids de fila de los sindicatos a los que se ofrece la foto (PLAN_TEMAS.md): no son identidades",
+    "sindicato.fotos_portada": "ids de FotoTema elegidas por modelo de diseño (PLAN_TEMAS.md): no lleva identidades",
+    "sindicato.saturacion_fotos": "cuánto color muestra la foto de portada por modelo (fotos_tema.SATURACIONES): no lleva identidades",
+    "sindicato.saturacion_publicaciones": "cuánto color muestran las fotos de noticias y beneficios por modelo: no lleva identidades",
+    "configuracionplataforma.claves_laboratorio": "claves de API de los proveedores del Laboratorio de modelos ({variable: clave}): no lleva identidades",
+    "sindicato.tu_dia": "rubros e intervalo de «Tu día» elegidos por el sindicato: no lleva identidades",
+    "cacheexterna.valor": "respuestas de clima, dólar y centroides de «Tu día»: no lleva identidades",
     "casoherramienta.entrada": "caso de la Calculadora bancaria: opciones del cálculo, sin CUIL a propósito",
     "casoherramienta.esperado": "caso de la Calculadora bancaria: importes calculados, sin CUIL a propósito",
     "casoherramienta.real": "caso de la Calculadora bancaria: importes cargados a mano, sin CUIL a propósito",
     "casoherramienta.diferencias": "caso de la Calculadora bancaria: diferencias de importes, sin CUIL a propósito",
+    # -- Fiesta SUPARA (PLAN_FIESTA.md): padrón propio por legajo + DNI, sin CUIL.
+    "fiestapadron.dni": "DNI del padrón del evento (no es CUIL; el evento no usa CUIL)",
+    "fiestareserva.dni": "DNI copiado a la reserva o de la cortesía (no es CUIL)",
+    "fiestaoperador.usuario": "usuario del operador del evento, un nombre elegido, no un CUIL",
+    "fiestaavisopago.cuerpo": "el aviso crudo de MercadoPago: bitácora del webhook, no se reescribe (D5)",
+    # -- Mesa de implementación (PLAN_IMPLEMENTACION.md): sin CUIL en ninguna tabla.
+    "implevento.detalle": "traza inmutable de la Mesa (ids, estados, nombres de archivo): no lleva CUIL y no se reescribe",
+    # -- XSII (PLAN_XSII.md): el registro de decisiones e insumos no lleva CUIL en ninguna tabla.
+    "xsiimovimiento.cantidades": "traza inmutable de XSII (cifras de la tarea): no lleva CUIL y no se reescribe",
     "cambioidentificador.anterior": "la traza de ESTA herramienta: es la historia y no se reescribe (D5)",
     "cambioidentificador.nuevo": "la traza de ESTA herramienta: es la historia y no se reescribe (D5)",
     "cambioidentificador.detalle": "la traza de ESTA herramienta: conteo de filas por tabla.columna",

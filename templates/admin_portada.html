@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-tema="{{ apariencia.tema if apariencia else 'laguna' }}" data-paleta="{{ apariencia.paleta if apariencia else 'colm3na' }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
@@ -7,19 +7,20 @@
 <title>Panel de administración — {{ sindicato }}</title>
 <link rel="stylesheet" href="/static/marca.css?v={{ sello_static('marca.css') }}">
 <link rel="stylesheet" href="/static/movimiento.css?v={{ sello_static('movimiento.css') }}">
+{% from "_paleta_legible.html" import variables_legibles %}
 <style>
   :root {
     --marca-base: {{ marca.color_base }};
     --marca-primario: {{ marca.color_primario }};
     --marca-acento: {{ marca.color_acento }};
     --marca-apoyo: {{ marca.color_secundario }};
+    {#- Los derivados ya corregidos para que se lean (temas.paleta_legible). #}
+    {{ variables_legibles('marca', marca.color_base, marca.color_primario, marca.color_acento, marca.color_secundario) }}
   }
   body { min-height: 100vh; }
   body.oscuro { background: radial-gradient(circle at 30% -10%, color-mix(in srgb, var(--marca-primario) 55%, var(--marca-base)) 0%, var(--marca-base) 46%); }
-  body.claro { background: var(--papel); }
   .hola { font-family: var(--fuente-display); font-weight: 700; font-size: 30px; letter-spacing: .002em;
     color: var(--sobre-base); margin-top: 6px; }
-  body.claro .hola { color: var(--tinta); }
   .hola em { font-style: normal; color: var(--marca-acento); }
 
   /* El wrap (no la tarjeta .acceso, que tiene overflow:hidden para el brillo
@@ -33,27 +34,91 @@
 
   .btn-acerca { background: none; border: none; opacity: .5; font-size: 11px; cursor: pointer;
     padding: 6px; color: var(--sobre-base-mute); }
-  body.claro .btn-acerca { color: var(--gris); }
 
   .tag-new { display: inline-block; vertical-align: middle; margin-left: 5px; padding: 1px 6px;
     border-radius: 99px; background: var(--marca-acento); color: var(--marca-base);
     font-size: 9px; font-weight: 800; letter-spacing: .5px; }
 
   .hola { margin-top: 2px; }
+
+  /* Tu modelo: la opción elegida se tiñe entera (D6), sin barra al costado. */
+  .tm-bloque { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linea); }
+  .tm-t { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700;
+    color: var(--gris); margin-bottom: 8px; }
+  .tm-ops { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tm-op { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 20px; cursor: pointer;
+    border: 1px solid var(--linea); background: #fff; color: var(--tinta); }
+  .tm-op.activa { background: var(--tinta); border-color: var(--tinta); color: #fff; }
+  .tm-nota { font-size: 12px; color: var(--gris); margin-top: 8px; }
+  /* Tu clave: «Cambiar mi clave» despliega el formulario en el mismo bloque,
+     con la píldora de Tu modelo como disparador. */
+  .cc-form { margin-top: 10px; }
+  .cc-form[hidden] { display: none; }
+  .cc-form label { display: block; font-size: 12px; font-weight: 600; color: var(--gris); margin: 10px 0 4px; }
+  .cc-form input { width: 100%; font: inherit; font-size: 16px; padding: 9px 11px; border-radius: 9px;
+    border: 1px solid var(--linea); background: #fff; color: var(--tinta); }
+  .cc-form input:focus-visible { outline: 2px solid var(--marca-acento); outline-offset: 1px; }
+  .cc-form .tm-ops { margin-top: 12px; }
+  .cc-nota-error { color: #c0392b; }
+  .cc-nota-ok { color: #0d7a5f; }
+
+  /* Estructura común a los dos modelos (PLAN_TEMAS.md, pautas de SDN): el
+     encabezado, el saludo y el Panel Sindical van juntos en .pt-heroe (el
+     modelo decide si lleva la foto de .pt-media); "Acerca de" baja a su pie;
+     y Salir flota abajo CON su rótulo -- en la portada no hay Inicio. Sin la
+     hoja de un modelo, todo queda como estaba: la foto no se muestra. */
+  .pt-heroe { position: relative; z-index: 1; }
+  .pt-media { display: none; }
+  .pt-heroe > .pad { padding-bottom: 0; }
+  .pad.pt-accesos { padding-top: 0; padding-bottom: 0; }
+  .pt-cambiar { color: inherit; text-decoration: underline; display: inline-block; margin-top: 4px; }
+  .pt-pie { position: relative; z-index: 1; text-align: center; padding: 26px 15px 100px; }
+  .pt-flota { position: fixed; right: 18px; bottom: 18px; z-index: 40; display: flex; }
+  .pt-salir { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 17px 0 13px;
+    border-radius: 999px; background: var(--marca-base); color: var(--sobre-base); text-decoration: none;
+    font-size: 13.5px; font-weight: 600; border: 1px solid rgba(255,255,255,.14);
+    box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+  .pt-salir svg { width: 17px; height: 17px; stroke: var(--marca-acento); stroke-width: 1.8; fill: none;
+    stroke-linecap: round; }
+  .pt-salir:hover { opacity: .88; }
+  /* Los accesos en cuatro grupos con título: cuatro columnas en escritorio
+     para que cada grupo quede en una fila. */
+  /* Los grupos se separan con aire, sin título a la vista (SDN, 2026-10-23:
+     un título subrayado por grupo sumaba mucho alto y no iba con el diseño).
+     El título queda para el lector de pantalla. */
+  .pt-grupo + .pt-grupo { margin-top: 22px; }
+  .pt-grupo-tit { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+    overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  @media (min-width: 1040px) { .pt-grupo .pt-filas.pt-tres { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 </style>
+{# La hoja del modelo (static/temas/<modelo>-panel-portada.css), después de
+   los estilos de la plantilla. Solo si el archivo existe: el sello sale
+   vacío cuando no está, y un modelo sin hoja todavía se ve como antes. #}
+{% if apariencia %}{% set _hoja_tema = 'temas/' ~ apariencia.tema ~ '-panel-portada.css' %}{% set _sello_tema = sello_static(_hoja_tema) %}
+{% if _sello_tema %}<link rel="stylesheet" href="/static/{{ _hoja_tema }}?v={{ _sello_tema }}">{% endif %}
+{% endif %}
 </head>
-<body class="{{ 'claro' if marca.admin_portada_clara else 'oscuro' }} grano {{ 'grano-clara' if marca.admin_portada_clara else 'grano-osc' }}">
+<body class="oscuro grano grano-osc">
 {% include "_entorno.html" %}
-
-{% include "_encabezado.html" %}
-
-<a class="btn-flotante btn-cerrar" href="/admin/salir" title="Salir" aria-label="Salir">
-  <svg viewBox="0 0 24 24"><use href="#ic-x"/></svg>
-</a>
 
 <div class="pt-ambiente" aria-hidden="true">
   <span class="pt-blob b1"></span><span class="pt-blob b2"></span><span class="pt-reticula"></span>
 </div>
+
+<section class="pt-heroe" aria-label="Portada">
+  {# La foto de portada del modelo (biblioteca de plataforma, ya en gris): el
+     color se lo pone la hoja del modelo. Es decorado: sin foto, el degradé.
+     Si el sindicato pidió color (fotos_tema.SATURACIONES), la original en
+     color se funde encima de la normalizada con esa opacidad. #}
+  <div class="pt-media" aria-hidden="true">
+    {% if foto_portada %}{% set pos = ((foto_portada.foco_x or 0.5) * 100) | round(1) ~ '% ' ~ ((foto_portada.foco_y or 0.5) * 100) | round(1) ~ '%' %}
+    {% if foto_portada.saturacion < 100 %}<img src="{{ foto_portada.url }}" alt="" decoding="async"
+      style="object-position:{{ pos }};">{% endif %}
+    {% if foto_portada.saturacion > 0 and foto_portada.url_color %}<img class="foto-color" src="{{ foto_portada.url_color }}" alt="" decoding="async"
+      style="object-position:{{ pos }}; --foto-sat: {{ foto_portada.saturacion / 100 }};">{% endif %}{% endif %}
+  </div>
+
+{% include "_encabezado.html" %}
 
 <div class="pad">
   <div class="fila-hola">
@@ -62,7 +127,7 @@
       <div class="pt-hola-baj">{% if seccional_admin %}{{ seccional_admin }} · {% endif %}{{ rol_admin }}</div>
       {# Quien trabaja en el panel de más de un sindicato vuelve al selector
          sin poner la clave otra vez (una persona, una clave). #}
-      {% if trabaja_en_varios %}<a class="pt-hola-baj" href="/admin/cambiar-sindicato" style="color:inherit; text-decoration:underline; display:inline-block; margin-top:4px;">Cambiar de sindicato</a>{% endif %}
+      {% if trabaja_en_varios %}<a class="pt-hola-baj pt-cambiar" href="/admin/cambiar-sindicato">Cambiar de sindicato</a>{% endif %}
     </div>
     {# El mismo círculo de perfil que la app del afiliado y la de empresa, en
        el mismo lugar (2026-09-23). Acá es de LECTURA: quién sos y qué
@@ -88,13 +153,19 @@
     <span class="pt-hero-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ic-dashboard"/></svg></span>
   </a>
   {% endif %}
+</div>
+</section>
 
-  <div class="pt-filas pt-tres">
+<div class="pad pt-accesos">
+  {# Las secciones en cuatro grupos con su título (SDN, 2026-10-23): catorce
+     tarjetas iguales en una sola grilla no dejaban ver por dónde empezar.
+     Un grupo sin ninguna sección para esta persona no se dibuja. #}
+  {% set _g0 %}
       {% if 'recibos' in modulos and 'reportes' in permisos %}
       <a class="pt-fila pt-vid" href="/admin#reportes">
         <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-reportes"/></svg></span>
         <span class="pt-fila-txt"><span class="pt-fila-t">Reportes</span>
-          <span class="pt-fila-e">Recibos verificados, enviados y anónimos</span></span>
+          {% if estado_accesos and estado_accesos.get('reportes') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['reportes'] }}</span>{% else %}<span class="pt-fila-e">Recibos verificados, enviados y anónimos</span>{% endif %}</span>
         <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
       </a>
       {% endif %}
@@ -110,15 +181,7 @@
       <a class="pt-fila pt-vid" href="/admin#conceptos">
         <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-conceptos"/></svg></span>
         <span class="pt-fila-txt"><span class="pt-fila-t">Conceptos</span>
-          <span class="pt-fila-e">Catálogo del recibo</span></span>
-        <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
-      </a>
-      {% endif %}
-      {% if 'trabajadores' in permisos %}
-      <a class="pt-fila pt-vid" href="/admin#trabajadores">
-        <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-trabajadores"/></svg></span>
-        <span class="pt-fila-txt"><span class="pt-fila-t">Trabajadores</span>
-          <span class="pt-fila-e">Alta, baja y datos de afiliados</span></span>
+          {% if estado_accesos and estado_accesos.get('conceptos') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['conceptos'] }}</span>{% else %}<span class="pt-fila-e">Catálogo del recibo</span>{% endif %}</span>
         <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
       </a>
       {% endif %}
@@ -130,11 +193,67 @@
         <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
       </a>
       {% endif %}
+  {% endset %}
+  {% if _g0|trim %}
+  <section class="pt-grupo" aria-labelledby="pt-g0">
+    <h2 class="pt-grupo-tit" id="pt-g0">Recibos</h2>
+    <div class="pt-filas pt-tres">
+{{ _g0 }}    </div>
+  </section>
+  {% endif %}
+  {% set _g1 %}
+      {% if 'trabajadores' in permisos %}
+      <a class="pt-fila pt-vid" href="/admin#trabajadores">
+        <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-trabajadores"/></svg></span>
+        <span class="pt-fila-txt"><span class="pt-fila-t">Trabajadores</span>
+          {% if estado_accesos and estado_accesos.get('trabajadores') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['trabajadores'] }}</span>{% else %}<span class="pt-fila-e">Alta, baja y datos de afiliados</span>{% endif %}</span>
+        <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+      </a>
+      {% endif %}
+      {% if 'tramites' in modulos and ('tramites_recibidos' in permisos or 'tramites_formularios' in permisos) %}
+      <div class="acceso-badge-wrap">
+        <a class="pt-fila pt-vid" href="/admin#tramites">
+          <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-tramites"/></svg></span>
+          <span class="pt-fila-txt"><span class="pt-fila-t">Trámites</span>
+            {% if estado_accesos and estado_accesos.get('tramites') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['tramites'] }}</span>{% else %}<span class="pt-fila-e">Formularios y seguimiento</span>{% endif %}</span>
+          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+        </a>
+        {% if tramites_nuevos %}<span class="badge-noleidas">{{ tramites_nuevos }}</span>{% endif %}
+      </div>
+      {% endif %}
+      {% if 'empleadores' in modulos and ('emp_empresas' in permisos or 'emp_notificaciones' in permisos or 'emp_tramites_recibidos' in permisos or 'emp_tramites_formularios' in permisos) %}
+      <div class="acceso-badge-wrap">
+        <a class="pt-fila pt-vid" href="/admin#empleadores">
+          <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-empleadores"/></svg></span>
+          <span class="pt-fila-txt"><span class="pt-fila-t">Empleadores</span>
+            {% if estado_accesos and estado_accesos.get('empleadores') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['empleadores'] }}</span>{% else %}<span class="pt-fila-e">Empresas, notificaciones y trámites</span>{% endif %}</span>
+          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+        </a>
+        {% if tramites_empresa_nuevos %}<span class="badge-noleidas">{{ tramites_empresa_nuevos }}</span>{% endif %}
+      </div>
+      {% endif %}
+      {% if 'listas' in permisos %}
+      <a class="pt-fila pt-vid" href="/admin#listas">
+        <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-listas"/></svg></span>
+        <span class="pt-fila-txt"><span class="pt-fila-t">Listas</span>
+          {% if estado_accesos and estado_accesos.get('listas') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['listas'] }}</span>{% else %}<span class="pt-fila-e">Planillas que consultan los trámites</span>{% endif %}</span>
+        <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+      </a>
+      {% endif %}
+  {% endset %}
+  {% if _g1|trim %}
+  <section class="pt-grupo" aria-labelledby="pt-g1">
+    <h2 class="pt-grupo-tit" id="pt-g1">Afiliados</h2>
+    <div class="pt-filas pt-tres">
+{{ _g1 }}    </div>
+  </section>
+  {% endif %}
+  {% set _g2 %}
       {% if 'noticias' in modulos and 'noticias' in permisos %}
       <a class="pt-fila pt-vid" href="/admin#noticias">
         <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-noticias"/></svg></span>
         <span class="pt-fila-txt"><span class="pt-fila-t">Noticias</span>
-          <span class="pt-fila-e">Novedades para los afiliados</span></span>
+          {% if estado_accesos and estado_accesos.get('noticias') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['noticias'] }}</span>{% else %}<span class="pt-fila-e">Novedades para los afiliados</span>{% endif %}</span>
         <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
       </a>
       {% endif %}
@@ -142,7 +261,7 @@
       <a class="pt-fila pt-vid" href="/admin#beneficios">
         <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-beneficios"/></svg></span>
         <span class="pt-fila-txt"><span class="pt-fila-t">Beneficios</span>
-          <span class="pt-fila-e">Descuentos para afiliados</span></span>
+          {% if estado_accesos and estado_accesos.get('beneficios') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['beneficios'] }}</span>{% else %}<span class="pt-fila-e">Descuentos para afiliados</span>{% endif %}</span>
         <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
       </a>
       {% endif %}
@@ -158,37 +277,32 @@
       <a class="pt-fila pt-vid" href="/admin#encuestas">
         <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-encuestas"/></svg></span>
         <span class="pt-fila-txt"><span class="pt-fila-t">Encuestas</span>
-          <span class="pt-fila-e">Preguntar y leer los resultados</span></span>
+          {% if estado_accesos and estado_accesos.get('encuestas') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['encuestas'] }}</span>{% else %}<span class="pt-fila-e">Preguntar y leer los resultados</span>{% endif %}</span>
         <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
       </a>
       {% endif %}
-      {% if 'tramites' in modulos and ('tramites_recibidos' in permisos or 'tramites_formularios' in permisos) %}
-      <div class="acceso-badge-wrap">
-        <a class="pt-fila pt-vid" href="/admin#tramites">
-          <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-tramites"/></svg></span>
-          <span class="pt-fila-txt"><span class="pt-fila-t">Trámites</span>
-            <span class="pt-fila-e">Formularios y seguimiento</span></span>
-          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
-        </a>
-        {% if tramites_nuevos %}<span class="badge-noleidas">{{ tramites_nuevos }}</span>{% endif %}
-      </div>
-      {% endif %}
-      {% if 'empleadores' in modulos and ('emp_empresas' in permisos or 'emp_notificaciones' in permisos or 'emp_tramites_recibidos' in permisos or 'emp_tramites_formularios' in permisos) %}
-      <div class="acceso-badge-wrap">
-        <a class="pt-fila pt-vid" href="/admin#empleadores">
-          <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-empleadores"/></svg></span>
-          <span class="pt-fila-txt"><span class="pt-fila-t">Empleadores</span>
-            <span class="pt-fila-e">Empresas, notificaciones y trámites</span></span>
-          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
-        </a>
-        {% if tramites_empresa_nuevos %}<span class="badge-noleidas">{{ tramites_empresa_nuevos }}</span>{% endif %}
-      </div>
+  {% endset %}
+  {% if _g2|trim %}
+  <section class="pt-grupo" aria-labelledby="pt-g2">
+    <h2 class="pt-grupo-tit" id="pt-g2">Comunicación</h2>
+    <div class="pt-filas pt-tres">
+{{ _g2 }}    </div>
+  </section>
+  {% endif %}
+  {% set _g3 %}
+      {% if 'convenio' in modulos and 'convenio' in permisos %}
+      <a class="pt-fila pt-vid" href="/admin#convenio">
+        <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-convenio"/></svg></span>
+        <span class="pt-fila-txt"><span class="pt-fila-t">Convenio</span>
+          <span class="pt-fila-e">El CCT y sus actas para las consultas</span></span>
+        <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+      </a>
       {% endif %}
       {% if 'seccionales' in permisos %}
       <a class="pt-fila pt-vid" href="/admin#seccionales">
         <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-seccionales"/></svg></span>
         <span class="pt-fila-txt"><span class="pt-fila-t">Seccionales</span>
-          <span class="pt-fila-e">Sedes y delegaciones</span></span>
+          {% if estado_accesos and estado_accesos.get('seccionales') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['seccionales'] }}</span>{% else %}<span class="pt-fila-e">Sedes y delegaciones</span>{% endif %}</span>
         <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
       </a>
       {% endif %}
@@ -196,16 +310,29 @@
       <a class="pt-fila pt-vid" href="/admin#administradores">
         <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-admins"/></svg></span>
         <span class="pt-fila-txt"><span class="pt-fila-t">Áreas y Usuarios</span>
-          <span class="pt-fila-e">Quién entra y qué puede tocar</span></span>
+          {% if estado_accesos and estado_accesos.get('usuarios') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['usuarios'] }}</span>{% else %}<span class="pt-fila-e">Quién entra y qué puede tocar</span>{% endif %}</span>
         <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
       </a>
       {% endif %}
-  </div>
-
-  <div style="text-align:center; margin-top:26px;">
-    <button class="btn-acerca" onclick="abrirAcerca()">Acerca de</button>
-  </div>
+  {% endset %}
+  {% if _g3|trim %}
+  <section class="pt-grupo" aria-labelledby="pt-g3">
+    <h2 class="pt-grupo-tit" id="pt-g3">El gremio</h2>
+    <div class="pt-filas pt-tres">
+{{ _g3 }}    </div>
+  </section>
+  {% endif %}
 </div>
+
+<footer class="pt-pie">
+  <button class="btn-acerca" onclick="abrirAcerca()">Acerca de</button>
+</footer>
+
+{# Salir flota abajo, con su rótulo (pauta de SDN para los dos modelos). En
+   la portada no va Inicio: ya estás en el inicio. #}
+<nav class="pt-flota" aria-label="Sesión">
+  <a class="pt-salir" href="/admin/salir" title="Salir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h10"/></svg><span>Salir</span></a>
+</nav>
 
 <!-- Overlay: tu cuenta (lectura) -->
 <div class="overlay overlay-centro" id="overlay-perfil" onclick="if (event.target === this) cerrarPerfil()">
@@ -219,6 +346,61 @@
     <div class="modal-fila"><span class="k">Seccional</span><span class="v">{{ seccional_admin or 'Todas' }}</span></div>
     {% if area_admin %}<div class="modal-fila"><span class="k">Área</span><span class="v">{{ area_admin }}</span></div>{% endif %}
     <div class="modal-fila"><span class="k">Sindicato</span><span class="v">{{ sindicato }}</span></div>
+    {% if apariencia and temas_catalogo and cuil_admin %}
+    {# Tu modelo (PLAN_TEMAS.md, D2): lo elige cada operador para sí, en
+       todos los sindicatos donde trabaja; vacío = el del sindicato. #}
+    <div class="tm-bloque">
+      <div class="tm-t">Tu modelo</div>
+      <div class="tm-ops" role="radiogroup" aria-label="Tu modelo">
+        <button type="button" role="radio" class="tm-op{% if not apariencia.elegido %} activa{% endif %}" aria-checked="{{ 'true' if not apariencia.elegido else 'false' }}" onclick="elegirMiModelo('')">El del sindicato ({{ temas_catalogo[apariencia.defecto].nombre }})</button>
+        {% for clave, t in temas_catalogo.items() %}
+        <button type="button" role="radio" class="tm-op{% if apariencia.elegido == clave %} activa{% endif %}" aria-checked="{{ 'true' if apariencia.elegido == clave else 'false' }}" onclick="elegirMiModelo('{{ clave }}')">{{ t.nombre }}</button>
+        {% endfor %}
+      </div>
+      <div class="tm-nota" id="tm-nota">Vale para vos, en cualquier aparato.</div>
+    </div>
+    {% endif %}
+    {% if cuil_admin %}
+    {# Tu mail (POST /admin/cuenta/mail): el que Google verifica para entrar al
+       panel con «Continuar con Google». Es de la cuenta de la persona, como la
+       clave; cambiarlo pide la clave actual. #}
+    <div class="tm-bloque" id="cm-bloque">
+      <div class="tm-t">Tu mail</div>
+      <div class="tm-nota" id="cm-actual">{% if mail_panel %}Cargado: {{ mail_panel }}{% elif mail_perfil_afiliado %}Tu mail (de tu perfil de afiliado): {{ mail_perfil_afiliado }}. El panel ya lo reconoce con «Continuar con Google»; si querés, cargá otro propio.{% else %}Todavía no cargaste un mail.{% endif %}</div>
+      <button type="button" class="tm-op" id="cm-abrir" aria-expanded="false" aria-controls="cm-form" onclick="abrirMiMail()">{% if mail_panel %}Cambiar mi mail{% elif mail_perfil_afiliado %}Cargar otro mail{% else %}Cargar mi mail{% endif %}</button>
+      <form class="cc-form" id="cm-form" hidden autocomplete="off" onsubmit="return guardarMiMail(event)">
+        <label for="cm-mail">Tu mail</label>
+        <input id="cm-mail" name="mail" type="email" maxlength="200" autocomplete="email" value="{{ mail_panel }}">
+        <label for="cm-clave">Tu clave actual</label>
+        <input id="cm-clave" name="clave_actual" type="password" autocomplete="current-password" required>
+        <div class="tm-ops">
+          <button type="submit" class="tm-op activa" id="cm-guardar">Guardar mail</button>
+          <button type="button" class="tm-op" onclick="cerrarMiMail()">Cancelar</button>
+        </div>
+      </form>
+      <div class="tm-nota" id="cm-nota" role="status" aria-live="polite">Con él podés entrar con «Continuar con Google». Vale para todos los sindicatos en los que trabajás.</div>
+    </div>
+    {# Tu clave: la cambia la propia persona, con la actual por delante
+       (POST /admin/cuenta/clave). Es una sola para todos los sindicatos en
+       los que trabaja. #}
+    <div class="tm-bloque" id="cc-bloque">
+      <div class="tm-t">Tu clave</div>
+      <button type="button" class="tm-op" id="cc-abrir" aria-expanded="false" aria-controls="cc-form" onclick="abrirCambioClave()">Cambiar mi clave</button>
+      <form class="cc-form" id="cc-form" hidden autocomplete="off" onsubmit="return cambiarMiClave(event)">
+        <label for="cc-actual">Clave actual</label>
+        <input id="cc-actual" name="clave_actual" type="password" autocomplete="current-password" required>
+        <label for="cc-nueva">Clave nueva (al menos 8 caracteres)</label>
+        <input id="cc-nueva" name="clave" type="password" minlength="8" autocomplete="new-password" required>
+        <label for="cc-repetir">Repetí la clave nueva</label>
+        <input id="cc-repetir" name="clave2" type="password" minlength="8" autocomplete="new-password" required>
+        <div class="tm-ops">
+          <button type="submit" class="tm-op activa" id="cc-guardar">Guardar clave</button>
+          <button type="button" class="tm-op" onclick="cerrarCambioClave()">Cancelar</button>
+        </div>
+      </form>
+      <div class="tm-nota" id="cc-nota" role="status" aria-live="polite">Vale para todos los sindicatos en los que trabajás.</div>
+    </div>
+    {% endif %}
   </div>
 </div>
 
@@ -250,6 +432,8 @@
     <g id="ic-tramites"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></g>
     <g id="ic-seccionales"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></g>
     <g id="ic-empleadores"><rect x="4" y="9" width="16" height="12" rx="1.2"/><path d="M9 9V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4"/><circle cx="9" cy="14" r="0.9" fill="currentColor" stroke="none"/><circle cx="15" cy="14" r="0.9" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="0.9" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="0.9" fill="currentColor" stroke="none"/></g>
+    <g id="ic-convenio"><path d="M12 6.5c-1.8-1.3-4.3-2-7.5-2v13c3.2 0 5.7.7 7.5 2 1.8-1.3 4.3-2 7.5-2v-13c-3.2 0-5.7.7-7.5 2z"/><path d="M12 6.5v13"/></g>
+    <g id="ic-listas"><rect x="4" y="4" width="16" height="16" rx="1.5"/><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/><line x1="10" y1="4" x2="10" y2="20"/></g>
     <g id="ic-flecha"><path d="M5 12h13"/><path d="m12.5 6 6 6-6 6"/></g>
     <g id="ic-perfil"><circle cx="12" cy="8.5" r="3.4"/><path d="M4.8 20c.6-3.9 3.6-6 7.2-6s6.6 2.1 7.2 6"/></g>
     <g id="ic-admins"><path d="M12 3l7 3v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6z"/><circle cx="12" cy="10" r="2.3"/><path d="M8.4 15c.7-1.5 2-2.3 3.6-2.3s2.9.8 3.6 2.3"/></g>
@@ -261,8 +445,86 @@ function abrirPerfil() { document.getElementById('overlay-perfil').classList.add
 function cerrarPerfil() { document.getElementById('overlay-perfil').classList.remove('abierto'); }
 function abrirAcerca() { document.getElementById('overlay-acerca').classList.add('abierto'); }
 function cerrarAcerca() { document.getElementById('overlay-acerca').classList.remove('abierto'); }
+const NOTA_CLAVE = 'Vale para todos los sindicatos en los que trabajás.';
+const NOTA_MAIL = 'Con él podés entrar con «Continuar con Google». Vale para todos los sindicatos en los que trabajás.';
+function abrirMiMail() {
+  document.getElementById('cm-form').hidden = false;
+  document.getElementById('cm-abrir').hidden = true;
+  document.getElementById('cm-abrir').setAttribute('aria-expanded', 'true');
+  document.getElementById('cm-mail').focus();
+}
+function cerrarMiMail() {
+  const f = document.getElementById('cm-form');
+  f.hidden = true; document.getElementById('cm-clave').value = '';
+  document.getElementById('cm-abrir').hidden = false;
+  document.getElementById('cm-abrir').setAttribute('aria-expanded', 'false');
+  const nota = document.getElementById('cm-nota');
+  nota.className = 'tm-nota'; nota.textContent = NOTA_MAIL;
+}
+async function guardarMiMail(ev) {
+  ev.preventDefault();
+  const f = document.getElementById('cm-form'), nota = document.getElementById('cm-nota');
+  const mostrar = (txt, clase) => { nota.className = 'tm-nota ' + clase; nota.textContent = txt; };
+  const boton = document.getElementById('cm-guardar'); boton.disabled = true;
+  try {
+    const r = await fetch('/admin/cuenta/mail', { method: 'POST', body: new FormData(f) });
+    const dato = await r.json().catch(() => ({}));
+    if (!r.ok) { mostrar(dato.error || 'No se pudo guardar el mail. Probá de nuevo en un momento.', 'cc-nota-error'); return false; }
+    document.getElementById('cm-actual').textContent = dato.mail ? 'Cargado: ' + dato.mail : 'Todavía no cargaste un mail.';
+    document.getElementById('cm-abrir').textContent = dato.mail ? 'Cambiar mi mail' : 'Cargar mi mail';
+    document.getElementById('cm-mail').value = dato.mail || '';
+    f.hidden = true; document.getElementById('cm-clave').value = '';
+    document.getElementById('cm-abrir').hidden = false;
+    document.getElementById('cm-abrir').setAttribute('aria-expanded', 'false');
+    mostrar(dato.mail ? 'Listo: ya podés entrar con Google con ese mail.' : 'Listo: sacaste tu mail.', 'cc-nota-ok');
+  } catch (e) { mostrar('No se pudo guardar el mail. Probá de nuevo en un momento.', 'cc-nota-error'); }
+  finally { boton.disabled = false; }
+  return false;
+}
+function abrirCambioClave() {
+  document.getElementById('cc-form').hidden = false;
+  document.getElementById('cc-abrir').hidden = true;
+  document.getElementById('cc-abrir').setAttribute('aria-expanded', 'true');
+  document.getElementById('cc-actual').focus();
+}
+function cerrarCambioClave() {
+  const f = document.getElementById('cc-form');
+  f.reset(); f.hidden = true;
+  document.getElementById('cc-abrir').hidden = false;
+  document.getElementById('cc-abrir').setAttribute('aria-expanded', 'false');
+  const nota = document.getElementById('cc-nota');
+  nota.className = 'tm-nota'; nota.textContent = NOTA_CLAVE;
+}
+async function cambiarMiClave(ev) {
+  ev.preventDefault();
+  const f = document.getElementById('cc-form'), nota = document.getElementById('cc-nota');
+  const mostrar = (txt, clase) => { nota.className = 'tm-nota ' + clase; nota.textContent = txt; };
+  if (f.clave.value !== f.clave2.value) { mostrar('Las dos claves nuevas no coinciden.', 'cc-nota-error'); return false; }
+  const boton = document.getElementById('cc-guardar'); boton.disabled = true;
+  try {
+    const r = await fetch('/admin/cuenta/clave', { method: 'POST', body: new FormData(f) });
+    const dato = await r.json().catch(() => ({}));
+    if (!r.ok) { mostrar(dato.error || 'No se pudo cambiar la clave. Probá de nuevo en un momento.', 'cc-nota-error'); return false; }
+    f.reset(); f.hidden = true;
+    document.getElementById('cc-abrir').hidden = false;
+    document.getElementById('cc-abrir').setAttribute('aria-expanded', 'false');
+    mostrar('Listo: tu clave nueva ya vale.', 'cc-nota-ok');
+  } catch (e) { mostrar('No se pudo cambiar la clave. Probá de nuevo en un momento.', 'cc-nota-error'); }
+  finally { boton.disabled = false; }
+  return false;
+}
+async function elegirMiModelo(tema) {
+  const nota = document.getElementById('tm-nota');
+  const datos = new FormData(); datos.append('tema', tema);
+  try {
+    const r = await fetch('/admin/apariencia/mia', { method: 'POST', body: datos });
+    if (!r.ok) throw new Error();
+    location.reload();
+  } catch (e) { if (nota) nota.textContent = 'No se pudo guardar. Probá de nuevo en un momento.'; }
+}
 </script>
 
 <script src="/static/modales.js?v={{ sello_static('modales.js') }}"></script>
+<script defer src="/static/flota.js?v={{ sello_static('flota.js') }}"></script>
 </body>
 </html>

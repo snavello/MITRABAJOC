@@ -26,20 +26,25 @@ Arrancar con:  uvicorn main:app --reload   (ver README.md)
 """
 
 import asyncio
+import functools
+from sqlalchemy.exc import IntegrityError as _IntegrityErrorXsii
 import logging
 import os
 import re
+import unicodedata
 import threading
+import time
 import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
-from fastapi import FastAPI, UploadFile, File, Request, HTTPException, Form, Cookie, Response, Body, Header, Query
-from fastapi.responses import HTMLResponse, RedirectResponse, Response as BinResponse, JSONResponse, FileResponse
+from fastapi import FastAPI, UploadFile, File, Request, HTTPException, Form, Cookie, Response, Body, Header, Query, Depends
+from fastapi import Path as RutaFastAPI
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response as BinResponse, JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
@@ -52,12 +57,21 @@ import correo
 import cuit
 import encuestas
 import esquema
+import google_auth
 import resumen_diario
 import telegram
 import precios_ia
 import resultados_encuesta
 import fechas
+import formato_ar
+import temas
+import fotos_tema
+import imagenes
+import logos
+import tu_dia
+import tu_dia_fuentes
 import geo
+import hashlib
 import secrets
 import db
 import auth
@@ -75,10 +89,11 @@ from db import (Area, Concepto, Formula, Reporte, Sindicato, UsuarioSindicato, T
                 Convenio, DocumentoConvenio, FragmentoConvenio, ConsultaConvenio)
 from extractor import (extraer, extraer_aportes, preparar_imagen, resumen_comparable,
                         comparar_lineas, ErrorLectura)
-from validador import (validar, detectar_nuevos, detectar_provisorios, buscar_similar,
+from validador import (texto_tolerancia_alta, validar, detectar_nuevos, detectar_provisorios, buscar_similar,
                         rangos_se_superponen, cuil_no_coincide, cuiles_distintos,
                         error_de_expresion, totales_leidos, clasificacion_vista,
-                        CATEGORIAS_UNIVERSALES)
+                        cuil_impreso_invalido,
+                        generico_de_categoria)
 from filigrana import filigrana_svg
 from qr import qr_svg, url_verificacion, codigo_efimero, verificar_codigo_efimero, TTL_QR_SEGUNDOS
 from semaforo import calcular_semaforo, advertencia_ultimo_deposito
@@ -90,9 +105,23 @@ import recursos
 import empaquetar
 import render_admin
 import grilla_bancaria
+import consulta_escalas
+import convenio_faq
+import consulta_convenio_ia
+import convenio_fichas
+import escalas_controles
+import escalas_lectura
+import escalas_proceso
 import asistente_tramites
 import asistente_tramites_ia
+import laboratorio_modelos
+import afiliacion
+import identidad
+import fiesta
+import mercadopago
 import listas as listas_mod
+import conceptos_carga
+import padron_carga
 import render_planes
 from observabilidad import panel as observabilidad_panel
 from observabilidad import hilo_colector
@@ -130,17 +159,14 @@ sentry_config.iniciar_desde_el_entorno(entorno.ENTORNO)
 app = FastAPI(title="Colm3na — validador de recibos")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-# Cookies con Secure + SameSite (XSK H-0006). `Secure` hace que el navegador
-# nunca mande la cookie por HTTP. Se activa en los entornos con datos reales
-# (demo/prod), que Render sirve por HTTPS. Se deja apagado en `local` (HTTP) y
-# en `pruebas`: pruebas tiene datos sintéticos y, además, el harness de tests
-# (TestClient) habla HTTP y no reenviaría una cookie Secure, lo que rompería
-# ~75 archivos de test. Mejora pendiente para cubrir pruebas también: arrancar
-# uvicorn en Render con `--proxy-headers --forwarded-allow-ips="*"` (ver
-# DESPLIEGUE_RENDER.md) y decidir `Secure` por `request.url.scheme == "https"`.
+# Cookies con Secure + SameSite. `Secure` hace que el navegador nunca mande la
+# cookie por HTTP. Va prendida en demo, prod y pruebas (los tres se sirven por
+# HTTPS en Render) y apagada en `local` (HTTP). El arnés de tests (TestClient
+# habla HTTP) la apaga en `pruebas` con COOKIES_HTTP_EN_PRUEBAS=1, variable
+# que se ignora en demo y prod (`entorno.cookies_seguras`).
 # `SameSite=Lax` acota el envío entre sitios y va en TODOS los entornos. Todo
 # set_cookie de sesión o identidad pasa por este helper, nunca `resp.set_cookie`.
-COOKIE_SECURE = entorno.ENTORNO in ("demo", "prod")
+COOKIE_SECURE = entorno.cookies_seguras()
 
 
 def set_cookie_segura(respuesta, nombre, valor, max_age=None, samesite="lax"):
@@ -221,6 +247,8 @@ def _panel_de(path: str) -> str | None:
     /api) caería en la rama de trabajador y redirigiría al login equivocado."""
     if path.startswith("/plataforma"):
         return "/plataforma"
+    if path.startswith("/implementacion"):
+        return "/implementacion/ingresar"
     if path.startswith("/admin"):
         return "/admin"
     if path.startswith("/empresa") or path.startswith("/api/empresa"):
@@ -235,6 +263,8 @@ def _rol_de(path: str) -> str | None:
     _panel_de, para saber qué cookie de sesión mirar."""
     if path.startswith("/plataforma"):
         return "plataforma"
+    if path.startswith("/implementacion"):
+        return "implementacion"
     if path.startswith("/admin"):
         return "sindicato"
     if path.startswith("/empresa") or path.startswith("/api/empresa"):
@@ -334,6 +364,25 @@ async def error_de_base(request: Request, exc: OperationalError):
     return await error_no_manejado(request, exc)
 
 
+class ErrorImagen(HTTPException):
+    """Una imagen subida que `imagenes.achicar` rechazó (no es imagen, pesa de
+    más, SVG donde no va). 400 con el mensaje de `ImagenInvalida`: en un POST
+    de página el handler vuelve al panel con el aviso; en una llamada fetch/JS
+    es el JSON de siempre."""
+
+    def __init__(self, mensaje: str):
+        super().__init__(400, mensaje)
+        self.codigo = "imagen"
+
+
+def _achicar_o_error(datos: bytes, perfil: str, nombre: str = "") -> dict:
+    """`imagenes.achicar` con el error ya como respuesta HTTP."""
+    try:
+        return imagenes.achicar(datos, perfil, nombre)
+    except imagenes.ImagenInvalida as e:
+        raise ErrorImagen(str(e))
+
+
 @app.exception_handler(HTTPException)
 async def sesion_vencida_o_denegada(request: Request, exc: HTTPException):
     """Los formularios de /admin y /plataforma son POST de página completa
@@ -357,6 +406,13 @@ async def sesion_vencida_o_denegada(request: Request, exc: HTTPException):
     El resto de los 403 con sesión válida (módulo no habilitado, CUIL ajeno,
     llamadas fetch/JS) sigue devolviendo JSON como siempre: ahí el JSON es
     la respuesta correcta, porque quien la lee es código."""
+    if getattr(exc, "codigo", None) == "imagen" and _es_navegacion_de_pagina(request):
+        destino = _panel_de(request.url.path)
+        if destino and destino != "/ingresar-empresa":
+            from urllib.parse import quote
+            ancla = "#notificaciones" if request.url.path.startswith("/admin/notificacion") else ""
+            return RedirectResponse(f"{destino}?error=imagen&aviso={quote(str(exc.detail))}{ancla}",
+                                    status_code=303)
     if exc.status_code in (401, 403) and _es_navegacion_de_pagina(request):
         rol = _rol_de(request.url.path)
         destino = _panel_de(request.url.path)
@@ -382,7 +438,7 @@ async def sin_cache_en_paneles(request: Request, call_next):
     if respuesta.headers.get("content-type", "").startswith("text/html"):
         respuesta.headers["Cache-Control"] = "no-store, must-revalidate"
     elif request.url.path.startswith("/static/"):
-        # Assets vendoreados (Chart.js, dashboard.js, marca.css, fuentes):
+        # Assets vendoreados (Chart.js, panel_v2/, marca.css, fuentes):
         # cache de una hora + sello ?v= en la URL para romperlo al deployar
         # -- mismo patrón que /logo/{id} (docs/DASHBOARD.md §5.8).
         respuesta.headers["Cache-Control"] = "public, max-age=3600"
@@ -447,6 +503,17 @@ def _csp_para(path: str) -> str:
     return CSP_INGRESOS if any(path == r or path.startswith(r + "/") for r in RUTAS_CON_CAPTCHA) else CSP
 
 
+# Las sondas de salud no se filtran: Render las manda con el Host interno.
+_RUTAS_SIN_FILTRO_DE_HOST = ("/healthz", "/readyz")
+
+
+@app.middleware("http")
+async def solo_hosts_permitidos(request: Request, call_next):
+    if request.url.path not in _RUTAS_SIN_FILTRO_DE_HOST and not entorno.host_permitido(request.headers.get("host")):
+        return PlainTextResponse("Dominio no permitido", status_code=400)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def cabeceras_de_seguridad(request: Request, call_next):
     respuesta = await call_next(request)
@@ -454,7 +521,7 @@ async def cabeceras_de_seguridad(request: Request, call_next):
     respuesta.headers.setdefault("X-Frame-Options", "DENY")
     respuesta.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     respuesta.headers.setdefault("Content-Security-Policy", _csp_para(request.url.path))
-    if COOKIE_SECURE:      # demo/prod, servidos por HTTPS
+    if COOKIE_SECURE:      # entornos servidos por HTTPS
         respuesta.headers.setdefault(
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return respuesta
@@ -552,17 +619,83 @@ async def readyz():
 
 
 @app.get("/logo/{sindicato_id}")
-def servir_logo(sindicato_id: int):
-    """Sirve el logo de un sindicato guardado en la base (Opción B)."""
+def servir_logo(sindicato_id: int, tono: str = ""):
+    """Sirve el logo de un sindicato guardado en la base (Opción B).
+
+    `?tono=oscuro` lo devuelve como silueta del color más oscuro de la marca
+    (para fondos claros: burbujas del mapa, encabezados claros) y
+    `?tono=claro` como silueta blanca. Se derivan del mismo archivo, sin
+    guardar nada más; si no se puede sacar la silueta sale el logo original."""
     with db.get_session() as s:
         sind = s.get(Sindicato, sindicato_id)
         if not sind or not sind.logo_datos:
             raise HTTPException(404, "Sin logo")
+        # Sin el margen vacío que traiga el archivo (logos.py): si no, un logo
+        # con mucho aire se ve diminuto en su caja.
+        if tono in ("oscuro", "claro"):
+            color = "#ffffff" if tono == "claro" else logos.color_mas_oscuro(
+                [sind.color_base, sind.color_primario, sind.color_acento, sind.color_secundario])
+            datos, mime = logos.monocromo_recortado(("sindicato", sindicato_id), sind.logo_datos,
+                                                    sind.logo_mime, color)
+        else:
+            datos, mime = logos.recortado(("sindicato", sindicato_id), sind.logo_datos, sind.logo_mime)
         return BinResponse(
-            content=sind.logo_datos,
-            media_type=sind.logo_mime or "application/octet-stream",
+            content=datos,
+            media_type=mime or "application/octet-stream",
             headers={"Cache-Control": "public, max-age=3600"},
         )
+
+
+def _url_foto_portada(sindicato_id, tema: str) -> dict | None:
+    """La foto de portada del modelo para una pantalla: {"url", "foco_x",
+    "foco_y", "descripcion", "url_color", "saturacion"}, o None si la
+    biblioteca de ese modelo todavía no tiene ninguna para este sindicato
+    (la portada se arma sin foto). `saturacion` es cuánto color eligió el
+    sindicato (0 a 100); si la foto no tiene versión en color vale 0 y
+    `url_color` es None, así la plantilla no pide una imagen que no existe."""
+    f = db.foto_portada_de(sindicato_id, tema) if sindicato_id else None
+    if not f:
+        return None
+    saturacion = db.saturacion_foto_de(sindicato_id, tema) if f["color"] else 0
+    return {"url": f"/foto-tema/{f['id']}?v={f['v']}", "foco_x": f["foco_x"],
+            "foco_y": f["foco_y"], "descripcion": f["descripcion"],
+            "url_color": f"/foto-tema/{f['id']}/color?v={f['v_color']}" if f["color"] else None,
+            "saturacion": saturacion}
+
+
+def _foto_tema_visible(f, request: Request) -> bool:
+    """¿Se le sirve esta foto a quien la pide? Las publicadas de la biblioteca
+    global y TODAS las propias de un sindicato son decorado de la app y se
+    sirven a cualquiera, como el logo (el aislamiento está en los listados y
+    en elegir/editar/borrar, no en la imagen); un borrador de la biblioteca
+    global solo lo ve plataforma."""
+    if not f:
+        return False
+    return f.sindicato_id is not None or f.publicada or bool(sesion_actual(request, "plataforma"))
+
+
+@app.get("/foto-tema/{foto_id}")
+def servir_foto_tema(foto_id: int, request: Request):
+    """Una foto de la biblioteca de un modelo (PLAN_TEMAS.md, D5), global o
+    propia de un sindicato (`_foto_tema_visible`)."""
+    f = db.foto_tema(foto_id)
+    if not _foto_tema_visible(f, request):
+        raise HTTPException(404, "Sin foto")
+    return BinResponse(content=f.datos, media_type=f.mime or "image/webp",
+                       headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/foto-tema/{foto_id}/color")
+def servir_foto_tema_color(foto_id: int, request: Request):
+    """La misma foto, en su versión original a color (2026-10-29). Misma
+    puerta que la normalizada; 404 si la foto se subió antes y no la tiene."""
+    f = db.foto_tema(foto_id)
+    if not _foto_tema_visible(f, request):
+        raise HTTPException(404, "Sin foto")
+    if not f.datos_color:
+        raise HTTPException(404, "Esta foto no tiene versión en color")
+    return BinResponse(content=f.datos_color, media_type=f.mime_color or "image/webp",
+                       headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/firma/{sindicato_id}")
@@ -597,6 +730,29 @@ def servir_imagen_noticia(noticia_id: int, n: int):
         )
 
 
+@app.get("/noticia-imagen/{noticia_id}/{n}/normalizada")
+def servir_imagen_noticia_normalizada(noticia_id: int, n: int):
+    """La misma imagen en su versión normalizada (gris, niveles y brillo
+    parejos), para que la portada funda la de color encima según el nivel
+    que eligió el sindicato (2026-10-29). Una noticia de antes la calcula
+    la primera vez que se pide."""
+    if n not in (1, 2):
+        raise HTTPException(404, "Imagen inválida")
+    datos, mime = db.imagen_normalizada(Noticia, noticia_id, f"imagen{n}")
+    if not datos:
+        raise HTTPException(404, "Sin imagen")
+    return BinResponse(content=datos, media_type=mime, headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/beneficio-imagen/{beneficio_id}/normalizada")
+def servir_imagen_beneficio_normalizada(beneficio_id: int):
+    """La imagen del beneficio normalizada (ver la de noticias)."""
+    datos, mime = db.imagen_normalizada(Beneficio, beneficio_id, "imagen")
+    if not datos:
+        raise HTTPException(404, "Sin imagen")
+    return BinResponse(content=datos, media_type=mime, headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.get("/beneficio-imagen/{beneficio_id}")
 def servir_imagen_beneficio(beneficio_id: int):
     """Sirve la imagen de un beneficio (una sola, es la que se expone en el
@@ -620,9 +776,10 @@ def servir_logo_plataforma():
         cfg = s.get(ConfiguracionPlataforma, 1)
         if not cfg or not cfg.logo_datos:
             raise HTTPException(404, "Sin logo")
+        datos, mime = logos.recortado("plataforma", cfg.logo_datos, cfg.logo_mime)
         return BinResponse(
-            content=cfg.logo_datos,
-            media_type=cfg.logo_mime or "application/octet-stream",
+            content=datos,
+            media_type=mime or "application/octet-stream",
             headers={"Cache-Control": "public, max-age=3600"},
         )
 
@@ -636,15 +793,17 @@ def servir_logo_plataforma_oscuro():
         cfg = s.get(ConfiguracionPlataforma, 1)
         if not cfg or not cfg.logo_datos_oscuro:
             raise HTTPException(404, "Sin logo")
+        datos, mime = logos.recortado("plataforma-oscuro", cfg.logo_datos_oscuro, cfg.logo_mime_oscuro)
         return BinResponse(
-            content=cfg.logo_datos_oscuro,
-            media_type=cfg.logo_mime_oscuro or "application/octet-stream",
+            content=datos,
+            media_type=mime or "application/octet-stream",
             headers={"Cache-Control": "public, max-age=3600"},
         )
 templates = Jinja2Templates(directory="templates")
 # Entorno (local/pruebas/demo/prod) disponible en TODAS las plantillas sin
 # pasarlo en cada TemplateResponse: el distintivo de _entorno.html y la fila
 # del "Acerca de" lo leen de acá. Ver entorno.py.
+templates.env.globals["texto_tolerancia_alta"] = texto_tolerancia_alta
 templates.env.globals["entorno"] = entorno.ENTORNO
 templates.env.globals["distintivo_entorno"] = entorno.MUESTRA_DISTINTIVO
 
@@ -671,6 +830,13 @@ def _sello_static(nombre: str) -> str:
 
 
 templates.env.globals["sello_static"] = _sello_static
+# Los colores de marca corregidos para que se lean (PLAN_TEMAS.md, bloque 7):
+# las plantillas los vuelcan como variables con templates/_paleta_legible.html.
+templates.env.globals["paleta_legible"] = temas.paleta_legible
+# Las reglas de la foto de portada (formato, tamaños, niveles de color) las
+# lee de acá TODA pantalla que las nombre: ningún número va a mano en una
+# plantilla (fotos_tema.py es el único lugar).
+templates.env.globals["fotos_reglas"] = fotos_tema.reglas()
 
 
 def _url_static(nombre: str) -> str:
@@ -685,15 +851,40 @@ templates.env.globals["url_static"] = _url_static
 # Clave pública del widget de Turnstile; vacía = captcha apagado y el parcial
 # `_captcha.html` no dibuja nada. Se lee al arrancar, igual que la CSP.
 templates.env.globals["captcha_site_key"] = captcha.site_key()
+# ¿Se dibuja «Continuar con Google»? Se evalúa al renderizar (las variables se
+# leen en cada llamada, como en google_auth). El login del panel se renderiza
+# desde varias rutas, por eso es un global y no una variable de contexto.
+templates.env.globals["google_configurado"] = google_auth.configurado
 # Las fechas que lee una persona van en dd/mm/aaaa, también en las
 # plantillas: "2026-10-12" es el formato de la base, no el de la pantalla.
 templates.env.filters["dia"] = fechas.dia_legible
 templates.env.filters["periodo"] = fechas.periodo_legible
+# Números del panel en formato argentino (auditoría de diseño G4-35): «$ 1,00»,
+# «2,5%», «1.583», «sep. 2026», el CUIL con guiones. Solo al mostrar.
+templates.env.filters["miles"] = formato_ar.miles
+templates.env.filters["pesos"] = formato_ar.pesos
+templates.env.filters["porcentaje"] = formato_ar.porcentaje
+templates.env.filters["periodo_corto"] = formato_ar.periodo_corto
+templates.env.filters["cuil"] = formato_ar.cuil
+templates.env.globals["vigencia_texto"] = formato_ar.vigencia
 
 
 @app.on_event("startup")
 def _startup():
     db.init_db()
+    # Las grillas salariales viven en la base (PLAN_CONVENIO_ESCALAS.md D8):
+    # se siembran desde data/ si faltan y se le pasan a grilla_bancaria. Si la
+    # tabla todavía no existe (el código llegó antes que la migración), la
+    # calculadora sigue con los archivos: nunca tumba el arranque.
+    try:
+        _refrescar_grillas(forzar=True)
+    except Exception as e:
+        print(f"[grillas] no se cargaron de la base ({type(e).__name__}: {e})")
+    # Las preguntas frecuentes del convenio, lo mismo (D41): archivo = semilla.
+    try:
+        _refrescar_preguntas(forzar=True)
+    except Exception as e:
+        print(f"[frecuentes] no se cargaron de la base ({type(e).__name__}: {e})")
     # El lector de fotos del enmascarado se carga al arrancar y no con la
     # primera foto del día. Nunca puede tumbar el arranque (mejor esfuerzo).
     if preparacion.modo() != "apagado":
@@ -774,7 +965,8 @@ def _registrar_uso_fallido(e: BaseException, sindicato_id, cuil: str, tipo: str)
     if not uso:
         return
     db.registrar_uso_ia(sindicato_id, cuil, tipo, uso["modelo"], uso["tokens_entrada"],
-                        uso["tokens_salida"], uso.get("duracion_ms", 0))
+                        uso["tokens_salida"], uso.get("duracion_ms", 0),
+                        uso.get("tokens_cache_lectura", 0), uso.get("tokens_cache_escritura", 0))
 
 
 # ---------- Enmascarado antes de la IA (PLAN_ENMASCARADO.md) ----------
@@ -797,13 +989,85 @@ def _conocidos_trabajador(cuil: str):
     return preparacion.E.Conocidos(cuil=cuil, nombre=nombre, cuits=db.cuits_conocidos(cuil=cuil))
 
 
+def _exigir_imagen_manejable(contenido: bytes, content_type: str) -> None:
+    """Rechaza con 400 un archivo que no es una foto JPG, PNG o WEBP ni un PDF
+    (E-IMAGEN-02, por su contenido, no por el tipo declarado) y, con E-IMAGEN-01,
+    una imagen con más píxeles de los que el
+    servidor puede abrir, mirando solo la cabecera: no se decodifica nada. Va
+    ANTES de cualquier otro trabajo con el archivo, en el modo que sea (con el
+    enmascarado apagado la imagen no se abre acá, pero la IA y el diagnóstico sí
+    la miran). El OOM de Pruebas del 2026-11-06 fue una foto de celular; una
+    imagen absurda no puede tumbar la instancia entera."""
+    try:
+        tipo = imagenes.tipo_de_documento(contenido)
+    except imagenes.FormatoNoAdmitido:
+        raise ErrorApp("E-IMAGEN-02")
+    except imagenes.DecompressionBombError:
+        raise ErrorApp("E-IMAGEN-01")
+    try:
+        # Se mira por lo que el archivo ES, no por lo que declaró el cliente.
+        lectores.exigir_tamano_razonable(contenido, "application/pdf" if tipo == "pdf" else "image/")
+    except lectores.ImagenDemasiadoGrande as e:
+        raise ErrorApp("E-IMAGEN-01", f"(Mide {str(e).removeprefix('mide ')}.)")
+
+
+# Cupo de lecturas simultáneas por proceso (2026-11-06). Abrir una foto, leerla con
+# el OCR y tapar son ~30 MiB de pico por documento (medido, foto de 12 MP): dos o
+# tres a la vez ya son 60 a 90 MiB sobre los ~155 MiB de margen que tenía Pruebas,
+# y cinco la tumban. Con el cupo lleno el pedido ESPERA su turno (no se rechaza);
+# solo si espera más de `LECTURA_ESPERA_S` se contesta 503 (E-SERVIDOR-04). Lo que
+# se guarda mientras la IA contesta (segundos) es 2 MiB: no hace falta cupo ahí.
+# Es un asyncio.Semaphore: esperar no ocupa ningún hilo del threadpool.
+_CUPO_LECTURA: dict = {"loop": None, "n": 0, "sem": None}
+
+
+def _lecturas_en_paralelo() -> int:
+    try:
+        return max(1, int(os.getenv("LECTURA_CUPO", "2").strip() or 2))
+    except ValueError:
+        return 2
+
+
+def _espera_de_lectura() -> float:
+    try:
+        return max(0.0, float(os.getenv("LECTURA_ESPERA_S", "45").strip() or 45))
+    except ValueError:
+        return 45.0
+
+
+def _cupo_de_lectura() -> asyncio.Semaphore:
+    """El semáforo del proceso. Se rehace si cambia el cupo o el loop (en la app
+    hay un solo loop; los tests de rutas con TestClient arman uno por pedido)."""
+    loop, n = asyncio.get_running_loop(), _lecturas_en_paralelo()
+    if _CUPO_LECTURA["loop"] is not loop or _CUPO_LECTURA["n"] != n:
+        _CUPO_LECTURA.update(loop=loop, n=n, sem=asyncio.Semaphore(n))
+    return _CUPO_LECTURA["sem"]
+
+
+async def _preparar_con_cupo(contenido: bytes, content_type: str, conocidos):
+    cupo = _cupo_de_lectura()
+    try:
+        await asyncio.wait_for(cupo.acquire(), timeout=_espera_de_lectura())
+    except asyncio.TimeoutError:
+        print(f"[E-SERVIDOR-04] lecturas en curso: {_lecturas_en_paralelo()}, sin lugar a tiempo")
+        raise ErrorApp("E-SERVIDOR-04")
+    try:
+        return await run_in_threadpool(preparacion.preparar, contenido, content_type, conocidos)
+    finally:
+        cupo.release()
+
+
 async def _preparar_para_ia(contenido: bytes, content_type: str, conocidos, sid, tipo: str):
     """Tapa lo que identifica (si el modo lo pide) y deja el registro. En un
-    hilo aparte, como la llamada a la IA: el OCR usa CPU."""
+    hilo aparte, como la llamada a la IA: el OCR usa CPU. Pasa por el cupo de
+    lecturas simultáneas (`LECTURA_CUPO`)."""
+    _exigir_imagen_manejable(contenido, content_type)
     if preparacion.modo() == "apagado":
         return preparacion.Preparado("apagado")
     try:
-        prep = await run_in_threadpool(preparacion.preparar, contenido, content_type, conocidos)
+        prep = await _preparar_con_cupo(contenido, content_type, conocidos)
+    except ErrorApp:
+        raise
     except Exception:
         prep = preparacion.Preparado("apagado")
     rid = db.registrar_enmascarado(sid or None, tipo, prep.registro)
@@ -885,13 +1149,24 @@ async def api_leer(request: Request, archivo: UploadFile = File(...)):
     # sea el resultado (confianza baja, o si el trabajador nunca confirma).
     db.registrar_uso_ia(sid or None, _cuil_seguro(request), "recibo",
                          uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
-                         uso.get("duracion_ms", 0))
+                         uso.get("duracion_ms", 0),
+                         uso.get("tokens_cache_lectura", 0), uso.get("tokens_cache_escritura", 0))
+    # El CUIL impreso con el verificador mal (SDN, 2026-11-04): se guarda lo que
+    # dice el documento ANTES de rearmarlo (lo que leyó la IA y lo que leyó el
+    # tapado), para que /api/validar avise. No frena: un CUIL inválido no es
+    # de otra persona.
+    impreso = cuil_impreso_invalido(
+        [(recibo.get("empleado") or {}).get("cuil")]
+        + ([k.texto for k in prep.analisis.cajas if k.tipo == "cuil"] if prep.analisis else []),
+        _cuil_seguro(request))
     if prep.tapado:
         # Lo que se le tapó a la IA vuelve con lo leído acá (CUIL y CUIT del
         # documento; nombre de la persona). Antes de los chequeos de siempre,
         # que así siguen mirando el CUIL del recibo.
         preparacion.rearmar_recibo(recibo, prep.analisis, conocidos,
                                    lambda cuit: db.razon_social_de_cuit(sid, cuit))
+    if impreso:
+        recibo["cuil_impreso_invalido"] = impreso
     if recibo.get("confianza") == "baja":
         raise ErrorApp("E-RECIBO-02")
     # El recibo no es de quien inició sesión: cortar ACÁ, apenas se sabe.
@@ -961,15 +1236,20 @@ def api_validar(request: Request, payload: dict):
             # la fórmula del genérico (bug real encontrado con un recibo de
             # AFIP: el concepto quedaba creado pero la fórmula de JUBILACION
             # nunca lo encontraba).
-            genericos_actuales = {c.codigo for c in catalogo_actual if not c.cuit_empleador}
+            # Para la cuota vale también el genérico marcado como cuota de
+            # afiliación aunque no se llame CUOTA_SINDICAL (validador.
+            # generico_de_categoria): sin eso, la cuota de cada banco nuevo de
+            # La Bancaria nacía sin vincular a su regla.
+            genericos_dicts = [{"codigo": c.codigo, "cuit_empleador": c.cuit_empleador,
+                                "categoria_sindical": c.categoria_sindical}
+                               for c in catalogo_actual if not c.cuit_empleador]
             for n in nuevos:
                 clave = (n["codigo"], cuit_empleador or "")
                 if clave not in existentes:
-                    codigo_universal = CATEGORIAS_UNIVERSALES.get(n.get("categoria_universal"))
+                    generico = generico_de_categoria(n.get("categoria_universal"), genericos_dicts)
                     codigo_generico = (
-                        codigo_universal
-                        if codigo_universal and codigo_universal in genericos_actuales
-                        and codigo_universal != n["codigo"]
+                        generico["codigo"]
+                        if generico and generico["codigo"] != n["codigo"]
                         else None
                     )
                     s.add(Concepto(
@@ -1154,7 +1434,8 @@ async def api_aportes(request: Request, archivo: UploadFile = File(...)):
         raise ErrorApp("E-APORTE-01")
     db.registrar_uso_ia(sid or None, cuil, "aportes",
                          uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
-                         uso.get("duracion_ms", 0))
+                         uso.get("duracion_ms", 0),
+                        uso.get("tokens_cache_lectura", 0), uso.get("tokens_cache_escritura", 0))
     if prep.tapado:
         preparacion.rearmar_aportes(datos, prep.analisis, conocidos)
     if datos.get("confianza") == "baja" or not datos.get("meses"):
@@ -1227,6 +1508,7 @@ PERMISOS_RUTAS = {
     "/admin/trabajador/alta-logica":        "trabajadores",
     "/admin/trabajador/confirmar-identidad": "trabajadores",
     "/admin/trabajador/restablecer-clave":  "trabajadores",
+    "/admin/trabajadores/lista":            "trabajadores",
 
     # La gestión de usuarios es del Super Admin y de nadie más: no es una
     # sección asignable (ver SECCION_SUPER_ADMIN en permisos.py).
@@ -1235,8 +1517,21 @@ PERMISOS_RUTAS = {
     "/admin/usuario/editar":                SECCION_SUPER_ADMIN,
     "/admin/usuario/baja":                  SECCION_SUPER_ADMIN,
     "/admin/usuario/alta-logica":           SECCION_SUPER_ADMIN,
+    "/admin/usuario/restablecer-clave":     SECCION_SUPER_ADMIN,
     "/admin/area":                          SECCION_SUPER_ADMIN,
     "/admin/area/estado":                   SECCION_SUPER_ADMIN,
+    # Apariencia del sindicato (PLAN_TEMAS.md, bloque 3): pasa la puerta de
+    # los administradores y el handler deja solo al general
+    # (_exigir_super_admin). Es identidad del gremio entero, no de una
+    # seccional: un admin local no la cambia para todos.
+    "/admin/apariencia":                    SECCION_SUPER_ADMIN,
+    "/admin/apariencia/tu-dia":             SECCION_SUPER_ADMIN,
+    # Las fotos propias del sindicato (2026-11-06): se suben, se editan y se
+    # borran desde Apariencia, y las rutas de datos exigen Super Admin igual.
+    "/admin/apariencia/fotos":              SECCION_SUPER_ADMIN,
+    "/admin/apariencia/fotos/{foto_id}":    SECCION_SUPER_ADMIN,
+    "/admin/apariencia/fotos/{foto_id}/archivo": SECCION_SUPER_ADMIN,
+    "/admin/apariencia/fotos/{foto_id}/borrar": SECCION_SUPER_ADMIN,
 
     "/admin/concepto":                      "conceptos",
     "/admin/concepto/borrar":               "conceptos",
@@ -1301,6 +1596,7 @@ PERMISOS_RUTAS = {
     # _exigir_responder_tramite (solo el área que lo tiene).
     "/admin/tramite/{tramite_id}/pase":     "tramites_recibidos",
     "/admin/tramites-nuevos-cantidad":      "tramites_recibidos",
+    "/admin/tramites/listado.csv":          "tramites_recibidos",
 
     # Las 3 subpestañas de Empleadores, cada una con su permiso.
     "/admin/empleador":                     "emp_empresas",
@@ -1366,12 +1662,24 @@ PERMISOS_RUTAS = {
 # panel en vez de tirar 403. Su permiso se chequea adentro del handler, con
 # el mismo criterio -- una pantalla que redirige es mejor que un 403 seco.
 # Sus endpoints de datos (/admin/dashboard/*) sí están todos gateados.
-# /admin/dashboard-v2 (PLAN_DASHBOARD_V2.md) está por la misma razón: es la
-# misma página en su versión nueva, con el mismo chequeo adentro, y pide sus
-# datos a los mismos endpoints gateados.
+# /admin/dashboard-v2 (la dirección del piloto de la v2) solo redirige a
+# /admin/dashboard, que es la que chequea.
 RUTAS_ADMIN_SIN_PERMISO = {"/admin", "/admin/inicio", "/admin/login", "/admin/salir",
+                           # «Continuar con Google»: es ENTRAR, antes de toda sesión.
+                           "/admin/google",
                            "/admin/dashboard", "/admin/dashboard-v2",
-                           "/admin/elegir", "/admin/cambiar-sindicato"}
+                           "/admin/elegir", "/admin/cambiar-sindicato",
+                           # Cada operador elige SU modelo de diseño: es una
+                           # preferencia de la persona, no una sección del panel.
+                           "/admin/apariencia/mia",
+                           # La clave es de la persona, no una sección: elegir
+                           # la propia en el primer ingreso (todavía sin
+                           # sesión, la puerta es un token firmado) y
+                           # cambiarla después desde Tu cuenta.
+                           "/admin/cambiar-clave", "/admin/cuenta/clave",
+                           # El mail con que entra con Google también es de la
+                           # persona (CuentaPanel.mail), no una sección.
+                           "/admin/cuenta/mail"}
 
 
 def _sin_permiso(mensaje: str) -> HTTPException:
@@ -1529,8 +1837,13 @@ def admin(request: Request):
         # Viene como dicts con el empadronamiento y la persona ya unidos
         # (db.padron_del_sindicato): el nombre y el domicilio son de la
         # persona, no de esta fila.
-        trabajadores = db.padron_del_sindicato(s, sid, alcance_propio) \
-            if puede("trabajadores") else []
+        #
+        # Paginado en el servidor (auditoría de diseño G4-19): la página trae
+        # solo los primeros 50; buscar y pasar de página lo hace
+        # /admin/trabajadores/lista con el mismo recorte.
+        padron = db.pagina_del_padron(s, sid, alcance_propio) \
+            if puede("trabajadores") else None
+        trabajadores = padron["filas"] if padron else []
         empleadores = s.exec(select(Empleador).where(Empleador.sindicato_id == sid)
                              .order_by(Empleador.activo.desc(), Empleador.razon_social)).all() \
             if puede("emp_empresas") else []
@@ -1609,21 +1922,28 @@ def admin(request: Request):
     catalogo_permisos = permisos_mod.agrupar_para_ui(
         [x for x in permisos_mod.secciones_de_modulos(modulos) if x in permisos]
     ) if administra else []
+    marca_sind = db.marca_sindicato(sid)
     return templates.TemplateResponse("admin.html", {
         "request": request, "sindicato": sind.nombre if sind else "",
+        "apariencia": db.apariencia_de(sid, rol="panel", uid=ses.get("uid", 0)),
+        # La pestaña Apariencia (PLAN_TEMAS.md, bloque 3) es del Super Admin:
+        # para los demás no se consulta nada.
+        "apariencia_sindicato": _apariencia_del_sindicato(sid, sind, marca_sind)
+                                if es_super_admin and sind else None,
         "hoy": fechas.hoy_texto(),   # estado vigente / vencida de noticias y beneficios
-        "marca": db.marca_sindicato(sid), "marca_plataforma": db.marca_plataforma(),
+        "marca": marca_sind, "marca_plataforma": db.marca_plataforma(),
         "iniciales": _iniciales_sindicato(sind.nombre if sind else ""),
         "conceptos": conceptos, "genericos": genericos, "codigos_efectivos": codigos_efectivos,
         "rubro_visto": rubro_visto,
         "formulas": formulas,
-        "trabajadores": trabajadores, "provincias": db.PROVINCIAS_AR,
+        "trabajadores": trabajadores, "padron": padron, "provincias": db.PROVINCIAS_AR,
         "niveles_empleadores": niveles_empleadores,
         # Sobre qué seccionales opera quien mira: None = todas, {id} = esa,
         # set() = ninguna. Los botones de cuenta solo se dibujan dentro.
         "alcance_propio": alcance_propio,
         "clausula_confidencialidad": bool(sind and sind.clausula_confidencialidad),
         "usuarios_sindicato": usuarios_sindicato,
+        "usuario_id_sesion": uid,
         "permisos": permisos, "es_super_admin": es_super_admin,
         "administra_areas": administra,
         "seccionales_alcance": seccionales_alcance,
@@ -1688,51 +2008,12 @@ def admin(request: Request):
     })
 
 
-@app.get("/admin/dashboard", response_class=HTMLResponse)
-def admin_dashboard_pagina(request: Request):
-    """Página del Panel Sindical (docs/DASHBOARD.md, Fase 2). Los datos NO
-    viajan acá: los pide static/dashboard.js a los endpoints de agregados.
-    Sin sesión -> login; sin módulo -> de vuelta al panel."""
-    ses = sesion_actual(request, "sindicato")
-    if not ses:
-        return templates.TemplateResponse("admin_login.html", {
-            "request": request, "marca_plataforma": db.marca_plataforma()})
-    sid = ses.get("sid", 0)
-    # Módulo Y sección: el módulo dice qué contrató el sindicato, la sección
-    # quién de adentro puede entrar. Redirige en vez de tirar 403 porque es
-    # una pantalla, no un endpoint -- mismo criterio que la falta de módulo.
-    if not db.modulo_habilitado(sid, "dashboard") \
-            or not db.tiene_permiso(ses.get("uid", 0), "dashboard"):
-        return RedirectResponse("/admin", status_code=303)
-    marca = db.marca_sindicato(sid)
-    return templates.TemplateResponse("dashboard.html", {
-        "request": request, "sindicato": marca.get("nombre", ""),
-        "marca": marca, "marca_plataforma": db.marca_plataforma(),
-        "iniciales": _iniciales_sindicato(marca.get("nombre", "")),
-        # El carril de consultas se decide en el SERVIDOR: con el flag
-        # apagado, ni el KPI ni el panel ni la pestaña llegan al HTML.
-        "consultas_bot": db.config_dashboard()["consultas_bot_habilitado"],
-        # Asistente del Panel (docs/ASISTENTE_PANEL.md): sin API key en el
-        # entorno, ni el botón ni el cajón llegan al HTML.
-        "asistente": asistente.disponible(),
-        # **El "hoy" del panel sale de acá y no del reloj del navegador**
-        # (2026-09-13). El JS lo armaba con `new Date()`, y el servidor valida
-        # el rango contra la hora de Buenos Aires (`dashboard.parsear_filtros`
-        # rechaza un `hasta` futuro): cualquier dispositivo adelantado -- uno
-        # al este de Argentina, o con el reloj en UTC entre las 21 y la
-        # medianoche -- pedía "mañana", cada endpoint devolvía 422 y el panel
-        # se quedaba con todos los indicadores en "—" sin decir nada. Es la
-        # misma regla que `fechas.py` impone en el backend, del lado del
-        # cliente: la fecha la decide el servidor.
-        "hoy": fechas.hoy_texto(),
-        "version": VERSION_ADMIN, "fecha_version": FECHA_VERSION,
-    })
-
-
-# ---------- Panel Sindical v2 (PLAN_DASHBOARD_V2.md) ----------
-# La v2 del panel, hecha con Preact + htm sin build, convive con la v1 mientras
-# dura el piloto. Usa los MISMOS endpoints /admin/dashboard/* (línea roja 1 del
-# plan: el backend no se toca), así que acá solo vive la página.
+# ---------- Panel Sindical (PLAN_DASHBOARD_V2.md) ----------
+# Desde el 2026-10-25 (decisión de SDN) la v2, hecha con Preact + htm sin
+# build, ES el Panel Sindical: reemplazó a la v1 (dashboard.html +
+# dashboard.js, borrados) y existe en todos los entornos. Pide sus datos a
+# los endpoints /admin/dashboard/* de siempre (línea roja 1 del plan: el
+# backend no se tocó), así que acá solo vive la página.
 
 # Las librerías vendoreadas, por el nombre con que las importa el código.
 # `hooks.module.js` importa "preact" por nombre: sin esta entrada no carga.
@@ -1744,7 +2025,7 @@ _VENDOR_PANEL_V2 = {
 
 
 def _importmap_panel_v2() -> str:
-    """El importmap de la v2 (D3): cada módulo se importa POR NOMBRE y el mapa
+    """El importmap del panel (D3): cada módulo se importa POR NOMBRE y el mapa
     lo traduce a su archivo de /static CON su sello `?v=`. Un `import
     "./filtros.js"` saldría sin sello y quedaría cacheado una hora después de
     un deploy: la página nueva con un módulo viejo. Los módulos propios salen
@@ -1766,20 +2047,20 @@ def _precarga_panel_v2() -> list:
     return list(json.loads(_importmap_panel_v2())["imports"].values())
 
 
-@app.get("/admin/dashboard-v2", response_class=HTMLResponse)
-def admin_dashboard_v2_pagina(request: Request):
-    """Página del Panel Sindical v2 (PLAN_DASHBOARD_V2.md). Mismas puertas que
-    la v1 (sesión, módulo y permiso de la sección "dashboard") y, mientras dure
-    el piloto, solo donde hay distintivo de entorno: en demo y prod no existe
-    (D4), igual que /entornos. MUESTRA_DISTINTIVO se lee por request para que
-    un test pueda simular la demo."""
-    if not entorno.MUESTRA_DISTINTIVO:
-        raise HTTPException(404, "No existe en este entorno")
+@app.get("/admin/dashboard", response_class=HTMLResponse)
+def admin_dashboard_pagina(request: Request):
+    """Página del Panel Sindical (docs/DASHBOARD.md, PLAN_DASHBOARD_V2.md). Los
+    datos NO viajan acá: los pide static/panel_v2/ a los endpoints de
+    agregados. Sin sesión -> login; sin módulo o sin permiso -> de vuelta al
+    panel."""
     ses = sesion_actual(request, "sindicato")
     if not ses:
         return templates.TemplateResponse("admin_login.html", {
             "request": request, "marca_plataforma": db.marca_plataforma()})
     sid = ses.get("sid", 0)
+    # Módulo Y sección: el módulo dice qué contrató el sindicato, la sección
+    # quién de adentro puede entrar. Redirige en vez de tirar 403 porque es
+    # una pantalla, no un endpoint -- mismo criterio que la falta de módulo.
     if not db.modulo_habilitado(sid, "dashboard") \
             or not db.tiene_permiso(ses.get("uid", 0), "dashboard"):
         return RedirectResponse("/admin", status_code=303)
@@ -1788,13 +2069,38 @@ def admin_dashboard_v2_pagina(request: Request):
         "request": request, "sindicato": marca.get("nombre", ""),
         "marca": marca, "marca_plataforma": db.marca_plataforma(),
         "iniciales": _iniciales_sindicato(marca.get("nombre", "")),
+        # El modelo de diseño y la paleta del operador, como el resto del
+        # panel (PLAN_TEMAS.md): el tablero se pinta igual que /admin.
+        "apariencia": db.apariencia_de(sid, rol="panel", uid=ses.get("uid", 0)),
+        # El carril de consultas se decide en el SERVIDOR: con el flag
+        # apagado, ni el KPI ni el panel ni la pestaña llegan al HTML.
         "consultas_bot": db.config_dashboard()["consultas_bot_habilitado"],
+        # Asistente del Panel (docs/ASISTENTE_PANEL.md): sin API key en el
+        # entorno, ni el botón ni el cajón llegan al HTML.
         "asistente": asistente.disponible(),
+        # **El "hoy" del panel sale de acá y no del reloj del navegador**
+        # (2026-09-13). El JS lo armaba con `new Date()`, y el servidor valida
+        # el rango contra la hora de Buenos Aires (`dashboard.parsear_filtros`
+        # rechaza un `hasta` futuro): cualquier dispositivo adelantado -- uno
+        # al este de Argentina, o con el reloj en UTC entre las 21 y la
+        # medianoche -- pedía "mañana", cada endpoint devolvía 422 y el panel
+        # se quedaba con todos los indicadores en "—" sin decir nada. Es la
+        # misma regla que `fechas.py` impone en el backend, del lado del
+        # cliente: la fecha la decide el servidor.
         "hoy": fechas.hoy_texto(),
         "importmap": _importmap_panel_v2(),
         "precarga": _precarga_panel_v2(),
         "version": VERSION_ADMIN, "fecha_version": FECHA_VERSION,
     })
+
+
+@app.get("/admin/dashboard-v2")
+def admin_dashboard_v2_pagina(request: Request):
+    """La dirección del piloto de la v2. Desde que la v2 es EL Panel Sindical
+    redirige a /admin/dashboard con los mismos filtros, para no romper los
+    enlaces guardados. Las puertas las pone la página de destino."""
+    destino = "/admin/dashboard" + (("?" + request.url.query) if request.url.query else "")
+    return RedirectResponse(destino, status_code=303)
 
 
 @app.get("/admin/inicio", response_class=HTMLResponse)
@@ -1839,8 +2145,19 @@ def admin_inicio(request: Request):
             if a["id"] == usuario.area_id:
                 area_admin = a["nombre"]
                 break
+    apariencia = db.apariencia_de(sid, cuil_admin, rol="panel")
+    # La línea de estado de cada acceso (auditoría de diseño G4-01): un dato
+    # contado en el servidor, con el mismo recorte que la pestaña.
+    estado_accesos = db.estado_portada_panel(sid, ses.get("uid", 0), modulos, permisos,
+                                             tramites_nuevos=tramites_nuevos)
     return templates.TemplateResponse("admin_portada.html", {
+        "estado_accesos": estado_accesos,
         "permisos": permisos, "es_super_admin": es_super_admin,
+        "apariencia": apariencia,
+        "foto_portada": _url_foto_portada(sid, apariencia["tema"]),
+        # "Tu modelo" en Tu cuenta: cada operador elige el suyo
+        # (POST /admin/apariencia/mia), sea cual sea su rol.
+        "temas_catalogo": temas.TEMAS,
         "request": request, "sindicato": marca.get("nombre", ""),
         "marca": marca, "marca_plataforma": db.marca_plataforma(),
         "iniciales": _iniciales_sindicato(marca.get("nombre", "")),
@@ -1848,10 +2165,14 @@ def admin_inicio(request: Request):
         "nombre_admin": nombre_admin,
         "usuario_admin": (usuario.usuario if usuario else ""),
         "cuil_admin": cuil_admin,
+        "mail_panel": db.mail_panel_de(cuil_admin),
+        # El mail confirmado de su cuenta de afiliado (si esa cuenta prueba su
+        # identidad): el panel ya lo reconoce, no hace falta cargarlo de nuevo.
+        "mail_perfil_afiliado": db.mail_sso_de(cuil_admin) if cuil_admin else "",
         "rol_admin": rol_admin,
         "seccional_admin": (sec_admin["nombre"] if sec_admin else ""),
         "area_admin": area_admin,
-        "tiene_foto_perfil": bool(cuil_admin and db.foto_trabajador(cuil_admin)),
+        "tiene_foto_perfil": bool(cuil_admin and db.tiene_foto_trabajador(cuil_admin)),
         "trabaja_en_varios": bool(cuil_admin) and len(db.sindicatos_del_operador(cuil_admin)) > 1,
         "tramites_nuevos": tramites_nuevos,
         "tramites_empresa_nuevos": tramites_empresa_nuevos,
@@ -1884,13 +2205,149 @@ def admin_login(request: Request, usuario: str = Form(...), clave: str = Form(..
         _login_fallo(request)
         return RedirectResponse("/admin?error=1", status_code=303)
     _login_ok(request)
+    if auth.necesita_rehash(cuenta.clave_hash):
+        _rehash_de_cuenta(db.CuentaPanel, cuenta.id, clave)
+    if cuenta.debe_cambiar_clave:
+        # La clave es transitoria: la escribió quien dio el alta (o la
+        # restableció) y la persona no la eligió. NO se abre la sesión hasta
+        # que ponga la suya (2026-11-06). Mismo patrón que el afiliado: un
+        # token firmado de 10 minutos que solo sirve para esa pantalla.
+        token = auth.firmar_paso({"cuil": cuil}, minutos=10, proposito=_PROPOSITO_CAMBIO_CLAVE_PANEL)
+        return RedirectResponse(f"/admin/cambiar-clave?token={token}", status_code=303)
+    return _seguir_al_panel(cuil, opciones)
+
+
+_PROPOSITO_ELEGIR_PANEL = "elegir_panel"
+_PROPOSITO_CAMBIO_CLAVE_PANEL = "cambio_clave_panel"
+
+# Mínimo de la clave que elige el operador. Más alto que el del afiliado
+# (CLAVE_MINIMA = 6): el panel maneja el padrón y los trámites de todo un
+# gremio. Es el mismo piso que ya tiene la clave transitoria de plataforma.
+CLAVE_MINIMA_PANEL = 8
+
+
+def _seguir_al_panel(cuil: str, opciones: list):
+    """Con la clave ya resuelta: un solo sindicato entra directo, varios
+    eligen a cuál. Lo comparten el login y el cambio de la clave inicial."""
     if len(opciones) == 1:
         return _abrir_sesion_panel(opciones[0]["usuario_id"])
     token = auth.firmar_paso({"cuil": cuil}, minutos=10, proposito=_PROPOSITO_ELEGIR_PANEL)
     return RedirectResponse(f"/admin/elegir?token={token}", status_code=303)
 
 
-_PROPOSITO_ELEGIR_PANEL = "elegir_panel"
+def _pagina_clave_panel(request: Request, token: str, error: str = "", status: int = 200):
+    d = auth.leer_paso(token, _PROPOSITO_CAMBIO_CLAVE_PANEL)
+    vigente = bool(d and d.get("cuil"))
+    return templates.TemplateResponse("admin_cambiar_clave.html", {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+        "token": token if vigente else "", "vencido": not vigente, "error": error,
+        "clave_minima": CLAVE_MINIMA_PANEL}, status_code=status)
+
+
+@app.get("/admin/cambiar-clave", response_class=HTMLResponse)
+def admin_cambiar_clave_pagina(request: Request, token: str = ""):
+    """Primer ingreso (o ingreso tras un reseteo): elegir la clave propia."""
+    return _pagina_clave_panel(request, token)
+
+
+@app.post("/admin/cambiar-clave")
+def admin_cambiar_clave(request: Request, token: str = Form(""), clave_actual: str = Form(""),
+                        clave: str = Form(""), clave2: str = Form("")):
+    """Reemplaza la clave transitoria por la que elige la persona y RECIÉN ahí
+    abre la sesión (respetando el selector si trabaja en varios sindicatos).
+
+    Se vuelve a verificar la transitoria acá y no solo en el login: es lo que
+    impide que el token firmado, por sí solo, alcance para fijar una clave.
+    Los intentos con una transitoria equivocada cuentan para el freno de
+    los logins. El CUIL sale del token firmado, nunca de un campo del form."""
+    if _login_bloqueado(request):
+        return _pagina_clave_panel(request, token,
+                                   "Demasiados intentos seguidos. Esperá un minuto y volvé a intentar.", 429)
+    d = auth.leer_paso(token, _PROPOSITO_CAMBIO_CLAVE_PANEL)
+    if not d or not d.get("cuil"):
+        return _pagina_clave_panel(request, "")
+    cuil = d["cuil"]
+    if clave != clave2:
+        return _pagina_clave_panel(request, token, "Las dos claves no coinciden.", 400)
+    if len(clave) < CLAVE_MINIMA_PANEL:
+        return _pagina_clave_panel(
+            request, token, f"La clave nueva tiene que tener al menos {CLAVE_MINIMA_PANEL} caracteres.", 400)
+    if clave == clave_actual:
+        return _pagina_clave_panel(request, token, "Elegí una clave distinta de la transitoria.", 400)
+    cuenta = db.cuenta_panel(cuil)
+    opciones = db.sindicatos_del_operador(cuil)
+    if not cuenta or not cuenta.debe_cambiar_clave or not opciones:
+        return _pagina_clave_panel(request, "")      # ya la cambió, o se dio de baja
+    if not auth.verificar_clave(clave_actual, cuenta.clave_hash):
+        _login_fallo(request)
+        return _pagina_clave_panel(request, token, "La clave transitoria no es correcta.", 400)
+    db.fijar_clave_panel(cuil, auth.hashear_clave(clave), debe_cambiar=False)
+    _login_ok(request)
+    return _seguir_al_panel(cuil, opciones)
+
+
+@app.post("/admin/cuenta/clave")
+def admin_cuenta_clave(request: Request, clave_actual: str = Form(""), clave: str = Form(""),
+                       clave2: str = Form("")):
+    """«Cambiar mi clave» en Tu cuenta: la propia persona, con la sesión
+    abierta, de cualquier rol (no es una sección del panel). Pide la clave
+    actual: una sesión olvidada abierta no alcanza para quedarse con la
+    cuenta. La clave es de la persona (CuentaPanel), así que el cambio vale
+    para todos los sindicatos en los que trabaja. Responde JSON para el
+    formulario de la portada."""
+    exigir_sindicato(request)
+    if _login_bloqueado(request):
+        return JSONResponse({"error": "Demasiados intentos seguidos. Esperá un minuto y volvé a intentar."},
+                            status_code=429)
+    with db.get_session() as s:
+        u = s.get(UsuarioSindicato, _uid_sesion(request))
+        cuil = u.cuil if u else ""
+    cuenta = db.cuenta_panel(cuil) if cuil else None
+    if not cuenta:
+        return JSONResponse({"error": "Tu cuenta no tiene una clave propia para cambiar."}, status_code=400)
+    if not auth.verificar_clave(clave_actual, cuenta.clave_hash):
+        _login_fallo(request)
+        return JSONResponse({"error": "La clave actual no es correcta."}, status_code=400)
+    if clave != clave2:
+        return JSONResponse({"error": "Las dos claves nuevas no coinciden."}, status_code=400)
+    if len(clave) < CLAVE_MINIMA_PANEL:
+        return JSONResponse({"error": f"La clave nueva tiene que tener al menos {CLAVE_MINIMA_PANEL} caracteres."},
+                            status_code=400)
+    if clave == clave_actual:
+        return JSONResponse({"error": "La clave nueva tiene que ser distinta de la actual."}, status_code=400)
+    db.fijar_clave_panel(cuil, auth.hashear_clave(clave), debe_cambiar=False)
+    _login_ok(request)
+    log.info("panel: cambio de clave propia, usuario %s", _uid_sesion(request))
+    return {"ok": True}
+
+
+@app.post("/admin/cuenta/mail")
+def admin_cuenta_mail(request: Request, clave_actual: str = Form(""), mail: str = Form("")):
+    """«Mi mail» en Tu cuenta: la propia persona carga, cambia o borra el mail de
+    su cuenta (el que Google verifica para entrar al panel). Pide la clave actual
+    por lo mismo que el cambio de clave: una sesión robada no alcanza para atarle
+    a la cuenta un Google ajeno. Al cambiarlo se suelta el vínculo con Google.
+    Vale para todos los sindicatos en los que trabaja. Responde JSON."""
+    exigir_sindicato(request)
+    if _login_bloqueado(request):
+        return JSONResponse({"error": "Demasiados intentos seguidos. Esperá un minuto y volvé a intentar."},
+                            status_code=429)
+    with db.get_session() as s:
+        u = s.get(UsuarioSindicato, _uid_sesion(request))
+        cuil = u.cuil if u else ""
+    cuenta = db.cuenta_panel(cuil) if cuil else None
+    if not cuenta:
+        return JSONResponse({"error": "Tu cuenta no tiene una clave propia."}, status_code=400)
+    if not auth.verificar_clave(clave_actual, cuenta.clave_hash):
+        _login_fallo(request)
+        return JSONResponse({"error": "La clave actual no es correcta."}, status_code=400)
+    mail = (mail or "").strip()
+    if mail and not correo.destino_valido(mail):
+        return JSONResponse({"error": "Ese mail no parece válido: revisalo."}, status_code=400)
+    db.guardar_mail_panel(cuil, mail, solo_si_vacio=False)
+    _login_ok(request)
+    log.info("panel: cambio de mail propio, usuario %s", _uid_sesion(request))
+    return {"ok": True, "mail": mail.lower()}
 
 
 def _abrir_sesion_panel(usuario_id: int):
@@ -2126,7 +2583,7 @@ def admin_generar_credencial(request: Request, id: int = Form(...)):
 
 
 @app.post("/admin/trabajador/masivo")
-def admin_trabajador_masivo(request: Request, lista: str = Form(...)):
+def admin_trabajador_masivo(request: Request, lista: str = Form(...), ensayo: str = Form("")):
     """Alta masiva: una línea por trabajador, campos separados por coma.
     Orden: cuil, nombre, calle, numero, piso, localidad, provincia, telefono,
     mail, CP, seccional, fecha_afiliacion, fecha_nacimiento. Obligatorios los
@@ -2174,97 +2631,33 @@ def admin_trabajador_masivo(request: Request, lista: str = Form(...)):
     única vía del gremio para cargar el mail de quienes ya se registraron. Sin
     mail, el CUIL repetido sigue yendo a `omitidas`. En una alta nueva, un
     mail en blanco no borra el `mail_padron` que otro gremio ya hubiera cargado.
+
+    **Ensayo** (`ensayo=1`, auditoría de diseño G4-26): la MISMA pasada por
+    la lista, con las mismas reglas, pero sin escribir nada; devuelve JSON con
+    cuántas líneas entran y, de las que quedan afuera, su número de línea, el
+    texto y el motivo. Es lo que hace la pestaña Listas antes de cargar: así
+    lo que el ensayo muestra es exactamente lo que la carga escribe, porque
+    es el mismo código (cada escritura está detrás de `if not es_ensayo`).
     """
     sid = exigir_sindicato(request)
-    altas = 0
-    mails_actualizados = 0   # CUIL ya en el padrón cuya línea trajo mail (solo mail_padron)
-    fechas_actualizadas = 0  # CUIL ya en el padrón cuya línea trajo fecha de afiliación
-    datos_ajenos = 0         # líneas cuya persona ya tenía cuenta antes de este padrón: sin tocar sus datos
-    omitidas = []
-    cuil_invalidos = []      # líneas con CUIL que no cumple el módulo 11
-    por_nombre = {geo._norm(sec["nombre"]): sec["id"]
-                  for sec in db.seccionales_del_sindicato(sid)}
-    # Un admin acotado carga solo en su seccional: una línea con otra
-    # seccional queda omitida (y se informa), una sin seccional va a la suya.
+    es_ensayo = ensayo in ("1", "si", "true")
+    # La lógica por fila es de `padron_carga.procesar`, compartida con la tarea
+    # asistida de XSII (PAD-02): una sola implementación. Un admin acotado carga
+    # solo en su seccional (`alcance`): una línea con otra seccional queda omitida
+    # (y se informa), una sin seccional va a la suya.
     alcance = _alcance_de(request)
-    fuera_de_alcance = 0
+    filas = padron_carga.filas_de_lista(lista)
     with db.get_session() as s:
-        propios = {t.cuil: t for t in s.exec(select(Trabajador).where(
-            Trabajador.sindicato_id == sid)).all()}
-        existentes = set(propios)
-        # Quiénes ya se registraron (una consulta para toda la lista): sobre
-        # esas cuentas este padrón solo responde si ya tenía a la persona
-        # cargada cuando se registró (`db.responde_por`). Si no, la línea crea
-        # el empadronamiento y NO escribe nombre, domicilio, contacto ni mails.
-        con_clave = db.cuiles_con_clave(s, {
-            _norm_cuil(ln.split(",")[0]) for ln in lista.strip().splitlines() if ln.strip()})
-        for linea in lista.strip().splitlines():
-            if not linea.strip():
-                continue
-            campos = [c.strip() for c in linea.split(",")]
-            cuil = _norm_cuil(campos[0]) if campos else ""
-            nombre = campos[1] if len(campos) > 1 else ""
-            def campo(i): return campos[i] if len(campos) > i else ""
-            f_afiliacion = _fecha_formulario(campo(11))
-            f_nacimiento = _fecha_formulario(campo(12))
-            if f_afiliacion is None or f_nacimiento is None:
-                omitidas.append(linea.strip()[:60])
-                continue
-            if len(cuil) == 11 and cuil in existentes and (campo(8) or f_afiliacion):
-                # Ya está en el padrón de este sindicato (quizá ya registrado):
-                # no es un alta, pero la línea trae el mail y esta es la ÚNICA
-                # vía que tiene el gremio para cargar el mail del padrón de
-                # quien ya tiene cuenta. Solo `mail_padron`: ni el contacto ni
-                # el resto de los datos de la persona se tocan.
-                if f_afiliacion:
-                    propios[cuil].fecha_afiliacion = f_afiliacion
-                    s.add(propios[cuil])
-                    fechas_actualizadas += 1
-                if campo(8):
-                    if db.responde_por(cuil in con_clave, propios[cuil].registrado):
-                        db.guardar_datos_personales(s, cuil, mail_padron=campo(8))
-                        mails_actualizados += 1
-                    else:
-                        datos_ajenos += 1
-                continue
-            if len(cuil) != 11 or not nombre or cuil in existentes:
-                omitidas.append(linea.strip()[:60])
-                continue
-            # Un CUIL cuyo verificador no cierra: la línea queda afuera y se
-            # cuenta aparte, con el número a la vista. Si entrara, el padrón
-            # se llenaría de personas que no pueden registrarse (el registro
-            # también lo exige) y nadie sabría por qué.
-            if _cuil_mal(cuil):
-                cuil_invalidos.append(campos[0][:20])
-                continue
-            if geo.faltan_campos({"localidad": campo(5), "provincia": campo(6)}):
-                omitidas.append(linea.strip()[:60])
-                continue
-            sec_linea = por_nombre.get(geo._norm(campo(10)))
-            if alcance is not None:
-                if not sec_linea and len(alcance) == 1:
-                    sec_linea = next(iter(alcance))
-                if not _en_alcance(alcance, sec_linea):
-                    fuera_de_alcance += 1
-                    omitidas.append(linea.strip()[:60])
-                    continue
-            domicilio = geo.campos_para_guardar({
-                "calle": campo(2), "numero": campo(3), "piso_depto": campo(4),
-                "localidad": campo(5), "provincia": campo(6),
-                "codigo_postal": campo(9)}, precision="sin_geo")
-            s.add(Trabajador(
-                sindicato_id=sid, cuil=cuil,
-                seccional_id=sec_linea,
-                fecha_afiliacion=f_afiliacion or None))
-            if cuil in con_clave:
-                datos_ajenos += 1     # empadronamiento nuevo sobre una cuenta ya hecha: solo eso
-            else:
-                db.guardar_datos_personales(s, cuil, nombre=nombre, domicilio=domicilio,
-                                            telefono=campo(7), mail=campo(8),
-                                            mail_padron=campo(8) or None,
-                                            fecha_nacimiento=f_nacimiento or None)
-            existentes.add(cuil); altas += 1
+        r = padron_carga.procesar(s, sid, filas, alcance, ensayo=es_ensayo, cuil_mal=_cuil_mal)
+        if es_ensayo:
+            s.rollback()
+            return {"lineas": r["lineas"], "altas": r["altas"],
+                    "actualizaciones": r["actualizaciones"], "datos_ajenos": r["datos_ajenos"],
+                    "afuera_total": len(r["afuera"]), "afuera": r["afuera"][:50]}
         s.commit()
+    altas, omitidas, cuil_invalidos = r["altas"], r["omitidas"], r["cuil_invalidos"]
+    mails_actualizados, fechas_actualizadas = r["mails_actualizados"], r["fechas_actualizadas"]
+    datos_ajenos, fuera_de_alcance = r["datos_ajenos"], r["fuera_de_alcance"]
     # Las primeras tres líneas rechazadas alcanzan para que la persona vea el
     # patrón (casi siempre es la misma columna que falta en todas) sin armar
     # una query string de diez mil caracteres con la planilla entera.
@@ -2287,6 +2680,37 @@ def admin_trabajador_masivo(request: Request, lista: str = Form(...)):
             muestra += f" y {len(cuil_invalidos) - 10} más"
         destino += (f"&cuilinvalidos={len(cuil_invalidos)}&cuilmuestra=" + quote(muestra))
     return RedirectResponse(destino + "#trabajadores", status_code=303)
+
+
+@app.get("/admin/trabajadores/lista")
+def admin_trabajadores_lista(request: Request, cuil: str = "", nombre: str = "",
+                             declarados: str = "", pagina: int = 1):
+    """Una página del padrón para la pestaña Trabajadores (auditoría de
+    diseño G4-19): de a 50 y con el buscador consultando al servidor, en vez
+    de dibujar el padrón entero en el HTML (en un gremio real son miles).
+
+    Devuelve las filas ya dibujadas con la MISMA plantilla que usa la página
+    (`_padron_filas.html`): los botones de cada fila dependen del alcance y
+    de si este sindicato responde por la cuenta, y esa lógica no se duplica
+    en JavaScript. El recorte por seccional es el de siempre
+    (`db.pagina_del_padron` → `_consulta_padron`)."""
+    sid = exigir_sindicato(request)
+    uid = _uid_sesion(request)
+    alcance = db.alcance_seccional(uid)
+    administra = db.administra_areas_y_usuarios(uid)
+    seccional_por_id = {sec["id"]: sec["nombre"] for sec in db.seccionales_del_sindicato(sid)}
+    with db.get_session() as s:
+        p = db.pagina_del_padron(s, sid, alcance, cuil=cuil[:20], nombre=nombre[:80],
+                                 declarados=declarados in ("1", "si", "true"),
+                                 pagina=max(1, pagina))
+    html = templates.get_template("_padron_filas.html").render(
+        trabajadores=p["filas"], alcance_propio=alcance, administra_areas=administra,
+        seccional_por_id=seccional_por_id, etiquetas_precision=geo.ETIQUETAS_PRECISION,
+        vacio_texto=("Nadie del padrón coincide con esa búsqueda."
+                     if (cuil.strip() or nombre.strip() or declarados) else None))
+    return {"html": html, "total": p["total"], "pagina": p["pagina"],
+            "paginas": p["paginas"], "por_pagina": p["por_pagina"],
+            "activos": p["activos"], "sin_registrar": p["sin_registrar"]}
 
 
 @app.post("/admin/trabajador/georreferenciar-pendientes")
@@ -2349,7 +2773,8 @@ def _clave_temporal_nueva() -> str:
     return "".join(secrets.choice(_ALFABETO_CLAVE_TEMPORAL) for _ in range(8))
 
 
-def _pagina_clave_temporal(request: Request, quien: str, ident: str, volver: str, clave: str):
+def _pagina_clave_temporal(request: Request, quien: str, ident: str, volver: str, clave: str,
+                           operador: bool = False):
     """La clave temporal se muestra UNA vez, en la respuesta del propio POST:
     no viaja en una URL (nada de redirect con la clave), no se guarda en
     claro en ningún lado y la página no se cachea. Recargar re-envía el POST
@@ -2362,6 +2787,7 @@ def _pagina_clave_temporal(request: Request, quien: str, ident: str, volver: str
     return templates.TemplateResponse(
         "clave_temporal.html",
         {"request": request, "quien": quien, "ident": ident, "clave": clave, "volver": volver,
+         "operador": operador,
          "sindicato": marca.get("nombre", ""), "marca": marca,
          "marca_plataforma": db.marca_plataforma()},
         headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"})
@@ -2417,6 +2843,16 @@ def admin_trabajador_restablecer_clave(request: Request, cuil: str = Form(...)):
         clave = _clave_temporal_nueva()
         cuenta.clave_hash = auth.hashear_clave(clave)
         cuenta.clave_temporal = True
+        # El ingreso con Google se corta junto con la clave: Google acepta
+        # cualquier mail de la ficha, así que si alguien llegó primero con el
+        # suyo no puede volver a entrar por ahí después de que el sindicato le
+        # devuelve la cuenta a su dueño. Se borran el vínculo y los mails que
+        # pudo cargar quien llegó primero (declarado y de contacto); el del
+        # padrón, que es del sindicato, queda. La persona los vuelve a cargar.
+        cuenta.google_sub = ""
+        cuenta.mail_declarado = ""
+        cuenta.mail_declarado_confirmado = ""
+        cuenta.mail = ""
         s.add(cuenta)
         s.commit()
         nombre = cuenta.nombre or cuil
@@ -2430,9 +2866,10 @@ def admin_trabajador_restablecer_clave(request: Request, cuil: str = Form(...)):
 # sindicato (POST /plataforma/usuario, GET /plataforma/admins/{id}) -- un
 # sindicato no tenía forma de listar ni sumar administradores propios sin
 # pedírselo a plataforma. Alcance elegido a propósito (ver CLAUDE.md): alta
-# con clave inicial, editar nombre, activar/desactivar -- cambiarle la
-# clave a un admin YA EXISTENTE sigue siendo solo vía plataforma (mismo
-# criterio que el resto de la app: no ampliar ese flujo transitorio).
+# con clave inicial, editar nombre, activar/desactivar. Desde 2026-11-06
+# también restablecer la clave de un usuario del propio sindicato
+# (`/admin/usuario/restablecer-clave`, transitoria y de un solo uso); la de
+# quien trabaja en más de un sindicato sigue siendo solo de plataforma.
 
 def _volver_a_au(sub: str, err: str = "", ok: str = "") -> RedirectResponse:
     """Vuelve a "Áreas y Usuarios", a la SUB-PESTAÑA de la que se salió.
@@ -2461,7 +2898,7 @@ def admin_usuario_alta(request: Request, usuario: str = Form(...), nombre: str =
                         clave_inicial: str = Form(""), rol: str = Form("area"),
                         area_id: str = Form(""), seccional_id: str = Form(""),
                         agregar: list[str] = Form(default=[]),
-                        bloquear: list[str] = Form(default=[])):
+                        bloquear: list[str] = Form(default=[]), mail: str = Form("")):
     """sindicato_id sale de la sesión, nunca de un campo del form -- un
     admin no puede darse de alta a sí mismo en otro sindicato.
 
@@ -2480,6 +2917,11 @@ def admin_usuario_alta(request: Request, usuario: str = Form(...), nombre: str =
     ya_tiene_clave = bool(len(cuit) == 11 and (c := db.cuenta_panel(cuit)) and c.clave_hash)
     if len(cuit) != 11 or (not clave_inicial and not ya_tiene_clave):
         return _volver_a_au("usuarios", err="datos")
+    # El mail es opcional (con él la persona puede entrar con Google), pero si
+    # viene tiene que ser un mail: se mira antes de escribir nada.
+    mail = (mail or "").strip()
+    if mail and not correo.destino_valido(mail):
+        return _volver_a_au("usuarios", err="mail")
     # El usuario ES el CUIL de la persona: nace acá, con su verificador.
     if _cuil_mal(cuit):
         return _volver_a_au("usuarios", err="cuilusuario")
@@ -2543,10 +2985,53 @@ def admin_usuario_alta(request: Request, usuario: str = Form(...), nombre: str =
     # si no está, se crea igual -- trabajar en el gremio sin estar afiliado
     # a él es un caso real.
     db.sincronizar_empleado(nuevo_id)
+    # El mail es de la CUENTA de la persona: solo se guarda si no tenía uno, así
+    # un sindicato no le cambia el mail con que entra al panel de otro.
+    db.guardar_mail_panel(cuit, mail, solo_si_vacio=True)
     if not es_super and not es_admin_local:
         db.set_permisos_usuario(nuevo_id, _secciones_que_puede_dar(request, agregar),
                                 _secciones_que_puede_dar(request, bloquear), sid)
     return _volver_a_au("usuarios", ok="usuariocuenta" if ya_tiene_clave else "usuario")
+
+
+@app.post("/admin/usuario/restablecer-clave")
+def admin_usuario_restablecer_clave(request: Request, id: int = Form(...)):
+    """El Super Admin le pone una clave TRANSITORIA nueva a un usuario de SU
+    sindicato (2026-11-06): se genera al azar, se muestra una sola vez en la
+    respuesta de este POST y el próximo ingreso obliga a elegir una propia
+    (`CuentaPanel.debe_cambiar_clave`). Es la salida para quien olvidó su
+    clave sin pasar por plataforma.
+
+    Reglas, todas por aislamiento:
+    - Solo el administrador general: un admin de seccional no resetea a nadie
+      (podría quedarse con la cuenta de alguien de arriba).
+    - Solo si la persona tiene un usuario ACTIVO en este sindicato (el id
+      viaja en el form: uno de otro sindicato se trata como inexistente).
+    - Nunca a sí mismo: para eso está «Cambiar mi clave» en Tu cuenta, que
+      pide la actual.
+    - Nunca a quien también trabaja en otro sindicato: la clave es UNA por
+      persona (CuentaPanel), y quien la fijara entraría al panel del otro
+      gremio con ella. Ese caso lo resuelve plataforma.
+    - Quien todavía no tiene clave no pasa por acá: el alta ya se la pide."""
+    sid = exigir_sindicato(request)
+    _exigir_super_admin(request)
+    with db.get_session() as s:
+        u = s.get(UsuarioSindicato, id)
+        if not u or u.sindicato_id != sid or not u.activo or not u.cuil:
+            return _volver_a_au("usuarios")   # no existe: ni error ni "guardado"
+        cuil, nombre, uid = u.cuil, u.nombre, u.id
+    if uid == _uid_sesion(request):
+        return _volver_a_au("usuarios", err="clavepropia")
+    if db.trabaja_en_otro_sindicato(cuil, sid):
+        return _volver_a_au("usuarios", err="clavecompartida")
+    if not (c := db.cuenta_panel(cuil)) or not c.clave_hash:
+        return _volver_a_au("usuarios", err="sinclave")
+    clave = _clave_temporal_nueva()
+    db.fijar_clave_panel(cuil, auth.hashear_clave(clave), debe_cambiar=True)
+    log.info("panel: restablecer-clave del usuario %s por usuario %s del sindicato %s",
+             uid, _uid_sesion(request), sid)
+    return _pagina_clave_temporal(request, nombre or cuil, cuil,
+                                  "/admin?sub=usuarios#administradores", clave, operador=True)
 
 
 @app.get("/admin/usuario/padron")
@@ -2590,8 +3075,10 @@ def admin_usuario_editar(request: Request, id: int = Form(...), nombre: str = Fo
                           rol: str = Form("area"), area_id: str = Form(""),
                           seccional_id: str = Form(""),
                           agregar: list[str] = Form(default=[]),
-                          bloquear: list[str] = Form(default=[])):
-    """Edita nombre, rol, área, seccional y los ajustes individuales.
+                          bloquear: list[str] = Form(default=[]), mail: str = Form("")):
+    """Edita nombre, rol, área, seccional y los ajustes individuales. Si la
+    cuenta de la persona no tenía mail y se carga uno, queda (no pisa el que ya
+    tiene).
 
     No se puede degradar al último Super Admin activo, por el mismo motivo
     que no se lo puede desactivar: el sindicato quedaría sin nadie que pueda
@@ -2603,6 +3090,9 @@ def admin_usuario_editar(request: Request, id: int = Form(...), nombre: str = Fo
     sid = exigir_sindicato(request)
     quiere_super = (rol == "super")
     quiere_admin_local = (rol == "seccional")
+    mail = (mail or "").strip()
+    if mail and not correo.destino_valido(mail):
+        return _volver_a_au("usuarios", err="mail")
     if quiere_super:
         _exigir_super_admin(request)
     with db.get_session() as s:
@@ -2639,7 +3129,10 @@ def admin_usuario_editar(request: Request, id: int = Form(...), nombre: str = Fo
         u.area_id = None if (quiere_super or quiere_admin_local) else area
         u.seccional_id = seccional
         s.add(u); s.commit()
+        cuil_editado = u.cuil
     db.sincronizar_empleado(id)
+    if cuil_editado:
+        db.guardar_mail_panel(cuil_editado, mail, solo_si_vacio=True)
     # Un administrador (general o local) no lleva ajustes individuales: los
     # suyos se borran para que no reaparezcan si mañana lo degradan a
     # usuario de área.
@@ -2745,9 +3238,7 @@ def _en_alcance(alcance, seccional_id) -> bool:
     """None alcanza todo; un set alcanza solo lo que contiene. Una fila sin
     seccional NO la alcanza nadie salvo quien tiene alcance total -- es el
     lado seguro: un dato incompleto no puede terminar en más permisos."""
-    if alcance is None:
-        return True
-    return bool(seccional_id) and seccional_id in alcance
+    return db.en_alcance(alcance, seccional_id)
 
 
 def _exigir_alcance_seccional(request: Request, seccional_id) -> None:
@@ -3070,6 +3561,10 @@ def abm_formula(
                           fecha_desde=fecha_desde, fecha_hasta=fecha_hasta,
                           sujeto_a_tope=sujeto_a_tope))
         s.commit()
+    # No bloquea: avisa. Una tolerancia alta deja pasar diferencias reales.
+    if texto_tolerancia_alta(tolerancia):
+        return RedirectResponse(f"/admin?tolalta={quote(texto_tolerancia_alta(tolerancia))}#formulas",
+                                status_code=303)
     return RedirectResponse("/admin#formulas", status_code=303)
 
 
@@ -3092,9 +3587,11 @@ async def abm_noticia(
     imagen1: UploadFile = File(None), imagen2: UploadFile = File(None),
     destino_seccionales: list[str] = Form(default=[]),
     formulario_id: str = Form(""),
+    on_top: str = Form(""),
 ):
     sid = exigir_sindicato(request)
     _exigir_modulo(sid, "noticias")
+    arriba = bool(on_top)
     formulario = _formulario_para_chat(sid, formulario_id, "trabajador")
     with db.get_session() as s:
         destinos = _destinos_de_publicacion(request, s, destino_seccionales, sid)
@@ -3106,29 +3603,35 @@ async def abm_noticia(
                 n.fecha_desde, n.fecha_hasta = fecha_desde, fecha_hasta
                 n.destino_seccionales = destinos
                 n.formulario_id = formulario
+                n.on_top = arriba
                 if imagen1 and imagen1.filename:
-                    datos, mime, _ = _leer_logo(imagen1)
+                    datos, mime, _ = _leer_logo(imagen1, "publicacion")
                     if datos:
                         n.imagen1_datos, n.imagen1_mime = datos, mime
+                        n.imagen1_norm = db.normalizada_o_none(datos)
                 if imagen2 and imagen2.filename:
-                    datos, mime, _ = _leer_logo(imagen2)
+                    datos, mime, _ = _leer_logo(imagen2, "publicacion")
                     if datos:
                         n.imagen2_datos, n.imagen2_mime = datos, mime
+                        n.imagen2_norm = db.normalizada_o_none(datos)
                 s.add(n)
         else:
             imagen1_datos, imagen1_mime = None, ""
             if imagen1 and imagen1.filename:
-                imagen1_datos, imagen1_mime, _ = _leer_logo(imagen1)
+                imagen1_datos, imagen1_mime, _ = _leer_logo(imagen1, "publicacion")
             imagen2_datos, imagen2_mime = None, ""
             if imagen2 and imagen2.filename:
-                imagen2_datos, imagen2_mime, _ = _leer_logo(imagen2)
+                imagen2_datos, imagen2_mime, _ = _leer_logo(imagen2, "publicacion")
             s.add(Noticia(
                 sindicato_id=sid, titulo=titulo, bajada=bajada, texto_completo=texto_completo,
                 fecha_desde=fecha_desde, fecha_hasta=fecha_hasta,
                 creada=fechas.ahora_texto(),
                 imagen1_datos=imagen1_datos, imagen1_mime=imagen1_mime,
                 imagen2_datos=imagen2_datos, imagen2_mime=imagen2_mime,
+                imagen1_norm=db.normalizada_o_none(imagen1_datos),
+                imagen2_norm=db.normalizada_o_none(imagen2_datos),
                 destino_seccionales=destinos, formulario_id=formulario,
+                on_top=arriba,
             ))
         s.commit()
     return RedirectResponse("/admin#noticias", status_code=303)
@@ -3169,19 +3672,21 @@ async def abm_beneficio(
                 b.destino_seccionales = destinos
                 b.formulario_id = formulario
                 if imagen and imagen.filename:
-                    datos, mime, _ = _leer_logo(imagen)
+                    datos, mime, _ = _leer_logo(imagen, "publicacion")
                     if datos:
                         b.imagen_datos, b.imagen_mime = datos, mime
+                        b.imagen_norm = db.normalizada_o_none(datos)
                 s.add(b)
         else:
             imagen_datos, imagen_mime = None, ""
             if imagen and imagen.filename:
-                imagen_datos, imagen_mime, _ = _leer_logo(imagen)
+                imagen_datos, imagen_mime, _ = _leer_logo(imagen, "publicacion")
             s.add(Beneficio(
                 sindicato_id=sid, rubro=rubro, descripcion=descripcion, link=link,
                 fecha_desde=fecha_desde, fecha_hasta=fecha_hasta,
                 creada=fechas.ahora_texto(),
                 imagen_datos=imagen_datos, imagen_mime=imagen_mime,
+                imagen_norm=db.normalizada_o_none(imagen_datos),
                 destino_seccionales=destinos, formulario_id=formulario,
             ))
         s.commit()
@@ -3318,7 +3823,7 @@ def abm_seccional(
     localidad: str = Form(""), provincia: str = Form(""), codigo_postal: str = Form(""),
     latitud: str = Form(""), longitud: str = Form(""), precision_geo: str = Form(""),
     telefono: str = Form(""), whatsapp: str = Form(""), mail: str = Form(""),
-    horario_atencion: str = Form(""),
+    horario_atencion: str = Form(""), responsable: str = Form(""),
 ):
     """`ve_todas` define el ALCANCE de los usuarios de esta seccional: con el
     check puesto, alcanzan a los trabajadores de todas las seccionales del
@@ -3373,7 +3878,9 @@ def abm_seccional(
          "localidad": localidad, "provincia": provincia, "codigo_postal": codigo_postal},
         precision_geo, latitud, longitud)
     contacto = {"telefono": telefono.strip()[:40], "whatsapp": whatsapp.strip()[:40],
-                "mail": mail.strip()[:200], "horario_atencion": horario_atencion.strip()[:300]}
+                "mail": mail.strip()[:200], "horario_atencion": horario_atencion.strip()[:300],
+                "responsable": "".join(ch for ch in responsable if unicodedata.category(ch) not in
+                                       ("Cc", "Cf", "Cs", "Zl", "Zp")).strip()[:120]}
     with db.get_session() as s:
         if id:
             sec = s.get(Seccional, int(id))
@@ -3615,6 +4122,13 @@ def admin_empleador_restablecer_clave(request: Request, cuit: str = Form(...)):
         clave = _clave_temporal_nueva()
         cuenta.clave_hash = auth.hashear_clave(clave)
         cuenta.clave_temporal = True
+        # El ingreso con Google se corta junto con la clave (ver el espejo del
+        # afiliado): se borran el vínculo y el mail declarado. El de contacto de
+        # la empresa vive en cada alta por sindicato (`Empleador.mail`) y este
+        # sindicato no toca las de los otros.
+        cuenta.google_sub = ""
+        cuenta.mail_declarado = ""
+        cuenta.mail_declarado_confirmado = ""
         s.add(cuenta)
         s.commit()
     log.info("panel: %s %s por usuario %s del sindicato %s",
@@ -3639,6 +4153,17 @@ def admin_empleador_importar(request: Request):
 MAX_ADJUNTO_NOTIFICACION = 5 * 1024 * 1024  # 5 MB, pedido explícito del plan
 
 
+def _adjunto_achicado(datos: bytes, mime: str, nombre: str):
+    """Si el adjunto es una imagen, la achica (perfil `adjunto`) y la guarda
+    como webp con el nombre cambiado a `.webp`; PDF, Word y demás pasan tal
+    cual. Devuelve (datos, mime, nombre); ErrorImagen si la imagen no sirve."""
+    import os
+    if not (mime or "").startswith("image/"):
+        return datos, mime, nombre
+    r = _achicar_o_error(datos, "adjunto", nombre)
+    return r["datos"], r["mime"], os.path.splitext(nombre)[0] + ".webp"
+
+
 def _leer_adjunto_notificacion(archivo: UploadFile):
     """Lee el adjunto de una notificación (imagen, PDF o Word) y devuelve
     (datos, mime, nombre_original). None/"" si el tipo no es válido, si está
@@ -3656,7 +4181,7 @@ def _leer_adjunto_notificacion(archivo: UploadFile):
     datos = archivo.file.read()
     if not datos or len(datos) > MAX_ADJUNTO_NOTIFICACION:
         return None, "", ""
-    return datos, mimes[ext], archivo.filename
+    return _adjunto_achicado(datos, mimes[ext], archivo.filename)
 
 
 @app.post("/admin/notificacion/preview")
@@ -3901,6 +4426,22 @@ async def api_actualizar_perfil_empleador(request: Request, razon_social: str = 
     return {"ok": True, "razon_social": perfil["razon_social"] if perfil else razon_social}
 
 
+@app.post("/api/empresa/apariencia")
+def api_apariencia_empresa(request: Request, tema: str = Form("")):
+    """La empresa elige su modelo de diseño (PLAN_TEMAS.md, D2), como el
+    afiliado en "Tu perfil". Se guarda en su CUENTA (CuentaEmpleador, una por
+    CUIT): lo ve igual en cualquier aparato y en cualquier sindicato. Vacío
+    vuelve al que el sindicato eligió para sus afiliados. Un modelo que no
+    existe no se guarda."""
+    ses = sesion_actual(request, "empleador")
+    cuit = _cuit_seguro(request)
+    if not ses or not cuit:
+        raise HTTPException(403, "No autorizado")
+    if not db.guardar_tema_persona(cuit, tema, "empresa"):
+        raise HTTPException(400, "Ese modelo no existe.")
+    return {"ok": True, "tema": temas.tema_valido(tema) or ""}
+
+
 @app.post("/api/empresa/perfil/foto")
 async def api_subir_foto_perfil_empresa(request: Request, foto: UploadFile = File(...)):
     """Foto de perfil, una por CUIT (no por sindicato). Mismo criterio que
@@ -3913,9 +4454,11 @@ async def api_subir_foto_perfil_empresa(request: Request, foto: UploadFile = Fil
     if (foto.content_type or "") not in MIMES_FOTO_PERFIL:
         raise HTTPException(400, "La foto tiene que ser JPEG, PNG o WEBP.")
     datos = await foto.read()
-    if not datos or len(datos) > MAX_FOTO_PERFIL:
-        raise HTTPException(400, "Foto vacía o demasiado pesada.")
-    if not db.guardar_foto_empleador(cuit, datos, foto.content_type):
+    if not datos:
+        raise HTTPException(400, "Foto vacía.")
+    r = _achicar_o_error(datos, "perfil", foto.filename or "")
+    datos = r["datos"]
+    if not db.guardar_foto_empleador(cuit, datos, r["mime"]):
         raise HTTPException(404, "No se encontró tu cuenta.")
     return {"ok": True}
 
@@ -3981,7 +4524,7 @@ def _leer_archivo_tramite(archivo: UploadFile):
     datos = archivo.file.read()
     if not datos or len(datos) > MAX_ARCHIVO_TRAMITE:
         return None, "", ""
-    return datos, ARCHIVO_MIMES_TRAMITE[ext], archivo.filename
+    return _adjunto_achicado(datos, ARCHIVO_MIMES_TRAMITE[ext], archivo.filename)
 
 
 def _notificar_cambio_tramite(sid: int, cuil: str, numero: str, texto: str) -> None:
@@ -4228,7 +4771,7 @@ def _preguntas_del_formulario(preguntas_json: str, modo: str):
 def abm_encuesta(
     request: Request,
     id: str = Form(""), titulo: str = Form(...), descripcion: str = Form(""),
-    modo: str = Form("nominal"), cortes: list[str] = Form(default=[]),
+    modo: str = Form(""), cortes: list[str] = Form(default=[]),
     fecha_desde: str = Form(""), fecha_hasta: str = Form(""),
     mostrar_resultados: str = Form(""), preguntas_json: str = Form("[]"),
 ):
@@ -4236,6 +4779,15 @@ def abm_encuesta(
     _exigir_modulo(sid, "encuestas")
     uid = _uid_sesion(request)
     if modo not in encuestas.MODOS:
+        # Una encuesta NUEVA no nace nominal por no haber elegido nada
+        # (auditoría G5-26): anónima o nominal es la decisión más delicada
+        # y la pantalla ya la pide. En una edición con respuestas el campo
+        # llega deshabilitado y editar_encuesta no toca el modo.
+        if not id:
+            return RedirectResponse(
+                "/admin?error=encuesta&motivo=" + quote("Elegí si la encuesta es anónima o "
+                                                        "nominal.") + "#encuestas",
+                status_code=303)
         modo = encuestas.NOMINAL
     preguntas, error = _preguntas_del_formulario(preguntas_json, modo)
     if error:
@@ -4413,9 +4965,14 @@ def encuesta_resultados_pagina(request: Request, encuesta_id: int):
     return templates.TemplateResponse("encuesta_resultados.html", {
         "request": request, "sindicato": marca.get("nombre", ""),
         "marca": marca, "marca_plataforma": db.marca_plataforma(),
+        # El modelo de diseño del operador, el mismo que en /admin.
+        "apariencia": db.apariencia_de(sid, rol="panel", uid=ses.get("uid", 0)),
         "iniciales": _iniciales_sindicato(marca.get("nombre", "")),
         "encuesta_id": encuesta_id, "titulo_encuesta": e["titulo"],
         "encuestas_cortes": encuestas.CORTES,
+        # "Esta semana" del indicador Ritmo se cuenta contra el hoy del
+        # SERVIDOR (fechas.py), no contra el reloj del navegador.
+        "hoy": fechas.hoy_texto(),
         "version": VERSION_ADMIN, "fecha_version": FECHA_VERSION,
     })
 
@@ -4570,6 +5127,60 @@ def admin_ver_tramite(tramite_id: int, request: Request):
         raise HTTPException(404, "Trámite no encontrado")
     _exigir_alcance_tramite(request, tramite_id, sid)
     return detalle
+
+
+@app.get("/admin/tramites/listado.csv")
+def admin_tramites_listado_csv(request: Request, tipo_id: int = 0, estado: str = "", seccional_id: str = "",
+                               q: str = "", expediente: str = "", grupo: str = ""):
+    """Baja lo que la bandeja de Trámites tiene filtrado (2026-10-29, SDN:
+    «ponés los filtros para todo el listado y con lo filtrado bajás a
+    CSV»): los mismos filtros de la pantalla (formulario, estado o pastilla,
+    seccional, nombre o CUIL, expediente) y, si hay un formulario elegido,
+    una columna por pregunta. Dentro del alcance del operador
+    (db.listado_tramites recorta por área y seccional en la consulta), y
+    CADA DESCARGA QUEDA REGISTRADA (DescargaListado): nombres y documentos
+    de familiares son dato sensible."""
+    sid = exigir_sindicato(request)
+    _exigir_modulo(sid, "tramites")
+    if estado and estado not in db.ESTADOS_TRAMITE:
+        raise HTTPException(400, "Estado desconocido")
+    if grupo and grupo not in db.GRUPOS_TRAMITE:
+        raise HTTPException(400, "Grupo desconocido")
+    try:
+        sec = int(seccional_id) if seccional_id else None
+    except ValueError:
+        raise HTTPException(400, "Seccional inválida")
+    alcance = _alcance_de(request)
+    if sec and alcance is not None and sec not in alcance:
+        raise HTTPException(403, "Esa seccional está fuera de tu alcance")
+    datos = db.listado_tramites(sid, _uid_sesion(request), tipo_tramite_id=tipo_id or None, estado=estado,
+                                seccional_id=sec, q=q[:120], expediente=expediente[:60], grupo=grupo)
+    if datos is None:
+        raise HTTPException(404, "Formulario no encontrado")
+    import csv
+    import io
+    salida = io.StringIO()
+    w = csv.writer(salida, delimiter=";")
+    con_tipo = bool(datos["tipo"])
+    w.writerow(["Expediente"] + ([] if con_tipo else ["Formulario"])
+               + ["Iniciado", "Actualizado", "Estado", "Apellido y nombre", "CUIL", "Seccional", "Área a cargo"]
+               + datos["campos"])
+    for f in datos["filas"]:
+        w.writerow([f["expediente"]] + ([] if con_tipo else [f["formulario"]])
+                   + [f["creado"], f["actualizado"], f["estado"], f["nombre"], f["cuil"], f["seccional"], f["area"]]
+                   + [f["respuestas"][i] for i in datos["indices"]])
+    filtros = " · ".join(x for x in (
+        f"formulario {datos['tipo']['codigo']}" if con_tipo else "",
+        f"estado {estado}" if estado else (f"grupo {grupo}" if grupo else ""),
+        f"seccional {sec}" if sec else "", f"busca «{q.strip()}»" if q.strip() else "",
+        f"expediente «{expediente.strip()}»" if expediente.strip() else "") if x) or "sin filtros"
+    db.registrar_descarga_listado(sid, datos["tipo"]["id"] if con_tipo else None, _uid_sesion(request),
+                                  filtros, len(datos["filas"]))
+    codigo = f"-{db.sin_tildes(datos['tipo']['codigo']).lower().replace(' ', '-')}" if con_tipo else ""
+    nombre = f"tramites{codigo}-{fechas.hoy_texto()}.csv"
+    contenido = "\ufeff" + salida.getvalue()
+    return BinResponse(contenido.encode("utf-8"), media_type="text/csv; charset=utf-8",
+                       headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
 @app.get("/admin/tramites-nuevos-cantidad")
@@ -4778,6 +5389,12 @@ def pantalla_notificaciones(request: Request):
         "sindicato": marca["nombre"],
         "marca": marca,
         "marca_plataforma": db.marca_plataforma(),
+        # El modelo de diseño de la persona (PLAN_TEMAS.md): es una pantalla
+        # más de la app del afiliado y tiene que verse como /app.
+        "apariencia": db.apariencia_de(sid, cuil),
+        # "Hoy" y "Ayer" de la línea de tiempo los dice el servidor (hora de
+        # Buenos Aires), no el reloj del teléfono.
+        "hoy": fechas.hoy_texto(),
     })
 
 
@@ -4873,6 +5490,9 @@ def pantalla_convenio(request: Request):
         "sindicato": sind.nombre if sind else "",
         "marca": db.marca_sindicato(sid),
         "marca_plataforma": db.marca_plataforma(),   # lo pide el encabezado común
+        "apariencia": db.apariencia_de(sid, cuil),   # el modelo de diseño de la persona
+        # El estado vacío ofrece preguntar por un trámite: solo si existe.
+        "tiene_tramites": db.modulo_habilitado(sid, "tramites"),
         "convenios": [c for c in db.convenios_del_sindicato(sid, solo_activos=True)
                       if c["fragmentos_vigentes"] > 0],
     })
@@ -5081,8 +5701,14 @@ async def api_enviar_tramite(request: Request):
                 errores.append(f'"{campo["etiqueta"]}": archivo vacío o supera los 10 MB.')
                 continue
             mime = ARCHIVO_MIMES_TRAMITE.get(f".{ext}", archivo.content_type or "application/octet-stream")
+            nombre_arch = archivo.filename
+            try:
+                datos, mime, nombre_arch = _adjunto_achicado(datos, mime, nombre_arch)
+            except ErrorImagen as e:
+                errores.append(f'"{campo["etiqueta"]}": {e.detail}')
+                continue
             respuestas.append({"campo_tramite_id": campo["id"], "archivo_datos": datos,
-                                "archivo_mime": mime, "archivo_nombre": archivo.filename})
+                                "archivo_mime": mime, "archivo_nombre": nombre_arch})
             continue
 
         valor = str(form.get(f'campo_{campo["id"]}') or "").strip()
@@ -5511,8 +6137,14 @@ async def api_enviar_tramite_empresa(request: Request):
                 errores.append(f'"{campo["etiqueta"]}": archivo vacío o supera los 10 MB.')
                 continue
             mime = ARCHIVO_MIMES_TRAMITE.get(f".{ext}", archivo.content_type or "application/octet-stream")
+            nombre_arch = archivo.filename
+            try:
+                datos, mime, nombre_arch = _adjunto_achicado(datos, mime, nombre_arch)
+            except ErrorImagen as e:
+                errores.append(f'"{campo["etiqueta"]}": {e.detail}')
+                continue
             respuestas.append({"campo_tramite_id": campo["id"], "archivo_datos": datos,
-                                "archivo_mime": mime, "archivo_nombre": archivo.filename})
+                                "archivo_mime": mime, "archivo_nombre": nombre_arch})
             continue
 
         valor = str(form.get(f'campo_{campo["id"]}') or "").strip()
@@ -5737,86 +6369,62 @@ def documentos_anteriores(convenio_id: int, request: Request, fecha: str = ""):
     return {"anteriores": db.documentos_anteriores_a(convenio_id, fecha)}
 
 
+def _conocidos_de_muestra(sid: int):
+    """Lo que el tapado sabe de los recibos de muestra: de la persona nada (se
+    tapa por patrones y rótulos) y del empleador sí, los CUITs del sindicato, que
+    es de lo que dependen los conceptos por empleador. None con el tapado apagado."""
+    return (None if preparacion.modo() == "apagado"
+            else preparacion.E.Conocidos(cuits=db.cuits_conocidos(sindicato_id=sid)))
+
+
+async def _leer_recibo_de_muestra(contenido: bytes, content_type: str, conocidos, sid: int):
+    """Lee UN recibo de muestra para aprender sus conceptos. Lo usan la pestaña
+    Aprendizaje del panel y la tarea asistida REC-04 de XSII: tapa lo que
+    identifica (mejor esfuerzo), lee con el modelo de recibos, rearma lo tapado y
+    deja el gasto en `UsoIA` como `aprendizaje`, también si la lectura falla
+    después de haberse pagado. Devuelve `(recibo, None)` o `(None, excepcion)`.
+    Un archivo que no se puede preparar (`ErrorApp`) se propaga: no hubo lectura.
+    No retiene ninguna sesión de base mientras espera a la IA."""
+    prep = await _preparar_para_ia(contenido, content_type, conocidos, sid, "aprendizaje")
+    try:
+        recibo, uso = await run_in_threadpool(extraer, contenido, content_type,
+                                              db.modelo_ia("recibos"), **_para_la_ia(prep))
+        if prep.tapado:
+            preparacion.rearmar_recibo(recibo, prep.analisis, None,
+                                       lambda cuit: db.razon_social_de_cuit(sid, cuit))
+    except Exception as e:
+        _registrar_uso_fallido(e, sid, "", "aprendizaje")
+        return None, e
+    db.registrar_uso_ia(sid, "", "aprendizaje",
+                        uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
+                        uso.get("duracion_ms", 0),
+                        uso.get("tokens_cache_lectura", 0), uso.get("tokens_cache_escritura", 0))
+    return recibo, None
+
+
 @app.post("/admin/aprender")
 async def aprender(request: Request, archivos: list[UploadFile] = File(...)):
     """Lee varios recibos (de uno o varios empleadores) y junta los conceptos
     nuevos, deduplicados por (código, CUIT del empleador) — el mismo código
-    crudo de dos empleadores distintos puede significar cosas distintas."""
+    crudo de dos empleadores distintos puede significar cosas distintas. Las
+    reglas viven en `conceptos_carga` (las comparte la asistida REC-04 de XSII)."""
     sid = exigir_sindicato(request)
     _exigir_modulo(sid, "recibos")
     conceptos_actuales = db.conceptos_como_dicts(sid)
-    genericos_actuales = [c for c in conceptos_actuales if not c.get("cuit_empleador")]
-    conocidos_sind = (None if preparacion.modo() == "apagado"
-                      else preparacion.E.Conocidos(cuits=db.cuits_conocidos(sindicato_id=sid)))
-    acumulados = {}
-    leidos, fallidos = 0, 0
+    conocidos_sind = _conocidos_de_muestra(sid)
+    recibos, fallidos = [], 0
 
     for archivo in archivos:
         contenido = await archivo.read()
-        # Recibos de otras personas: de la persona no se sabe nada, se tapa
-        # por patrones y rótulos. Del empleador sí: los CUITs del sindicato,
-        # que es de lo que dependen los conceptos por empleador.
-        prep = await _preparar_para_ia(contenido, archivo.content_type, conocidos_sind, sid, "aprendizaje")
-        try:
-            recibo, uso = await run_in_threadpool(extraer, contenido, archivo.content_type,
-                                                  db.modelo_ia("recibos"), **_para_la_ia(prep))
-            if prep.tapado:
-                preparacion.rearmar_recibo(recibo, prep.analisis, None,
-                                           lambda cuit: db.razon_social_de_cuit(sid, cuit))
-        except Exception as e:
-            _registrar_uso_fallido(e, sid, "", "aprendizaje")
+        recibo, error = await _leer_recibo_de_muestra(contenido, archivo.content_type, conocidos_sind, sid)
+        if error is not None:
             fallidos += 1
             continue
-        leidos += 1
-        db.registrar_uso_ia(sid, "", "aprendizaje",
-                             uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
-                             uso.get("duracion_ms", 0))
-        cuit_empleador = _norm_cuil((recibo.get("empleador") or {}).get("cuit")) or None
-        for n in detectar_nuevos(conceptos_actuales, recibo["lineas"], cuit_empleador):
-            clave = (n["codigo"], cuit_empleador or "")
-            if clave in acumulados:
-                acumulados[clave]["veces"] += 1
-            else:
-                acumulados[clave] = {**n, "veces": 1,
-                                      "cuit_empleador": cuit_empleador}
-
-    # Antes de que el admin apruebe el lote, avisar si alguna propuesta se
-    # parece a un concepto que YA está en el catálogo: darla de alta crearía
-    # un duplicado que después hay que ir a limpiar a mano.
-    for p in acumulados.values():
-        similar = buscar_similar(p["descripcion"], conceptos_actuales)
-        p["similar"] = {
-            "codigo": similar["concepto"]["codigo"],
-            "nombre": similar["concepto"]["nombre"],
-            "ratio": similar["ratio"],
-        } if similar else None
-        # Si la propuesta es específica de un empleador, además sugerir a qué
-        # concepto GENÉRICO parece corresponder — así la fórmula de siempre la
-        # controla sin que el admin tenga que ir a buscarlo a mano. Si la IA
-        # identificó un aporte de ley (jubilación/PAMI/obra social/cuota
-        # sindical) es una señal más fuerte que la similitud de texto: se usa
-        # primero, y solo se cae a la búsqueda por parecido si no aplica.
-        p["generico_sugerido"] = None
-        if p["cuit_empleador"]:
-            codigo_universal = CATEGORIAS_UNIVERSALES.get(p.get("categoria_universal"))
-            generico_universal = next(
-                (c for c in genericos_actuales if c["codigo"] == codigo_universal), None
-            ) if codigo_universal else None
-            if generico_universal:
-                p["generico_sugerido"] = {
-                    "codigo": generico_universal["codigo"], "nombre": generico_universal["nombre"],
-                }
-            else:
-                similar_generico = buscar_similar(p["descripcion"], genericos_actuales)
-                if similar_generico:
-                    p["generico_sugerido"] = {
-                        "codigo": similar_generico["concepto"]["codigo"],
-                        "nombre": similar_generico["concepto"]["nombre"],
-                    }
+        recibos.append(recibo)
 
     return {
-        "leidos": leidos, "fallidos": fallidos,
-        "propuestas": sorted(acumulados.values(), key=lambda x: -x["veces"]),
+        "leidos": len(recibos), "fallidos": fallidos,
+        "propuestas": conceptos_carga.proponer(conceptos_actuales, recibos),
     }
 
 
@@ -5824,39 +6432,20 @@ async def aprender(request: Request, archivos: list[UploadFile] = File(...)):
 def aprender_aplicar(request: Request, payload: dict):
     """Da de alta en lote los conceptos aprobados por el admin. Cada uno puede
     venir con cuit_empleador (propuesto en /admin/aprender) y codigo_generico
-    (que el admin haya confirmado o cambiado en la revisión del lote)."""
+    (que el admin haya confirmado o cambiado en la revisión del lote). Un CUIT
+    que no cumple el módulo 11 deja afuera a su concepto (lo valida
+    `conceptos_carga.aplicar`, que también usa la asistida REC-04)."""
     sid = exigir_sindicato(request)
     _exigir_modulo(sid, "recibos")
     aprobados = payload.get("aprobados", [])
-    altas = 0
-    # El CUIT del empleador lo propuso la IA leyendo recibos, y al aprobar el
-    # lote el concepto nace CONFIRMADO: es una puerta de alta como
-    # /admin/concepto (PLAN_CUIT_MOD11.md, D2). Un CUIT que no cumple el
-    # módulo 11 (casi siempre, un dígito mal leído) no entra: ese concepto
-    # queda afuera y se informa, para cargarlo a mano con el CUIT correcto.
-    cuit_invalidos = []
     with db.get_session() as s:
-        existentes = {(c.codigo, c.cuit_empleador or "") for c in s.exec(select(Concepto).where(
-            Concepto.sindicato_id == sid)).all()}
-        for c in aprobados:
-            if _cuit_mal(c.get("cuit_empleador", ""), opcional=True):
-                cuit_invalidos.append(c.get("codigo", ""))
-                continue
-            cuit_empleador = _norm_cuil(c.get("cuit_empleador", "")) or None
-            clave = (c["codigo"], cuit_empleador or "")
-            if clave not in existentes:
-                s.add(Concepto(
-                    sindicato_id=sid,
-                    codigo=c["codigo"], nombre=c["descripcion"], tipo=c["tipo"],
-                    remunerativo=c.get("remunerativo", True),
-                    alias=[c["descripcion"]], pendiente_revision=False,
-                    cuit_empleador=cuit_empleador,
-                    codigo_generico=(c.get("codigo_generico") or "").strip() or None,
-                ))
-                existentes.add(clave)
-                altas += 1
+        # El mismo candado que toma la carga de REC-04 sobre este sindicato: un aplicar del panel y
+        # una carga de XSII a la vez no pueden dar de alta dos veces el mismo concepto (la tabla no
+        # tiene un único por (sindicato, código, empleador)).
+        db.xsii_candado_de_sindicato(s, sid, "REC-04")
+        r = conceptos_carga.aplicar(s, sid, aprobados)
         s.commit()
-    return {"ok": True, "altas": altas, "cuit_invalidos": cuit_invalidos}
+    return {"ok": True, "altas": r["altas"], "cuit_invalidos": r["cuit_invalidos"]}
 
 
 # ================= Admin de plataforma =================
@@ -5872,11 +6461,21 @@ COOKIE_SINDICATO = "sesion_sindicato"
 COOKIE_PLATAFORMA = "sesion_plataforma"
 COOKIE_TRABAJADOR = "sesion_trabajador"
 COOKIE_EMPLEADOR = "sesion_empleador"
+# Fiesta de Fin de Año (PLAN_FIESTA.md): el afiliado que reserva y el personal
+# del sindicato que cobra la puerta. Dos cookies propias; ninguna abre /admin.
+COOKIE_FIESTA = "sesion_fiesta"
+COOKIE_FIESTA_OP = "sesion_fiesta_op"
+# Mesa de implementación (PLAN_IMPLEMENTACION.md, I2): el usuario del SINDICATO
+# en la herramienta. El equipo de Colm3na entra con su sesión de plataforma.
+COOKIE_IMPLEMENTACION = "sesion_implementacion"
 COOKIES_POR_ROL = {
     "sindicato": COOKIE_SINDICATO,
     "plataforma": COOKIE_PLATAFORMA,
     "trabajador": COOKIE_TRABAJADOR,
     "empleador": COOKIE_EMPLEADOR,
+    "fiesta": COOKIE_FIESTA,
+    "fiesta_op": COOKIE_FIESTA_OP,
+    "implementacion": COOKIE_IMPLEMENTACION,
 }
 
 
@@ -5961,15 +6560,22 @@ def plataforma(request: Request):
     if _pendiente_de_completar(request):     # primer ingreso sin terminar
         return RedirectResponse("/plataforma/completar", status_code=303)
     with db.get_session() as s:
-        sindicatos = s.exec(select(Sindicato).order_by(Sindicato.id)).all()
+        from sqlalchemy import func
+        # El logo y el contrato no se traen (son bytes diferidos): el sello de
+        # versión del logo y «¿tiene contrato?» los calcula la base.
+        filas = s.exec(select(Sindicato,
+                              func.coalesce(func.octet_length(Sindicato.logo_datos), 0),
+                              func.coalesce(func.octet_length(Sindicato.contrato_datos), 0))
+                       .order_by(Sindicato.id)).all()
         # contar usuarios por sindicato
         info = []
-        for sind in sindicatos:
+        for sind, logo_v, contrato_v in filas:
             n_users = len(s.exec(select(UsuarioSindicato).where(
                 UsuarioSindicato.sindicato_id == sind.id)).all())
             n_trab = len(s.exec(select(Trabajador).where(
                 Trabajador.sindicato_id == sind.id)).all())
-            info.append({"s": sind, "usuarios": n_users, "trabajadores": n_trab})
+            info.append({"s": sind, "usuarios": n_users, "trabajadores": n_trab,
+                         "logo_v": logo_v, "tiene_contrato": bool(contrato_v)})
     uso_ia = db.uso_ia_listado()
     topes = db.topes_listado()
     topes_json = [{"id": t.id, "vigencia_desde": t.vigencia_desde,
@@ -5999,7 +6605,10 @@ def plataforma(request: Request):
         "usos_ia": precios_ia.USOS,
         "recibos_sospechosos": db.recibos_sospechosos_listado(),
         "catalogo_modulos": MODULOS, "modulos_iniciales": MODULOS_INICIALES,
+        "convenios_grilla": convenio_fichas.convenios_disponibles(),
         "topes": topes, "topes_json": topes_json,
+        "es_superadmin": _es_superadmin_plataforma(request),
+        "apariencia": _apariencia_plataforma(request),
         "version": VERSION_PLATAFORMA, "fecha_version": FECHA_VERSION,
     })
 
@@ -6011,9 +6620,15 @@ def plataforma_inicio(request: Request):
             "request": request, "marca_plataforma": db.marca_plataforma()})
     if _pendiente_de_completar(request):
         return RedirectResponse("/plataforma/completar", status_code=303)
+    usuario = _usuario_plataforma_de_sesion(request)
     return templates.TemplateResponse("plataforma_portada.html", {
         "request": request, "marca_plataforma": db.marca_plataforma(),
         "es_superadmin": _es_superadmin_plataforma(request),
+        # "Tu cuenta" y "Tu modelo": el genérico de transición (uid 0) no
+        # tiene cuenta propia, así que no ve el selector.
+        "usuario_plataforma": usuario,
+        "apariencia": _apariencia_plataforma(request),
+        "temas_catalogo": temas.TEMAS,
         "version": VERSION_PLATAFORMA, "fecha_version": FECHA_VERSION,
     })
 
@@ -6068,6 +6683,8 @@ def _login_plataforma_nominal(usuario: str, clave: str, request: Request):
         return None
     if _clave_transitoria_vencida(fila.clave_vence):
         return "vencida"
+    if auth.necesita_rehash(fila.clave_hash):
+        _rehash_de_cuenta(db.UsuarioPlataforma, fila.id, clave)
     token = auth.crear_sesion("plataforma", id_usuario=fila.id, ident=fila.usuario)
     db.registrar_acceso("plataforma")
     db.registrar_log_plataforma("login", fila.usuario, ip=_ip_de(request))
@@ -6122,12 +6739,25 @@ def _clave_debil(nueva: str, clave_hash_actual: str) -> str | None:
 _RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+def _sin_clave_vigente():
+    """Una cuenta de plataforma sin clave vigente (`clave_hash` vacío) no puede
+    elegir una desde una sesión que ya tenía abierta: la primera clave la pone
+    un superadmin o la consola del servidor. Se cierra la sesión y vuelve al
+    ingreso. Falla cerrado: completar la cuenta exige haber entrado con una
+    clave que siga valiendo."""
+    resp = RedirectResponse("/plataforma", status_code=303)
+    resp.delete_cookie(COOKIE_PLATAFORMA)
+    return resp
+
+
 @app.get("/plataforma/completar", response_class=HTMLResponse)
 def plataforma_completar(request: Request):
     fila = _pendiente_de_completar(request)
     if not fila:
         # Sin sesión nominal pendiente: al panel (o al login si no hay sesión).
         return RedirectResponse("/plataforma/inicio", status_code=303)
+    if not fila.clave_hash:
+        return _sin_clave_vigente()
     return templates.TemplateResponse("plataforma_completar.html", {
         "request": request, "marca_plataforma": db.marca_plataforma(), "u": fila})
 
@@ -6140,6 +6770,8 @@ def plataforma_completar_guardar(
     fila = _pendiente_de_completar(request)
     if not fila:
         return RedirectResponse("/plataforma/inicio", status_code=303)
+    if not fila.clave_hash:
+        return _sin_clave_vigente()
 
     def _volver(msg, codigo=""):
         return templates.TemplateResponse("plataforma_completar.html", {
@@ -6211,6 +6843,28 @@ def _quien_plataforma(request: Request) -> str:
     return u.usuario if u else "generico"
 
 
+def _apariencia_plataforma(request: Request) -> dict:
+    """El modelo de diseño con que se pinta el panel de plataforma para quien
+    mira (PLAN_TEMAS.md): el suyo o el por defecto, y siempre la paleta de
+    Colm3na."""
+    ses = sesion_actual(request, "plataforma") or {}
+    return db.apariencia_plataforma(ses.get("uid"))
+
+
+@app.post("/plataforma/apariencia/mia")
+def plataforma_apariencia_mia(request: Request, tema: str = Form("")):
+    """El usuario de plataforma elige su modelo de diseño: vive en su fila de
+    UsuarioPlataforma. "" vuelve al por defecto. El genérico de transición no
+    tiene fila donde guardarlo."""
+    exigir_plataforma(request)
+    ses = sesion_actual(request, "plataforma") or {}
+    if not ses.get("uid"):
+        raise HTTPException(400, "El usuario genérico no guarda un modelo propio.")
+    if not db.guardar_tema_plataforma(ses["uid"], tema):
+        raise HTTPException(400, "Ese modelo no existe.")
+    return {"ok": True, "tema": temas.tema_valido(tema) or ""}
+
+
 @app.get("/plataforma/usuarios", response_class=HTMLResponse)
 def plataforma_usuarios(request: Request):
     if not sesion_actual(request, "plataforma"):
@@ -6221,9 +6875,104 @@ def plataforma_usuarios(request: Request):
         raise HTTPException(403, "Solo un superadmin puede ver esta sección.")
     return templates.TemplateResponse("plataforma_usuarios.html", {
         "request": request, "marca_plataforma": db.marca_plataforma(),
+        "es_superadmin": True,
+        "apariencia": _apariencia_plataforma(request),
+        "version": VERSION_PLATAFORMA, "fecha_version": FECHA_VERSION,
         "usuarios": db.listar_usuarios_plataforma(),
         "aviso": request.query_params.get("aviso", ""),
     })
+
+
+@app.get("/plataforma/prueba-lectura")
+def plataforma_prueba_lectura(request: Request, base: str = Query(""), primario: str = Query(""),
+                              acento: str = Query(""), apoyo: str = Query("")):
+    """La prueba de lectura de los colores de un sindicato (PLAN_TEMAS.md, D4),
+    para la ficha del sindicato en plataforma: la misma que ve el Super Admin
+    en la pestaña Apariencia."""
+    exigir_plataforma(request)
+    return {"avisos": temas.prueba_de_lectura(base, primario, acento, apoyo)}
+
+
+async def _normalizar_foto_subida(archivo: UploadFile) -> dict:
+    """Lee y normaliza (gris + color, `fotos_tema.normalizar`) la foto que
+    llegó en un formulario. Una foto que no sirve es un 400 con el motivo,
+    nunca un 500. Lo usan las dos puertas de fotos de portada: la biblioteca
+    de plataforma y las fotos propias del sindicato en Apariencia."""
+    try:
+        return fotos_tema.normalizar(await archivo.read())
+    except fotos_tema.FotoInvalida as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/plataforma/fotos-tema")
+def plataforma_fotos_tema(request: Request, tema: str = Query(temas.TEMA_DEFECTO)):
+    """La biblioteca GLOBAL de fotos de un modelo, sin los bytes (las propias
+    de cada sindicato no entran: son de ellos)."""
+    exigir_plataforma(request)
+    if temas.tema_valido(tema) is None:
+        raise HTTPException(400, "Ese modelo no existe.")
+    return {"tema": tema, "fotos": db.fotos_de_tema(tema)}
+
+
+@app.post("/plataforma/fotos-tema")
+async def plataforma_fotos_tema_subir(request: Request, tema: str = Form(...),
+                                      archivo: UploadFile = File(...), descripcion: str = Form(""),
+                                      foco_x: float = Form(0.5), foco_y: float = Form(0.5)):
+    """Sube una foto a la biblioteca de un modelo: se normaliza acá (gris,
+    niveles y brillo parejos) y queda como borrador hasta publicarla."""
+    exigir_plataforma(request)
+    if temas.tema_valido(tema) is None:
+        raise HTTPException(400, "Ese modelo no existe.")
+    normalizada = await _normalizar_foto_subida(archivo)
+    fid = db.crear_foto_tema(temas.tema_valido(tema), normalizada, descripcion,
+                             _quien_plataforma(request), foco_x, foco_y)
+    db.registrar_log_plataforma("foto_tema_alta", _quien_plataforma(request), objetivo=str(fid),
+                                ip=_ip_de(request), detalle=f"tema={tema}")
+    return {"ok": True, "id": fid, "ancho": normalizada["ancho"], "alto": normalizada["alto"]}
+
+
+@app.post("/plataforma/fotos-tema/{foto_id}")
+def plataforma_fotos_tema_editar(request: Request, foto_id: int, descripcion: str = Form(None),
+                                 foco_x: float = Form(None), foco_y: float = Form(None),
+                                 publicada: str = Form(None), todos_los_sindicatos: str = Form(None),
+                                 sindicatos: list[str] = Form(None)):
+    """Descripción, punto de interés, publicación y para qué sindicatos."""
+    exigir_plataforma(request)
+    campos = {k: v for k, v in {"descripcion": descripcion, "foco_x": foco_x, "foco_y": foco_y,
+                                "sindicatos": sindicatos}.items() if v is not None}
+    for k, v in (("publicada", publicada), ("todos_los_sindicatos", todos_los_sindicatos)):
+        if v is not None:
+            campos[k] = v in ("1", "true", "on", "si", "sí")
+    if not db.editar_foto_tema(foto_id, **campos):
+        raise HTTPException(404, "Sin foto")
+    db.registrar_log_plataforma("foto_tema_edicion", _quien_plataforma(request), objetivo=str(foto_id),
+                                ip=_ip_de(request), detalle=",".join(sorted(campos)))
+    return {"ok": True}
+
+
+@app.post("/plataforma/fotos-tema/{foto_id}/archivo")
+async def plataforma_fotos_tema_reemplazar(request: Request, foto_id: int,
+                                           archivo: UploadFile = File(...)):
+    """Vuelve a subir el archivo de una foto que ya existe: las de antes del
+    2026-10-29 no tienen versión en color. Se normaliza igual que una nueva;
+    el id, el foco, la publicación y la disponibilidad quedan como estaban."""
+    exigir_plataforma(request)
+    normalizada = await _normalizar_foto_subida(archivo)
+    if not db.reemplazar_archivo_foto_tema(foto_id, normalizada):
+        raise HTTPException(404, "Sin foto")
+    db.registrar_log_plataforma("foto_tema_archivo", _quien_plataforma(request), objetivo=str(foto_id),
+                                ip=_ip_de(request))
+    return {"ok": True, "id": foto_id, "ancho": normalizada["ancho"], "alto": normalizada["alto"]}
+
+
+@app.post("/plataforma/fotos-tema/{foto_id}/borrar")
+def plataforma_fotos_tema_borrar(request: Request, foto_id: int):
+    exigir_plataforma(request)
+    if not db.borrar_foto_tema(foto_id):
+        raise HTTPException(404, "Sin foto")
+    db.registrar_log_plataforma("foto_tema_baja", _quien_plataforma(request), objetivo=str(foto_id),
+                                ip=_ip_de(request))
+    return {"ok": True}
 
 
 @app.post("/plataforma/usuarios")
@@ -6290,9 +7039,15 @@ def plataforma_usuarios_resetear(uid: int, request: Request, clave_transitoria: 
 
 
 @app.post("/plataforma/config")
-def plataforma_config(request: Request, tope_sindical_pct: float = Form(...)):
+def plataforma_config(request: Request, tope_sindical_pct: str = Form(...)):
+    """El tope sindical se escribe con coma, como en Argentina ("2,5"); se
+    acepta también con punto. Algo que no es un número no se guarda."""
     exigir_plataforma(request)
-    db.set_tope_sindical(tope_sindical_pct)
+    try:
+        valor = float((tope_sindical_pct or "").strip().replace(",", "."))
+    except ValueError:
+        return RedirectResponse("/plataforma?error=tope#config", status_code=303)
+    db.set_tope_sindical(valor)
     return RedirectResponse("/plataforma?config=ok", status_code=303)
 
 
@@ -6317,7 +7072,9 @@ def plataforma_modelos_ia(request: Request,
                           modelo_recibos: str = Form(""),
                           modelo_convenio: str = Form(""),
                           modelo_asistente: str = Form(""),
-                          modelo_asistente_tramites: str = Form("")):
+                          modelo_asistente_tramites: str = Form(""),
+                          modelo_grilla_salarial: str = Form(""),
+                          modelo_xsii: str = Form("")):
     """Qué modelo de Anthropic usa cada parte de la app. Solo plataforma: la
     API la paga la plataforma, no el sindicato, y un cambio acá vale para
     todos los sindicatos a la vez.
@@ -6328,7 +7085,9 @@ def plataforma_modelos_ia(request: Request,
     exigir_plataforma(request)
     db.set_modelos_ia({"recibos": modelo_recibos, "convenio": modelo_convenio,
                        "asistente": modelo_asistente,
-                       "asistente_tramites": modelo_asistente_tramites})
+                       "asistente_tramites": modelo_asistente_tramites,
+                       "grilla_salarial": modelo_grilla_salarial,
+                       "xsii": modelo_xsii})
     return RedirectResponse("/plataforma?config=ok#usoia-modelos", status_code=303)
 
 
@@ -6423,6 +7182,8 @@ async def plataforma_probar_modelos(request: Request,
     leer = extraer_aportes if tipo == "aportes" else extraer
     try:
         imagen = await run_in_threadpool(preparar_imagen, contenido, archivo.content_type)
+    except imagenes.FormatoNoAdmitido:
+        raise ErrorApp("E-IMAGEN-02")
     except Exception as e:
         # Un PDF ilegible falla acá, antes de gastar un solo crédito.
         print(f"[banco de pruebas] no se pudo preparar el archivo: {type(e).__name__}: {e}")
@@ -6474,7 +7235,8 @@ async def plataforma_probar_modelos(request: Request,
             continue
         datos, uso = r
         db.registrar_uso_ia(None, "", "prueba", uso["modelo"], uso["tokens_entrada"],
-                            uso["tokens_salida"], uso.get("duracion_ms", 0))
+                            uso["tokens_salida"], uso.get("duracion_ms", 0),
+                        uso.get("tokens_cache_lectura", 0), uso.get("tokens_cache_escritura", 0))
         if es_tapado:
             # Lo que se le tapó vuelve con lo leído acá, como en las rutas de
             # verdad: la comparación es contra el recibo tal como lo usa la app.
@@ -6589,11 +7351,14 @@ async def plataforma_marca(
     color_primario: str = Form("#152238"), color_secundario: str = Form("#1a7a6b"),
     color_acento: str = Form("#b23a2e"), logo: UploadFile = File(None),
     logo_oscuro: UploadFile = File(None),
-    portada_clara: bool = Form(False),
 ):
     """Marca de 'Mi Trabajo' (logins y panel de plataforma) — mismo patrón que
     la marca de un sindicato, pero para la plataforma misma. Dos logos: uno
-    para fondo claro (logins) y uno para fondo oscuro (encabezados)."""
+    para fondo claro (logins) y uno para fondo oscuro (encabezados).
+
+    Ya no recibe «Portada clara» (auditoría R2-03, 2026-10-25): con los dos
+    modelos de diseño la portada la define el modelo que elige cada persona,
+    y la casilla no cambiaba nada. La columna sigue en la base, sin uso."""
     exigir_plataforma(request)
     logo_datos, logo_mime, logo_flag = (None, "", "")
     if logo and logo.filename:
@@ -6601,9 +7366,30 @@ async def plataforma_marca(
     logo_datos_osc, logo_mime_osc, logo_flag_osc = (None, "", "")
     if logo_oscuro and logo_oscuro.filename:
         logo_datos_osc, logo_mime_osc, logo_flag_osc = _leer_logo(logo_oscuro)
+    # Se sube UNA versión a color y el sistema arma la otra (silueta blanca para
+    # fondo oscuro, silueta del color más oscuro de la marca para fondo claro).
+    # Solo reemplaza lo que él mismo generó antes ("auto…") o lo que está vacío:
+    # una versión subida a mano nunca se pisa.
+    actual = db.marca_plataforma() or {}
+    oscuro_de_marca = logos.color_mas_oscuro([color_primario, color_secundario, color_acento])
+
+    def _reemplazable(flag: str) -> bool:
+        return not flag or flag.startswith("auto")
+
+    if logo_datos and not logo_datos_osc and _reemplazable(actual.get("logo_oscuro") or ""):
+        base = logos.recortar(logo_datos, logo_mime)
+        gen = logos.monocromo(*base, "#ffffff")
+        if gen[0] is not base[0]:
+            logo_datos_osc, logo_mime_osc, logo_flag_osc = gen[0], gen[1], "auto.png"
+    elif logo_datos_osc and not logo_datos and _reemplazable(actual.get("logo") or ""):
+        base = logos.recortar(logo_datos_osc, logo_mime_osc)
+        gen = logos.monocromo(*base, oscuro_de_marca)
+        if gen[0] is not base[0]:
+            logo_datos, logo_mime, logo_flag = gen[0], gen[1], "auto.png"
     db.set_marca_plataforma(color_primario, color_secundario, color_acento,
-                             logo_datos, logo_mime, logo_flag, portada_clara,
-                             logo_datos_osc, logo_mime_osc, logo_flag_osc)
+                             logo_datos, logo_mime, logo_flag,
+                             logo_datos_oscuro=logo_datos_osc, logo_mime_oscuro=logo_mime_osc,
+                             logo_oscuro_flag=logo_flag_osc)
     return RedirectResponse("/plataforma?marca=ok", status_code=303)
 
 
@@ -6627,11 +7413,10 @@ async def plataforma_alta_sindicato(
     color_destacado: str = Form("#E5188F"),
     logo: UploadFile = File(None), firma: UploadFile = File(None),
     modulos_habilitados: list[str] = Form(default=[]),
-    portada_clara: bool = Form(False),
-    admin_portada_clara: bool = Form(False),
     clausula_confidencialidad: bool = Form(False),
     acepta_mail_declarado: bool = Form(False),
     contrato: UploadFile = File(None),
+    convenio_grilla: str = Form(""),
 ):
     exigir_plataforma(request)
     color_base = color_base or "#0f1b2d"
@@ -6651,7 +7436,7 @@ async def plataforma_alta_sindicato(
         logo_datos, logo_mime, logo_flag = _leer_logo(logo)
     firma_datos, firma_mime, firma_flag = (None, "", "")
     if firma and firma.filename:
-        firma_datos, firma_mime, firma_flag = _leer_logo(firma)
+        firma_datos, firma_mime, firma_flag = _leer_logo(firma, "firma")
     with db.get_session() as s:
         sind = Sindicato(
             nombre=nombre, descripcion=descripcion, slug=slug,
@@ -6665,9 +7450,9 @@ async def plataforma_alta_sindicato(
             color_base=color_base,
             color_destacado=color_destacado or "#E5188F",
             modulos_habilitados=modulos_validos,
-            portada_clara=portada_clara,
-            admin_portada_clara=admin_portada_clara,
             acepta_mail_declarado=acepta_mail_declarado,
+            # Un valor fuera del catálogo de convenios no se guarda (D43).
+            convenio_grilla=convenio_grilla if convenio_fichas.existe(convenio_grilla) else "",
         )
         if not _aplicar_contrato_y_clausula(request, sind, contrato_leido,
                                             clausula_confidencialidad):
@@ -6776,7 +7561,7 @@ def _exigir_dashboard_detalle(request: Request) -> int:
 
 
 # Cupo del Panel Sindical: cuántos endpoints de agregados corren a la vez en
-# este proceso. Cada refresco del panel dispara ~13 requests (dashboard.js) y el
+# este proceso. Cada refresco del panel dispara ~13 requests (static/panel_v2/) y el
 # navegador solo cancela del lado del cliente: el servidor termina cada query
 # igual. Sin cupo, una ráfaga de filtros ocupaba los 40 hilos del threadpool
 # -- que comparten el login, la app del trabajador y todo lo demás -- y la app
@@ -7107,22 +7892,23 @@ def dashboard_catalogo_filtros(request: Request):
     }
 
 
-def _leer_logo(archivo: UploadFile):
-    """Lee el logo subido y devuelve (datos, mime, nombre_flag).
-    Guarda el binario en la base (Opción B), no en el disco efímero.
-    Acepta PNG y formatos de imagen compatibles."""
+def _leer_logo(archivo: UploadFile, perfil: str = "logo"):
+    """Lee una imagen subida y devuelve (datos, mime, nombre_flag): siempre
+    pasa por `imagenes.achicar` con el `perfil` que corresponda (logo,
+    firma, publicacion), así lo que se guarda en la base ya viene achicado y
+    en webp (el SVG solo en `logo`, tal cual). Extensión desconocida o
+    archivo vacío devuelven (None, "", ""); una imagen que no sirve levanta
+    ErrorImagen (400 / aviso en pantalla)."""
     import os
     ext = os.path.splitext(archivo.filename)[1].lower()
-    mimes = {
-        ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-        ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml",
-    }
-    if ext not in mimes:
+    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"):
         return None, "", ""
     datos = archivo.file.read()
     if not datos:
         return None, "", ""
-    return datos, mimes[ext], f"logo{ext}"
+    r = _achicar_o_error(datos, perfil, archivo.filename)
+    nueva = ".svg" if r["mime"] == imagenes.MIME_SVG else ".webp"
+    return r["datos"], r["mime"], f"logo{nueva}"
 
 
 CONTRATO_MIMES = {".pdf": "application/pdf", ".png": "image/png",
@@ -7158,8 +7944,16 @@ def _aplicar_contrato_y_clausula(request: Request, sind: Sindicato, contrato_lei
     otra vez no reescribe la fecha), y se borran al desmarcarla."""
     if contrato_leido:
         sind.contrato_datos, sind.contrato_mime, sind.contrato_nombre = contrato_leido
-    if aceptada and not sind.contrato_datos:
-        return False
+    if aceptada and not contrato_leido:
+        # Sin contrato nuevo, «¿ya hay uno cargado?» se pregunta por su largo:
+        # leer `sind.contrato_datos` traería el PDF entero (columna diferida).
+        from sqlalchemy import func
+        from sqlalchemy.orm import object_session
+        largo = object_session(sind).exec(
+            select(func.coalesce(func.octet_length(Sindicato.contrato_datos), 0))
+            .where(Sindicato.id == sind.id)).one()
+        if not largo:
+            return False
     fila = _usuario_plataforma_de_sesion(request)
     quien = fila.usuario if fila else "generico"
     if aceptada and not sind.clausula_confidencialidad:
@@ -7198,13 +7992,16 @@ def plataforma_ver_contrato(request: Request, sindicato_id: int):
 def plataforma_alta_usuario(
     request: Request,
     sindicato_id: int = Form(...), usuario: str = Form(...),
-    nombre: str = Form(""), clave_inicial: str = Form(...),
+    nombre: str = Form(""), clave_inicial: str = Form(...), mail: str = Form(""),
 ):
     exigir_plataforma(request)
     # El CUIL del primer admin nace acá: con su verificador, y antes de
     # escribir nada.
     if _cuil_mal(usuario):
         return RedirectResponse("/plataforma?error=cuil#admin", status_code=303)
+    mail = (mail or "").strip()
+    if mail and not correo.destino_valido(mail):
+        return RedirectResponse("/plataforma?error=mail#admin", status_code=303)
     with db.get_session() as s:
         s.add(UsuarioSindicato(
             sindicato_id=sindicato_id, usuario=_norm_cuil(usuario), nombre=nombre,
@@ -7217,7 +8014,22 @@ def plataforma_alta_usuario(
         ))
         s.commit()
     db.sincronizar_por_cuil(sindicato_id, _norm_cuil(usuario))
+    # Mail opcional del administrador (para entrar con Google): a la cuenta de
+    # la persona, solo si todavía no tenía uno.
+    db.guardar_mail_panel(_norm_cuil(usuario), mail, solo_si_vacio=True)
     return RedirectResponse("/plataforma", status_code=303)
+
+
+def _modulos_tras_editar(actuales, tildados: list, ofrecidos: list) -> list:
+    """Los módulos de un sindicato después de guardar su ficha. Solo cambian
+    los que el formulario MOSTRÓ (`ofrecidos`, una casilla oculta por
+    módulo): uno que no figuraba -- una pantalla abierta antes de que ese
+    módulo existiera -- queda como estaba. Antes se reemplazaba la lista
+    entera y así se perdió «Tu día» en La Bancaria (2026-10-24). Un
+    formulario sin `ofrecidos` (de una versión anterior) no apaga nada."""
+    ofrecidos, actuales = set(ofrecidos), [m for m in (actuales or []) if m in MODULOS]
+    quedan = [m for m in actuales if m in tildados or not ofrecidos or m not in ofrecidos]
+    return quedan + [m for m in tildados if m not in quedan]
 
 
 @app.post("/plataforma/sindicato/editar")
@@ -7232,11 +8044,11 @@ async def plataforma_editar_sindicato(
     logo: UploadFile = File(None),
     firma: UploadFile = File(None),
     modulos_habilitados: list[str] = Form(default=[]),
-    portada_clara: bool = Form(False),
-    admin_portada_clara: bool = Form(False),
+    modulos_ofrecidos: list[str] = Form(default=[]),
     clausula_confidencialidad: bool = Form(False),
     acepta_mail_declarado: bool = Form(False),
     contrato: UploadFile = File(None),
+    convenio_grilla: str | None = Form(None),
 ):
     exigir_plataforma(request)
     color_base = color_base or "#0f1b2d"
@@ -7262,16 +8074,19 @@ async def plataforma_editar_sindicato(
             sind.color_acento = color_acento or "#b23a2e"
             sind.color_base = color_base
             sind.color_destacado = color_destacado or "#E5188F"
-            sind.modulos_habilitados = modulos_validos
-            sind.portada_clara = portada_clara
-            sind.admin_portada_clara = admin_portada_clara
+            sind.modulos_habilitados = _modulos_tras_editar(
+                sind.modulos_habilitados, modulos_validos, modulos_ofrecidos)
             sind.acepta_mail_declarado = acepta_mail_declarado
+            # None = el formulario no traía el selector: no se toca. "" = Ninguno.
+            # Un valor fuera del catálogo de convenios no se guarda (D43).
+            if convenio_grilla is not None and (convenio_grilla == "" or convenio_fichas.existe(convenio_grilla)):
+                sind.convenio_grilla = convenio_grilla
             if logo and logo.filename:
                 datos, mime, flag = _leer_logo(logo)
                 if datos:
                     sind.logo_datos, sind.logo_mime, sind.logo = datos, mime, flag
             if firma and firma.filename:
-                datos, mime, flag = _leer_logo(firma)
+                datos, mime, flag = _leer_logo(firma, "firma")
                 if datos:
                     sind.firma_datos, sind.firma_mime, sind.firma = datos, mime, flag
             if not _aplicar_contrato_y_clausula(request, sind, contrato_leido,
@@ -7292,6 +8107,7 @@ def plataforma_borrar_sindicato(request: Request, id: int = Form(...)):
         for r in s.exec(select(Reporte).where(Reporte.sindicato_id == id)).all(): s.delete(r)
         for t in s.exec(select(Trabajador).where(Trabajador.sindicato_id == id)).all(): s.delete(t)
         for u in s.exec(select(UsuarioSindicato).where(UsuarioSindicato.sindicato_id == id)).all(): s.delete(u)
+        for ft in s.exec(select(db.FotoTema).where(db.FotoTema.sindicato_id == id)).all(): s.delete(ft)
         sind = s.get(Sindicato, id)
         if sind: s.delete(sind)
         s.commit()
@@ -7339,7 +8155,9 @@ def plataforma_reset_clave(
             # sindicatos en los que trabaja.
             u = s.exec(select(UsuarioSindicato).where(UsuarioSindicato.cuil == ident)).first()
             if u:
-                db.fijar_clave_panel(ident, hasheada, debe_cambiar=False)
+                # La escribió plataforma, no la persona: es transitoria y el
+                # próximo ingreso al panel obliga a elegir una propia.
+                db.fijar_clave_panel(ident, hasheada, debe_cambiar=True)
                 return RedirectResponse("/plataforma?reset=ok", status_code=303)
         elif tipo == "trabajador":
             # Desde que la fila de la persona nace con el alta del padrón, un
@@ -7366,10 +8184,7 @@ def _fecha_formulario(valor: str):
     fechas del padrón (PLAN_LISTAS_VALIDACIONES.md, D4) pasan por acá en las
     cinco puertas por las que entran, así una fecha ilegible se rechaza en
     la puerta y no se guarda como texto cualquiera."""
-    v = (valor or "").strip()
-    if not v:
-        return ""
-    return listas_mod.normalizar_fecha(v)
+    return listas_mod.fecha_formulario(valor)
 
 
 def _norm_cuil(cuil: str) -> str:
@@ -7512,7 +8327,8 @@ def ingresar(request: Request):
     filtro por zona."""
     return templates.TemplateResponse("trabajador_login.html", {
         "request": request, "marca_plataforma": db.marca_plataforma(),
-        "provincias": db.PROVINCIAS_AR, "clave_minima": CLAVE_MINIMA})
+        "provincias": db.PROVINCIAS_AR, "clave_minima": CLAVE_MINIMA,
+        "google_activo": google_auth.configurado()})
 
 
 def _abrir_sesion_trabajador(cuil: str, cuenta_id: int):
@@ -7533,6 +8349,21 @@ def _abrir_sesion_trabajador(cuil: str, cuenta_id: int):
     return resp
 
 
+def _rehash_si_hace_falta(s, fila, clave: str) -> None:
+    """Tras un login exitoso, pasa la clave guardada al costo vigente
+    (PBKDF2 300.000) si estaba a otro. Misma sesión de base del login."""
+    if fila is not None and auth.necesita_rehash(fila.clave_hash):
+        fila.clave_hash = auth.hashear_clave(clave)
+        s.add(fila)
+        s.commit()
+
+
+def _rehash_de_cuenta(modelo, id_, clave: str) -> None:
+    """Igual, para los logins que no tienen sesión abierta en ese punto."""
+    with db.get_session() as s:
+        _rehash_si_hace_falta(s, s.get(modelo, id_), clave)
+
+
 @app.post("/trabajador/login")
 def trabajador_login(request: Request, cuil: str = Form(...), clave: str = Form(...)):
     if _login_bloqueado(request):
@@ -7543,6 +8374,7 @@ def trabajador_login(request: Request, cuil: str = Form(...), clave: str = Form(
         if not cuenta or not auth.verificar_clave(clave, cuenta.clave_hash):
             _login_fallo(request)
             return RedirectResponse("/ingresar?error=login", status_code=303)
+        _rehash_si_hace_falta(s, cuenta, clave)
         cuenta_id = cuenta.id   # capturar el id ANTES de cerrar la sesión
         temporal = bool(cuenta.clave_temporal)
     _login_ok(request)
@@ -7947,6 +8779,13 @@ def trabajador_registro(request: Request, cuil: str = Form(...), clave: str = Fo
     return resp
 
 
+def _grilla_convenio_disponible(sid: int) -> bool:
+    """La pestaña «Grilla salarial y convenio» existe solo con el módulo
+    prendido Y un convenio asignado que exista (D43)."""
+    return bool(sid and db.modulo_habilitado(sid, "grilla_convenio")
+                and convenio_fichas.existe(db.convenio_grilla_de(sid)))
+
+
 @app.get("/app", response_class=HTMLResponse)
 def app_trabajador(request: Request):
     """La app del trabajador. Si está en varios sindicatos y no eligió, muestra el selector."""
@@ -7985,8 +8824,10 @@ def app_trabajador(request: Request):
                 sid_activo, seccional_id=db.seccional_de_trabajador(cuil, sid_activo))),
             "modulos": _modulos_de(sid_activo),
             "encuestas_ayuda": encuestas.AYUDA_POR_TIPO,
-            "tiene_foto_perfil": bool(db.foto_trabajador(cuil)),
+            "tiene_foto_perfil": db.tiene_foto_trabajador(cuil),
             "tramites_novedades": db.contar_tramites_con_novedades(cuil, sid_activo),
+            "apariencia": db.apariencia_de(sid_activo, cuil),
+            "grilla_convenio_disponible": _grilla_convenio_disponible(sid_activo),
         }
         # El QR (y la verificación pública que hay detrás) solo tiene sentido
         # una vez que el sindicato generó el código real de la credencial.
@@ -8027,8 +8868,14 @@ def app_portada(request: Request):
         credencial = db.credencial_de(cuil, sid_activo) or {}
         nombre_trab = db.nombre_trabajador(cuil, sid_activo)
         seccional_id = db.seccional_de_trabajador(cuil, sid_activo)
+        apariencia = db.apariencia_de(sid_activo, cuil)
         return templates.TemplateResponse("portada.html", {
             "request": request, "sindicato": marca["nombre"], "marca": marca,
+            "apariencia": apariencia,
+            "foto_portada": _url_foto_portada(sid_activo, apariencia["tema"]),
+            # Cuánto color muestran las fotos de noticias y beneficios en la
+            # tapa y el carrusel (fotos_tema.SATURACIONES, 2026-10-29).
+            "sat_publicaciones": db.saturacion_publicaciones_de(sid_activo, apariencia["tema"]),
             "marca_plataforma": db.marca_plataforma(),
             "cuil": cuil, "nombre_trab": nombre_trab,
             "primer_nombre": (nombre_trab or "").split(" ")[0] or "Trabajador",
@@ -8044,7 +8891,7 @@ def app_portada(request: Request):
             "mi_seccional": (db.seccional_del_sindicato(sid_activo, seccional_id)
                              if seccional_id else None),
             "etiquetas_precision": geo.ETIQUETAS_PRECISION,
-            "tiene_foto_perfil": bool(db.foto_trabajador(cuil)),
+            "tiene_foto_perfil": db.tiene_foto_trabajador(cuil),
             # Lo que la tarjeta principal de la portada dice de verdad:
             # cuántos recibos verificó este año y cómo salió el último.
             "recibos_resumen": db.resumen_recibos_trabajador(cuil, sid_activo),
@@ -8055,6 +8902,7 @@ def app_portada(request: Request):
             "encuestas_pendientes": db.contar_encuestas_pendientes(cuil, sid_activo)
                                     if "encuestas" in _modulos_de(sid_activo) else 0,
             "modulos": _modulos_de(sid_activo),
+            "grilla_convenio_disponible": _grilla_convenio_disponible(sid_activo),
             # Tarjeta no bloqueante "Confirmá tu mail" para las cuentas de nivel 1.
             "aviso_mail": _aviso_mail_de(cuil),
             "version": VERSION_TRABAJADOR, "fecha_version": FECHA_VERSION,
@@ -8063,6 +8911,72 @@ def app_portada(request: Request):
     return templates.TemplateResponse("elegir_sindicato.html", {
         "request": request, "sindicatos": sinds, "marca_plataforma": db.marca_plataforma(),
     })
+
+
+def _sindicato_activo_trabajador(request: Request, cuil: str):
+    """El sindicato activo del afiliado: el único que tiene, o el que eligió
+    (cookie `sind_elegido`, validada contra los suyos). None si tiene varios
+    y no eligió."""
+    sinds = db.sindicatos_de_cuil(cuil)
+    if len(sinds) == 1:
+        return sinds[0]["id"]
+    elegido = request.cookies.get("sind_elegido", "")
+    return next((sd["id"] for sd in sinds if str(sd["id"]) == elegido), None)
+
+
+@app.get("/api/tu-dia")
+def api_tu_dia(request: Request):
+    """«Tu día» (docs/chat/2026-10-24-pedido-tu-dia.md): el clima de su
+    localidad, la hora de Buenos Aires y los ítems que rotan, según lo que
+    prendió su sindicato (`tu_dia.py`, `tu_dia_fuentes.py`). Lo pide el
+    navegador DESPUÉS de dibujar la portada. Sesión del afiliado y módulo
+    `tu_dia`; el sindicato sale de la sesión, nunca de un parámetro. Un
+    servicio de afuera que falla deja su pieza en null, nunca un 500. La
+    respuesta no trae coordenadas."""
+    cuil = _cuil_seguro(request)
+    if not sesion_actual(request, "trabajador") or not cuil:
+        raise HTTPException(401, "Sin sesión")
+    sid = _sindicato_activo_trabajador(request, cuil)
+    if not sid:
+        raise HTTPException(403, "Elegí tu sindicato")
+    _exigir_modulo(sid, "tu_dia")
+    config = tu_dia.config_efectiva(db.tu_dia_de(sid))
+    perfil = db.perfil_trabajador(cuil, sid) or {}
+    sec_id = db.seccional_de_trabajador(cuil, sid)
+    seccional = db.seccional_del_sindicato(sid, sec_id) if sec_id else None
+    lat, lon, localidad = tu_dia_fuentes.ubicacion(perfil, seccional)
+    clima = tu_dia_fuentes.clima(lat, lon) if lat is not None else None
+    if clima:
+        clima["localidad"] = localidad
+        clima["fuente"] = tu_dia_fuentes.ATRIBUCION_CLIMA
+        clima["url"] = tu_dia_fuentes.URL_CLIMA
+    hoy = fechas.hoy()
+    dolar = tu_dia_fuentes.dolar_oficial() if "mercados" in config["rubros"] else None
+    persona = db.cumple_de(cuil)
+    cumple = None
+    if tu_dia.es_cumple(persona.get("fecha_nacimiento"), hoy) and persona.get("cumple_visto") != str(hoy.year):
+        cumple = {"nombre": (persona.get("nombre") or "").split(" ")[0]}
+    return JSONResponse({
+        "hora_ba": fechas.ahora().isoformat(timespec="seconds"),
+        "intervalo": config["intervalo"],
+        "clima": clima,
+        # Las alertas del SMN no tienen una fuente estable todavía: el lugar
+        # está en la franja y queda apagado (decisión de SDN, 2026-10-24).
+        "alerta": None,
+        "items": tu_dia.armar_items(config, hoy, dolar),
+        "cumple": cumple,
+    }, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/tu-dia/cumple-visto")
+def api_tu_dia_cumple_visto(request: Request):
+    """El saludo de cumpleaños se ve una sola vez: el navegador avisa apenas
+    lo muestra y la cuenta guarda el año."""
+    cuil = _cuil_seguro(request)
+    if not sesion_actual(request, "trabajador") or not cuil:
+        raise HTTPException(401, "Sin sesión")
+    db.marcar_cumple_visto(cuil, str(fechas.hoy().year))
+    return JSONResponse({"ok": True})
 
 
 # ---------- Confirmar el mail de una cuenta ya registrada (PLAN_REGISTRO.md, D10 y §4.6) ----------
@@ -8201,6 +9115,219 @@ def confirmar_mail(request: Request, token: str = Form(""), codigo: str = Form("
     return {"ok": True, "nivel": nivel}
 
 
+@app.post("/api/apariencia")
+def api_apariencia(request: Request, tema: str = Form("")):
+    """El afiliado elige su modelo de diseño (PLAN_TEMAS.md, D2). Se guarda en
+    su CUENTA, así lo ve igual en cualquier aparato; vacío vuelve al que eligió
+    su sindicato. Un modelo que no existe no se guarda."""
+    ses = sesion_actual(request, "trabajador")
+    cuil = _cuil_seguro(request)
+    if not ses or not cuil:
+        raise HTTPException(403, "No autorizado")
+    if not db.guardar_tema_persona(cuil, tema, "afiliado"):
+        raise HTTPException(400, "Ese modelo no existe.")
+    return {"ok": True, "tema": temas.tema_valido(tema) or ""}
+
+
+@app.post("/admin/apariencia/tu-dia")
+async def admin_apariencia_tu_dia(request: Request):
+    """El Super Admin elige qué rubros rotan en «Tu día», cada cuánto y si
+    las efemérides incluyen las fechas con carga política. Lo que no está en
+    el catálogo no se guarda (`tu_dia.normalizar_config`)."""
+    sid = exigir_sindicato(request)
+    _exigir_super_admin(request)
+    _exigir_modulo(sid, "tu_dia")
+    form = await request.form()
+    db.set_tu_dia(sid, {"rubros": form.getlist("rubros"), "politicas": form.get("politicas") == "1",
+                        "intervalo": form.get("intervalo", "")})
+    return RedirectResponse("/admin?ok=tudia#apariencia", status_code=303)
+
+
+def _super_admin_del_sindicato(request: Request) -> int:
+    """Puerta común de las rutas de fotos propias: sesión de sindicato y Super
+    Admin. Devuelve el sindicato de la sesión; el sindicato NUNCA viene del
+    formulario ni de la url."""
+    sid = exigir_sindicato(request)
+    _exigir_super_admin(request)
+    return sid
+
+
+def _quien_sindicato(request: Request) -> str:
+    ses = sesion_actual(request, "sindicato") or {}
+    return f"sindicato:{ses.get('uid', 0)}"
+
+
+@app.get("/admin/apariencia/fotos")
+def admin_apariencia_fotos(request: Request, tema: str = Query(temas.TEMA_DEFECTO)):
+    """Las fotos PROPIAS del sindicato para un modelo, sin los bytes (mismo
+    contrato que `/plataforma/fotos-tema`)."""
+    sid = _super_admin_del_sindicato(request)
+    if temas.tema_valido(tema) is None:
+        raise HTTPException(400, "Ese modelo no existe.")
+    return {"tema": tema, "fotos": db.fotos_de_tema(tema, sid)}
+
+
+@app.post("/admin/apariencia/fotos")
+async def admin_apariencia_fotos_subir(request: Request, tema: str = Form(...),
+                                       archivo: UploadFile = File(...), descripcion: str = Form(""),
+                                       foco_x: float = Form(0.5), foco_y: float = Form(0.5)):
+    """El Super Admin sube una foto propia de portada para un modelo (2026-11-06):
+    se normaliza igual que las de plataforma (gris + original en color, mismos
+    topes: `fotos_tema`) y queda disponible para ESTE sindicato desde ya."""
+    sid = _super_admin_del_sindicato(request)
+    if temas.tema_valido(tema) is None:
+        raise HTTPException(400, "Ese modelo no existe.")
+    normalizada = await _normalizar_foto_subida(archivo)
+    fid = db.crear_foto_tema(temas.tema_valido(tema), normalizada, descripcion,
+                             _quien_sindicato(request), foco_x, foco_y, sindicato_id=sid)
+    return {"ok": True, "id": fid, "ancho": normalizada["ancho"], "alto": normalizada["alto"]}
+
+
+@app.post("/admin/apariencia/fotos/{foto_id}")
+def admin_apariencia_fotos_editar(request: Request, foto_id: int, descripcion: str = Form(None),
+                                  foco_x: float = Form(None), foco_y: float = Form(None)):
+    """Descripción (texto alternativo) y punto de interés de una foto propia.
+    Una foto de otro sindicato o de la biblioteca global es un 404."""
+    sid = _super_admin_del_sindicato(request)
+    campos = {k: v for k, v in {"descripcion": descripcion, "foco_x": foco_x, "foco_y": foco_y}.items()
+              if v is not None}
+    if not db.editar_foto_tema(foto_id, sindicato_id=sid, **campos):
+        raise HTTPException(404, "Sin foto")
+    return {"ok": True}
+
+
+@app.post("/admin/apariencia/fotos/{foto_id}/archivo")
+async def admin_apariencia_fotos_reemplazar(request: Request, foto_id: int,
+                                            archivo: UploadFile = File(...)):
+    """Vuelve a subir el archivo de una foto propia: se normaliza igual que una
+    nueva; el id, el foco y la descripción quedan como estaban."""
+    sid = _super_admin_del_sindicato(request)
+    normalizada = await _normalizar_foto_subida(archivo)
+    if not db.reemplazar_archivo_foto_tema(foto_id, normalizada, sindicato_id=sid):
+        raise HTTPException(404, "Sin foto")
+    return {"ok": True, "id": foto_id, "ancho": normalizada["ancho"], "alto": normalizada["alto"]}
+
+
+@app.post("/admin/apariencia/fotos/{foto_id}/borrar")
+def admin_apariencia_fotos_borrar(request: Request, foto_id: int):
+    """Borra una foto propia y la saca de la portada si estaba elegida (el
+    modelo vuelve a la automática)."""
+    sid = _super_admin_del_sindicato(request)
+    if not db.borrar_foto_tema(foto_id, sindicato_id=sid):
+        raise HTTPException(404, "Sin foto")
+    return {"ok": True}
+
+
+@app.post("/admin/apariencia/mia")
+def admin_apariencia_mia(request: Request, tema: str = Form("")):
+    """El operador del panel elige su modelo de diseño, para todos los
+    sindicatos donde trabaja: vive en su CuentaPanel (una por persona)."""
+    exigir_sindicato(request)
+    ses = sesion_actual(request, "sindicato")
+    with db.get_session() as s:
+        usuario = s.get(UsuarioSindicato, ses.get("uid", 0))
+        cuil = usuario.cuil if usuario else ""
+    if not cuil or not db.guardar_tema_persona(cuil, tema, "panel"):
+        raise HTTPException(400, "Ese modelo no existe.")
+    return {"ok": True, "tema": temas.tema_valido(tema) or ""}
+
+
+def _apariencia_del_sindicato(sid: int, sind, marca: dict) -> dict:
+    """Lo que dibuja la pestaña Apariencia: los defaults del sindicato, la
+    paleta, la prueba de lectura de sus cuatro colores y, por modelo, las
+    fotos que puede usar con la elegida marcada (None = automática). Una
+    elección que ya no está disponible (la foto se despublicó) se muestra
+    como automática, que es lo que el afiliado ve en ese caso."""
+    portadas = dict(sind.fotos_portada or {})
+    modelos = []
+    for clave, t in temas.TEMAS.items():
+        fotos = db.fotos_disponibles(sid, clave)
+        elegida = portadas.get(clave)
+        modelos.append({"clave": clave, "nombre": t["nombre"], "descripcion": t["descripcion"],
+                        "fotos": fotos,
+                        "elegida": elegida if elegida in {f["id"] for f in fotos} else None,
+                        # Cuánto color muestra la foto de este modelo (2026-10-29).
+                        "saturacion": db.saturacion_foto_de(sid, clave),
+                        "saturacion_publicaciones": db.saturacion_publicaciones_de(sid, clave),
+                        # La automática (la más nueva) ¿tiene versión en color?
+                        "auto_color": bool(fotos and fotos[0]["color"])})
+    colores = [marca.get("color_base"), marca.get("color_primario"),
+               marca.get("color_acento"), marca.get("color_secundario")]
+    return {
+        "tema_afiliados": temas.resolver_tema(None, sind.tema_afiliados),
+        "tema_panel": temas.resolver_tema(None, sind.tema_panel),
+        "paleta": temas.resolver_paleta(sind.paleta_tema),
+        "paletas": temas.PALETAS,
+        "modelos": modelos,
+        "saturaciones": fotos_tema.SATURACIONES,
+        "colores": colores,
+        "prueba": temas.prueba_de_lectura(*colores),
+        # «Tu día» se muestra SIEMPRE, con su estado: un módulo apagado que no
+        # aparece no se puede adivinar (SDN, 2026-10-24).
+        "tu_dia": {"config": tu_dia.config_efectiva(sind.tu_dia), "rubros": tu_dia.RUBROS,
+                   "intervalos": tu_dia.INTERVALOS,
+                   "habilitado": "tu_dia" in (sind.modulos_habilitados or [])},
+    }
+
+
+def _foto_de_formulario(valor):
+    """El valor de un grupo "Foto de portada": None = no vino (no se toca),
+    "auto" = la más nueva, un id = esa foto. Lo que no es ninguna de las
+    tres vuelve como False y el formulario se rechaza."""
+    if valor is None:
+        return None
+    v = valor.strip().lower()
+    if v in ("", "auto"):
+        return "auto"
+    return int(v) if v.isdigit() else False
+
+
+@app.post("/admin/apariencia")
+def admin_apariencia(request: Request, tema_afiliados: str = Form(""), tema_panel: str = Form(""),
+                     paleta: str = Form(""), foto_laguna: str = Form(None),
+                     foto_noticiero: str = Form(None), saturacion_laguna: str = Form(None),
+                     saturacion_noticiero: str = Form(None), publicaciones_laguna: str = Form(None),
+                     publicaciones_noticiero: str = Form(None)):
+    """El Super Admin elige la apariencia del sindicato (PLAN_TEMAS.md, D3 y
+    D5): el modelo por defecto de los afiliados y de los operadores, la
+    paleta, la foto de portada de cada modelo y cuánto color muestra
+    (`fotos_tema.SATURACIONES`, 2026-10-29). Se valida TODO antes de
+    guardar nada: un valor fuera del catálogo o una foto que este sindicato
+    no puede usar rechazan el formulario entero, sin cambios a medias."""
+    sid = exigir_sindicato(request)
+    _exigir_super_admin(request)
+    if not (temas.tema_valido(tema_afiliados) and temas.tema_valido(tema_panel)
+            and temas.paleta_valida(paleta)):
+        return RedirectResponse("/admin?err=apariencia#apariencia", status_code=303)
+    saturaciones, publicaciones = {}, {}
+    for destino, pares in ((saturaciones, (("laguna", saturacion_laguna), ("noticiero", saturacion_noticiero))),
+                           (publicaciones, (("laguna", publicaciones_laguna), ("noticiero", publicaciones_noticiero)))):
+        for tema, valor in pares:
+            if valor is None:
+                continue
+            if fotos_tema.saturacion_valida(valor) is None:
+                return RedirectResponse("/admin?err=apariencia#apariencia", status_code=303)
+            destino[tema] = fotos_tema.saturacion_valida(valor)
+    fotos = {}
+    for tema, valor in (("laguna", foto_laguna), ("noticiero", foto_noticiero)):
+        elegida = _foto_de_formulario(valor)
+        if elegida is None:
+            continue
+        if elegida is False or (elegida != "auto" and elegida not in
+                                {f["id"] for f in db.fotos_disponibles(sid, tema)}):
+            return RedirectResponse("/admin?err=aparienciafoto#apariencia", status_code=303)
+        fotos[tema] = None if elegida == "auto" else elegida
+    if not db.set_apariencia_sindicato(sid, tema_afiliados, tema_panel, paleta):
+        return RedirectResponse("/admin?err=apariencia#apariencia", status_code=303)
+    for tema, foto_id in fotos.items():
+        db.elegir_foto_portada(sid, tema, foto_id)
+    for tema, nivel in saturaciones.items():
+        db.elegir_saturacion_foto(sid, tema, nivel)
+    for tema, nivel in publicaciones.items():
+        db.elegir_saturacion_publicaciones(sid, tema, nivel)
+    return RedirectResponse("/admin?ok=apariencia#apariencia", status_code=303)
+
+
 @app.post("/api/perfil")
 async def api_actualizar_perfil(request: Request, nombre: str = Form(...), calle: str = Form(""),
                                  numero: str = Form(""), piso_depto: str = Form(""),
@@ -8318,7 +9445,7 @@ def api_seccionales(request: Request):
             "mi_seccional_id": db.seccional_de_trabajador(cuil, sid)}
 
 
-MAX_FOTO_PERFIL = 1 * 1024 * 1024  # 1 MB -- de sobra: el cliente ya la redimensiona a un JPEG chico antes de subirla
+MAX_FOTO_PERFIL = imagenes.TOPE_ENTRADA  # el cliente ya la achica, pero el servidor no confía: una foto de celular sin achicar también entra y la achica `imagenes`
 MIMES_FOTO_PERFIL = {"image/jpeg", "image/png", "image/webp"}
 
 
@@ -8334,9 +9461,11 @@ async def api_subir_foto_perfil(request: Request, foto: UploadFile = File(...)):
     if (foto.content_type or "") not in MIMES_FOTO_PERFIL:
         raise HTTPException(400, "La foto tiene que ser JPEG, PNG o WEBP.")
     datos = await foto.read()
-    if not datos or len(datos) > MAX_FOTO_PERFIL:
-        raise HTTPException(400, "Foto vacía o demasiado pesada.")
-    if not db.guardar_foto_trabajador(cuil, datos, foto.content_type):
+    if not datos:
+        raise HTTPException(400, "Foto vacía.")
+    r = _achicar_o_error(datos, "perfil", foto.filename or "")
+    datos = r["datos"]
+    if not db.guardar_foto_trabajador(cuil, datos, r["mime"]):
         raise HTTPException(404, "No se encontró tu cuenta.")
     return {"ok": True}
 
@@ -8653,7 +9782,7 @@ def ingresar_empresa(request: Request):
     """Pantalla de login/registro del empleador."""
     return templates.TemplateResponse("empresa_login.html", {
         "request": request, "marca_plataforma": db.marca_plataforma(),
-        "clave_minima": CLAVE_MINIMA})
+        "clave_minima": CLAVE_MINIMA, "google_activo": google_auth.configurado()})
 
 
 def _abrir_sesion_empleador(cuit: str, cuenta_id: int):
@@ -8679,6 +9808,7 @@ def empresa_login(request: Request, cuit: str = Form(...), clave: str = Form(...
         if not cuenta or not auth.verificar_clave(clave, cuenta.clave_hash):
             _login_fallo(request)
             return RedirectResponse("/ingresar-empresa?error=login", status_code=303)
+        _rehash_si_hace_falta(s, cuenta, clave)
         cuenta_id = cuenta.id   # capturar el id ANTES de cerrar la sesión
         temporal = bool(cuenta.clave_temporal)
     _login_ok(request)
@@ -8688,6 +9818,125 @@ def empresa_login(request: Request, cuit: str = Form(...), clave: str = Form(...
     resp = _abrir_sesion_empleador(cuit, cuenta_id)
     if resp is None:
         return RedirectResponse("/ingresar-empresa?error=sinsind", status_code=303)
+    return resp
+
+
+# ---- Ingreso con Google (google_auth.py) ----
+# Google solo IDENTIFICA a quien YA tiene cuenta y cuyo mail (verificado por
+# Google) figura en la ficha de UNA sola cuenta, en cualquiera de sus campos de
+# mail; nunca crea cuentas ni reemplaza la clave (decisión de SDN, 2026-11-06).
+# Todo es redirección del servidor (la CSP no deja cargar nada de Google):
+# GET /ingresar/google -> Google -> GET /ingresar/google/callback -> la misma
+# sesión que abre el login con clave. Una sola URL de retorno para los dos
+# roles (el `state` firmado dice cuál), así en Google Cloud se registra una.
+# Alcance: trabajador, empresa y panel del sindicato. El mail del operador es de
+# su CUENTA (`CuentaPanel.mail`), como la clave: ver `db._cuentas_panel_con_mail`.
+_PROPOSITO_GOOGLE = "google"
+COOKIE_GOOGLE = "google_estado"
+_GOOGLE_ROLES = {
+    "trabajador": {"login": "/ingresar",
+                   "abrir": lambda numero, cuenta_id: _abrir_sesion_trabajador(numero, cuenta_id)},
+    "empleador": {"login": "/ingresar-empresa",
+                  "abrir": lambda numero, cuenta_id: _abrir_sesion_empleador(numero, cuenta_id)},
+    # El panel del sindicato: lo mismo que `POST /admin/login` DESPUÉS de la
+    # clave -- un sindicato, sesión directa; varios, el selector. La clave
+    # transitoria ya la frenó `db.cuenta_para_google` ("temporal").
+    "panel": {"login": "/admin",
+              "abrir": lambda cuil, cuenta_id: (
+                  _seguir_al_panel(cuil, ops) if (ops := db.sindicatos_del_operador(cuil)) else None)},
+}
+
+
+def _google_redirect_uri(request: Request) -> str:
+    """La URL de retorno EXACTA registrada en Google Cloud. En los entornos
+    desplegados sale de `entorno.URLS` (no se confía en el Host del pedido:
+    detrás del proxy de Render el esquema llega como http); en local, del
+    pedido (http://localhost:8000)."""
+    base = entorno.url_publica() or str(request.base_url)
+    return base.rstrip("/") + "/ingresar/google/callback"
+
+
+def _google_volver(rol: str, error: str, resp=None):
+    """Vuelta al login del rol con un aviso; borra la cookie del intento."""
+    destino = _GOOGLE_ROLES.get(rol, _GOOGLE_ROLES["trabajador"])["login"]
+    resp = RedirectResponse(f"{destino}?error={error}", status_code=303)
+    resp.delete_cookie(COOKIE_GOOGLE)
+    return resp
+
+
+def _google_iniciar(request: Request, rol: str):
+    if not google_auth.configurado():
+        raise HTTPException(404, "No encontrado")
+    if _login_bloqueado(request):
+        return _google_volver(rol, "espera")
+    nonce = secrets.token_urlsafe(16)
+    # El `state` va firmado y vence a los 10 minutos; el `nonce` viaja además en
+    # una cookie del navegador que inició el intento, así un enlace de retorno
+    # armado por un tercero (login CSRF) no abre sesión en otro navegador.
+    state = auth.firmar_paso({"rol": rol, "n": nonce}, minutos=10, proposito=_PROPOSITO_GOOGLE)
+    resp = RedirectResponse(
+        google_auth.url_autorizacion(_google_redirect_uri(request), state, nonce), status_code=303)
+    set_cookie_segura(resp, COOKIE_GOOGLE, nonce, max_age=600)
+    return resp
+
+
+@app.get("/ingresar/google")
+def ingresar_google(request: Request):
+    """Manda a Google a quien quiere ingresar como trabajador."""
+    return _google_iniciar(request, "trabajador")
+
+
+@app.get("/ingresar-empresa/google")
+def ingresar_empresa_google(request: Request):
+    """Lo mismo, para la empresa."""
+    return _google_iniciar(request, "empleador")
+
+
+@app.get("/admin/google")
+def admin_google(request: Request):
+    """Lo mismo, para el panel del sindicato. La vuelta es la misma
+    `/ingresar/google/callback`: en Google Cloud no cambia ninguna URI."""
+    return _google_iniciar(request, "panel")
+
+
+@app.get("/ingresar/google/callback")
+def ingresar_google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    """Vuelta de Google. Valida el `state` y que el intento sea de este
+    navegador, canjea el código, toma el mail verificado y abre la sesión del
+    rol con las mismas funciones del login con clave. Todo lo que no cierra
+    vuelve al login con un aviso; nunca se crea una cuenta."""
+    if not google_auth.configurado():
+        raise HTTPException(404, "No encontrado")
+    datos = auth.leer_paso(state, _PROPOSITO_GOOGLE)
+    rol = (datos or {}).get("rol", "")
+    nonce = str((datos or {}).get("n", ""))
+    cookie = request.cookies.get(COOKIE_GOOGLE, "")
+    if (rol not in _GOOGLE_ROLES or not nonce
+            or not secrets.compare_digest(cookie.encode(), nonce.encode())):
+        return _google_volver("trabajador", "google")
+    if _login_bloqueado(request):
+        return _google_volver(rol, "espera")
+    if error or not code:                      # canceló o Google rechazó
+        return _google_volver(rol, "google")
+    tokens = google_auth.canjear_codigo(code, _google_redirect_uri(request))
+    identidad = google_auth.mail_verificado(tokens, nonce) if tokens else None
+    if not identidad:
+        _login_fallo(request)
+        return _google_volver(rol, "google")
+    mail, sub = identidad
+    estado, cuenta_id, numero = db.cuenta_para_google(rol, mail, sub)
+    if estado == "ninguna":
+        return _google_volver(rol, "google_sinmail")
+    if estado == "varias":
+        return _google_volver(rol, "google_varias")
+    if estado == "temporal":
+        return _google_volver(rol, "google_temporal")
+    db.entrar_con_google(rol, cuenta_id, sub, mail)
+    resp = _GOOGLE_ROLES[rol]["abrir"](numero, cuenta_id)
+    if resp is None:
+        return _google_volver(rol, "sinsind")
+    _login_ok(request)
+    resp.delete_cookie(COOKIE_GOOGLE)
     return resp
 
 
@@ -8804,15 +10053,27 @@ def empresa_inicio(request: Request):
 
     marca = db.marca_sindicato(sid_activo)
     perfil = db.perfil_empleador(cuit, sid_activo)
+    # El modelo de diseño (PLAN_TEMAS.md): el que eligió la empresa en su
+    # perfil o, si no eligió, el que el sindicato eligió para sus afiliados.
+    apariencia = db.apariencia_de(sid_activo, cuit, rol="empresa")
+    # Una sola lectura de los mensajes: de ahí salen el globo, la línea de
+    # estado del acceso y los últimos tres que se muestran en la portada.
+    notificaciones = db.notificaciones_de_empleador(cuit, sid_activo)
+    tramites = db.tramites_de_empresa(cuit, sid_activo)
     return templates.TemplateResponse("empresa_portada.html", {
         "request": request, "sindicato": marca["nombre"], "marca": marca,
+        "apariencia": apariencia,
+        "foto_portada": _url_foto_portada(sid_activo, apariencia["tema"]),
         "marca_plataforma": db.marca_plataforma(),
         "cuit": cuit, "razon_social": perfil["razon_social"] if perfil else "",
         "iniciales": _iniciales_sindicato(marca["nombre"]),
         "perfil": perfil, "provincias": db.PROVINCIAS_AR,
         "tiene_foto_perfil": bool(db.foto_empleador(cuit)),
-        "notificaciones_no_leidas": db.contar_notificaciones_no_leidas_empleador(cuit, sid_activo),
-        "tramites_novedades": db.contar_tramites_empleador_con_novedades(cuit, sid_activo),
+        "notificaciones_no_leidas": sum(1 for n in notificaciones if not n["leida_en"]),
+        "ultimas_notificaciones": [{**n, "fecha_hora": _fmt_fecha_hora_corta(n["enviado_en"])}
+                                   for n in notificaciones[:3]],
+        "tramites_novedades": sum(1 for t in tramites if t["novedad"]),
+        "tramites_en_curso": sum(1 for t in tramites if t["estado"] != "terminado"),
     })
 
 
@@ -8843,8 +10104,12 @@ def app_empresa(request: Request):
         with db.get_session() as s:
             empleador = s.exec(select(Empleador).where(
                 Empleador.sindicato_id == sid_activo, Empleador.cuit == cuit)).first()
+        # Afuera del `with`: apariencia_de abre su propia sesión, y un request
+        # nunca tiene dos conexiones del pool tomadas a la vez.
+        apariencia = db.apariencia_de(sid_activo, cuit, rol="empresa")
         return templates.TemplateResponse("empresa.html", {
             "request": request, "sindicato": marca["nombre"], "marca": marca,
+            "apariencia": apariencia,
             "marca_plataforma": db.marca_plataforma(),
             "iniciales": _iniciales_sindicato(marca["nombre"]),
             "cuit": cuit, "razon_social": empleador.razon_social if empleador else "",
@@ -9001,7 +10266,11 @@ _intentos_pin: dict[str, list] = {}     # ip -> [fallos, bloqueado_hasta]
 
 
 def _ip_de(request: Request) -> str:
-    """Render pone la IP real en X-Forwarded-For; sin proxy, la del socket."""
+    """La IP del visitante: la que escribe el borde en CF-Connecting-IP; si no
+    viene, X-Forwarded-For de Render; sin proxy, la del socket."""
+    borde = request.headers.get("cf-connecting-ip", "").strip()
+    if borde:
+        return borde
     reenviada = request.headers.get("x-forwarded-for", "")
     if reenviada:
         return reenviada.split(",")[0].strip()
@@ -9155,6 +10424,16 @@ def entornos_tests_correr(request: Request, tipo: str = Form("lecturas"),
     return RedirectResponse("/entornos?aviso=test_lanzado#tests", status_code=303)
 
 
+def _pin_de_script(pin: str) -> bool:
+    """El PIN que mandan los scripts de carga en el header X-Pin-Entornos.
+    Vale SOLO si el PIN de la landing está habilitado (PIN_ENTORNOS_HABILITADO,
+    apagado desde el cierre de R1): antes estas dos rutas lo aceptaban aunque
+    el ingreso con PIN estuviera apagado, y con el PIN por defecto, que está
+    escrito en el repositorio, cualquiera publicaba o borraba la lista de
+    Tests de Pruebas (XSK H-0023, 2026-11-04)."""
+    return entorno.PIN_LANDING_HABILITADO and entorno.verificar_pin(pin)
+
+
 @app.post("/entornos/tests/publicar")
 def entornos_tests_publicar(request: Request, payload: dict = Body(...),
                              x_pin_entornos: str = Header(default="")):
@@ -9170,17 +10449,27 @@ def entornos_tests_publicar(request: Request, payload: dict = Body(...),
     header X-Pin-Entornos (para que `correr.sh` lo llame de punta a punta
     sin login interactivo)."""
     _exigir_landing()
-    if not (_pase_landing(request) or entorno.verificar_pin(x_pin_entornos)):
-        raise HTTPException(403, "Ingresá el PIN de la landing (cookie o header X-Pin-Entornos).")
+    if not (_pase_landing(request) or _pin_de_script(x_pin_entornos)):
+        raise HTTPException(403, "Iniciá sesión en la landing (o, con el PIN habilitado, mandalo en X-Pin-Entornos).")
     if entorno.ENTORNO != "pruebas":
         raise HTTPException(400, "El test de carga solo corre en Pruebas.")
     tipo = payload.get("tipo")
-    if tipo not in ("lecturas", "recibos", "experimento"):
+    if tipo not in ("lecturas", "recibos", "experimento", "exactitud"):
         raise HTTPException(400, "Tipo de test inválido.")
     resumen = payload.get("resumen") or []
     if not resumen:
         raise HTTPException(400, "Falta el resumen del test.")
-    if tipo == "experimento":
+    if tipo == "exactitud":
+        # Una prueba de exactitud (PLAN_PRUEBAS_BANCARIA.md): recibos reales
+        # leídos por la IA y validados por la app, uno por fila, contra lo
+        # que se esperaba de cada uno. La arma carga/publicar_exactitud.py.
+        if not all(isinstance(f, dict) and f.get("archivo") for f in resumen):
+            raise HTTPException(400, "Una prueba de exactitud espera un recibo por fila, con 'archivo'.")
+        parametros = {k: payload.get(k) for k in
+                      ("nombre", "subtitulo", "objetivo", "config", "advertencias",
+                       "veredicto", "veredicto_ok", "conclusion", "inicio_ba", "fin_ba",
+                       "totales", "causas")}
+    elif tipo == "experimento":
         # Un experimento completo: varias fases (lecturas, recibos, lectores
         # en paralelo), cada una con sus escalones y la carga medida de web
         # y de Postgres. Lo arma carga/consolidar.py desde los datos crudos.
@@ -9208,8 +10497,8 @@ def entornos_tests_borrar_todo(request: Request, x_pin_entornos: str = Header(de
     republicar la serie completa desde carga/experimentos.json cuando el
     contenido cambió de forma (ver db.borrar_todos_los_tests_carga)."""
     _exigir_landing()
-    if not (_pase_landing(request) or entorno.verificar_pin(x_pin_entornos)):
-        raise HTTPException(403, "Ingresá el PIN de la landing (cookie o header X-Pin-Entornos).")
+    if not (_pase_landing(request) or _pin_de_script(x_pin_entornos)):
+        raise HTTPException(403, "Iniciá sesión en la landing (o, con el PIN habilitado, mandalo en X-Pin-Entornos).")
     if entorno.ENTORNO != "pruebas":
         raise HTTPException(400, "Solo en Pruebas.")
     return {"borrados": db.borrar_todos_los_tests_carga()}
@@ -9349,7 +10638,7 @@ def api_entornos_xsanders(request: Request, proyecto: str = "mitrabajo"):
     """El tablero de XSK de un proyecto, en una sola llamada."""
     _exigir_xsanders(request)
     try:
-        return xsk_tablero.tablero(proyecto)
+        return xsk_tablero.tablero(proyecto, fechas.hoy())
     except XSKErrorRegistro as e:
         # Un archivo del registro mal formado: se dice cuál, no se rompe la página.
         raise HTTPException(500, f"El registro de XSK tiene un archivo mal formado: {e}")
@@ -9374,7 +10663,7 @@ def _esquema_datos(con_grafana: bool = False) -> dict:
     renov = observabilidad_panel.renovaciones()
     proximo = next((r for r in renov if r["dias"] >= 0), None) or (renov[0] if renov else None)
     try:
-        t = xsk_tablero.tablero("mitrabajo")
+        t = xsk_tablero.tablero("mitrabajo", fechas.hoy())
         seguridad = dict(t["por_resolucion"], bloquean=len(t["bloquean"]))
     except Exception:                       # registro mal formado: la Sala no se cae por esto
         seguridad = None
@@ -9444,25 +10733,34 @@ PROMPT_MAPA_FUNCIONAL = "/recursos/prompt-mapa-funcional/archivo"
 
 
 def _mapa_funcional(forzar: bool = False) -> dict:
+    """Lo que queda en memoria es el HTML ya armado y COMPRIMIDO (`html_z`, unos
+    cientos de KB) y el resumen, nunca el grafo de objetos ni los árboles de
+    `ast`: el mapa se arma en un proceso aparte (`mapa_funcional.armar_aparte`) y
+    el servidor solo recibe texto. Medido: de +46 MiB retenidos a ~1. Si el hijo
+    no puede arrancar se arma acá, como antes."""
     with _MAPA_LOCK:
         if forzar or not _MAPA_FUNCIONAL:
+            import zlib
             import mapa_funcional
-            datos = mapa_funcional.armar()
-            datos["generado"] = "Generado " + fechas.ahora_texto()
+            try:
+                resumen, datos = mapa_funcional.armar_aparte()
+            except Exception as e:
+                print(f"[mapa-funcional] sin proceso aparte ({type(e).__name__}); se arma en el servidor")
+                datos = mapa_funcional.armar()
+                datos["generado"] = "Generado " + fechas.ahora_texto()
+                resumen = mapa_funcional.resumen_de(datos)
             acciones = (
                 '<a href="/entornos#mapa">← Entornos</a>'
                 '<form method="post" action="/entornos/mapa/actualizar">'
                 '<button type="submit" class="fuerte">Actualizar desde el código</button></form>'
                 f'<a href="{PROMPT_MAPA_FUNCIONAL}" target="_blank" rel="noopener">Prompt para otros proyectos</a>')
-            _MAPA_FUNCIONAL["html"] = mapa_funcional.pagina(
+            html = mapa_funcional.pagina(
                 datos, _url_static("vendor/vis-network/vis-network.min.js"),
                 _url_static("colmena_dorada.webp"), _url_static("fonts/barlow-condensed-bold.woff2"), acciones)
-            _MAPA_FUNCIONAL["resumen"] = {
-                "generado": datos["generado"], "commit": datos["commit"],
-                "apps": len({f["app"] for f in datos["funcionalidades"]}),
-                "funcionalidades": len(datos["funcionalidades"]),
-                "rutas": datos["total_rutas"], "sin_clasificar": len(datos["sin_clasificar"]),
-            }
+            _MAPA_FUNCIONAL.clear()
+            _MAPA_FUNCIONAL["html_z"] = zlib.compress(html.encode("utf-8"), 6)
+            _MAPA_FUNCIONAL["resumen"] = resumen
+            del datos, html
         return _MAPA_FUNCIONAL
 
 
@@ -9471,7 +10769,8 @@ def entornos_mapa(request: Request):
     _exigir_landing()
     if (sin_pase := _exigir_pase(request)):
         return sin_pase
-    return HTMLResponse(_mapa_funcional()["html"])
+    import zlib
+    return HTMLResponse(zlib.decompress(_mapa_funcional()["html_z"]).decode("utf-8"))
 
 
 @app.post("/entornos/mapa/actualizar")
@@ -9555,9 +10854,48 @@ def entornos_calculadora_bancaria_v2(request: Request):
     })
 
 
+# ---------------------------------------------------------------- grillas en la base
+_GRILLAS_SELLO = {"sello": None, "revisado": 0.0}
+_GRILLAS_LOCK = threading.Lock()
+GRILLAS_REVISION_S = 60          # cada cuánto un proceso mira si cambió algo
+
+
+def _refrescar_grillas(forzar: bool = False) -> None:
+    """Deja `grilla_bancaria` con las grillas publicadas en la base. Con
+    `forzar` siembra desde data/ lo que falte (arranque). Si no, solo mira el
+    sello como mucho cada GRILLAS_REVISION_S segundos por proceso (Render
+    corre varios workers: cada uno se entera solo). Si la base no responde
+    deja lo que ya había: la calculadora no depende de este refresco."""
+    import time
+    ahora = time.monotonic()
+    if not forzar and ahora - _GRILLAS_SELLO["revisado"] < GRILLAS_REVISION_S:
+        return
+    with _GRILLAS_LOCK:
+        if not forzar and time.monotonic() - _GRILLAS_SELLO["revisado"] < GRILLAS_REVISION_S:
+            return
+        _GRILLAS_SELLO["revisado"] = time.monotonic()    # también si falla: no se insiste en cada pedido
+        if forzar:
+            db.sembrar_grillas()
+        sello = db.sello_grillas()
+        if forzar or sello != _GRILLAS_SELLO["sello"]:
+            publicadas = db.grillas_publicadas()
+            if publicadas:
+                grilla_bancaria.registrar(publicadas)
+            _GRILLAS_SELLO["sello"] = sello
+
+
+def _grillas_al_dia() -> None:
+    try:
+        _refrescar_grillas()
+    except Exception as e:
+        print(f"[grillas] no se pudo refrescar ({type(e).__name__}: {e})")
+
+
+
 @app.get("/api/entornos/herramientas/bancaria/opciones")
 def api_bancaria_opciones(request: Request, periodo: str = ""):
     _exigir_herramientas(request)
+    _grillas_al_dia()
     try:
         return grilla_bancaria.opciones(periodo)
     except ValueError as e:
@@ -9568,6 +10906,7 @@ def api_bancaria_opciones(request: Request, periodo: str = ""):
 def api_bancaria_calcular(request: Request, payload: dict = Body(...)):
     """El recibo esperado y, si vino el recibo real, la comparación."""
     _exigir_herramientas(request)
+    _grillas_al_dia()
     try:
         esperado = grilla_bancaria.calcular_recibo(payload.get("entrada") or {})
         real = payload.get("real")
@@ -9588,6 +10927,7 @@ async def api_bancaria_leer(request: Request, archivo: UploadFile = File(...)):
     o CUIL leídos: solo vuelven importes. La llamada se paga y queda en Uso de
     IA de /plataforma con tipo "herramienta"."""
     _exigir_herramientas(request)
+    await run_in_threadpool(_grillas_al_dia)
     contenido = await archivo.read()
     if not contenido:
         raise HTTPException(422, "El archivo está vacío.")
@@ -9602,7 +10942,8 @@ async def api_bancaria_leer(request: Request, archivo: UploadFile = File(...)):
         _registrar_uso_fallido(e, None, "", "herramienta")
         raise HTTPException(422, "No se pudo leer el recibo. Probá con otra foto o el PDF original.")
     db.registrar_uso_ia(None, "", "herramienta", uso["modelo"], uso["tokens_entrada"],
-                        uso["tokens_salida"], uso.get("duracion_ms", 0))
+                        uso["tokens_salida"], uso.get("duracion_ms", 0),
+                        uso.get("tokens_cache_lectura", 0), uso.get("tokens_cache_escritura", 0))
     leido = grilla_bancaria.mapear_recibo_leido(recibo)
     periodo = recibo.get("periodo") if recibo.get("periodo") in grilla_bancaria.GRILLAS else ""
     return {**leido, "periodo": recibo.get("periodo") or "",
@@ -9617,6 +10958,7 @@ def api_bancaria_guardar_caso(request: Request, payload: dict = Body(...)):
     """Guarda un caso. El esperado y las diferencias se recalculan acá con la
     entrada: no se guarda lo que diga el navegador."""
     quien = _exigir_herramientas(request)
+    _grillas_al_dia()
     entrada = payload.get("entrada") or {}
     real = payload.get("real") or {}
     try:
@@ -9701,6 +11043,177 @@ def entornos_bancaria_casos_csv(request: Request):
                        headers={"Content-Disposition": f'attachment; filename="casos-calculadora-bancaria-{fechas.hoy_texto()}.csv"'})
 
 
+# ==================== Herramientas: Convenio y escalas — actualización de la grilla ====================
+# PLAN_CONVENIO_ESCALAS.md, bloque 5 (D9, D19, D23). El proceso diario que busca
+# la grilla nueva en labancaria.org, la lee dos veces con la IA, la controla y la
+# publica sola (escalas_proceso.py) y la vista de estado donde el equipo de
+# Colm3na resuelve una retenida. La página tiene la estética de /entornos y es
+# una sola página para que, cuando la herramienta pase al panel del sindicato
+# (D23), mudarla sea mover la página y sus rutas.
+HERRAMIENTA_ESCALAS = escalas_proceso.HERRAMIENTA
+# Un id de la ruta tiene que caber en int4 (la columna): uno mayor daba 500 en la base.
+from typing import Annotated as _Annotated, Any  # noqa: E402
+IdEscalas = _Annotated[int, RutaFastAPI(ge=1, le=2147483647)]
+
+
+@app.on_event("startup")
+def _startup_escalas():
+    """El hilo de la actualización de grillas: solo con ESCALAS_AUTO=1 y en
+    Pruebas. Nunca tumba el arranque."""
+    try:
+        escalas_proceso.arrancar(entorno.ENTORNO)
+    except Exception as e:
+        print(f"[escalas] no arrancó ({type(e).__name__}: {e})")
+
+
+@app.get("/entornos/herramientas/convenio-escalas/estado", response_class=HTMLResponse)
+def entornos_escalas_estado(request: Request):
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    return templates.TemplateResponse("escalas_estado.html", {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+    })
+
+
+@app.get("/entornos/herramientas/convenio-escalas/preguntas", response_class=HTMLResponse)
+def entornos_escalas_preguntas(request: Request):
+    """Curar las preguntas frecuentes del convenio (D41): misma puerta que la vista de estado."""
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    return templates.TemplateResponse("escalas_preguntas.html", {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+    })
+
+
+def _grilla_sin_pesos(g: dict) -> dict:
+    """Una fila de listar_grillas para la vista: sin la segunda lectura entera (pesa
+    ~17 KB y solo se usa en el detalle)."""
+    c = dict(g.get("controles") or {})
+    c.pop("lectura_b", None)
+    return {**g, "controles": c}
+
+
+@app.get("/api/entornos/herramientas/escalas/grillas")
+def api_escalas_grillas(request: Request):
+    _exigir_herramientas(request)
+    ok_ia, motivo_ia = escalas_lectura.disponible()
+    ensayos = [{"id": c.id, "creado": c.creado, "quien": c.quien, "periodo": c.grilla, "distintos": c.distintos,
+                "estado": c.estado, "celdas": (c.esperado or {}).get("celdas"),
+                "distintas_a": ((c.real or {}).get("lectura_a") or {}).get("distintas"),
+                "distintas_b": ((c.real or {}).get("lectura_b") or {}).get("distintas"),
+                "ia": (c.real or {}).get("ia"), "segundos": (c.real or {}).get("segundos")}
+               for c in db.casos_herramienta(HERRAMIENTA_ESCALAS)]
+    return {
+        "grillas": [_grilla_sin_pesos(g) for g in db.listar_grillas()],
+        "novedades": db.listar_novedades(),
+        "actualizacion": db.estado_de_actualizacion(),
+        "ensayos": ensayos,
+        "tarea": escalas_proceso.tarea_actual(),
+        "config": {"auto": escalas_proceso.debe_correr(entorno.ENTORNO)[0], "motivo_auto": escalas_proceso.debe_correr(entorno.ENTORNO)[1],
+                   "horas": escalas_proceso.horas(), "modelo": db.modelo_ia("grilla_salarial"),
+                   "ia_disponible": ok_ia, "motivo_ia": motivo_ia, "tolerancias": escalas_controles.TOLERANCIAS},
+    }
+
+
+@app.get("/api/entornos/herramientas/escalas/grillas/{grilla_id}")
+def api_escalas_grilla(request: Request, grilla_id: IdEscalas):
+    _exigir_herramientas(request)
+    g = db.grilla_completa(grilla_id)
+    if not g or g["convenio"] != db.CONVENIO_BANCARIO:
+        raise HTTPException(404, "No existe esa grilla.")
+    valores = {c["ruta"]: c for c in escalas_controles.celdas(g["contenido"])}
+    return {**g, "celdas_con_etiqueta": {r: c["etiqueta"] for r, c in valores.items()}}
+
+
+@app.post("/api/entornos/herramientas/escalas/grillas/{grilla_id}/corregir")
+def api_escalas_corregir(request: Request, grilla_id: IdEscalas, payload: dict = Body(...)):
+    """Corrige celdas de una retenida y vuelve a pasar los controles que no dependen de la
+    doble lectura. Queda registrado quién y cuándo."""
+    quien = _exigir_herramientas(request)
+    cambios = payload.get("cambios")
+    if not isinstance(cambios, list) or not cambios:
+        raise HTTPException(422, "No hay correcciones.")
+    try:
+        return escalas_proceso.corregir(grilla_id, cambios, quien, str(payload.get("nota") or "")[:500])
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/api/entornos/herramientas/escalas/grillas/{grilla_id}/publicar")
+def api_escalas_publicar(request: Request, grilla_id: IdEscalas, payload: dict = Body(default={})):
+    quien = _exigir_herramientas(request)
+    try:
+        return escalas_proceso.publicar_a_mano(grilla_id, quien, str(payload.get("nota") or "")[:500])
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/api/entornos/herramientas/escalas/grillas/{grilla_id}/descartar")
+def api_escalas_descartar(request: Request, grilla_id: IdEscalas, payload: dict = Body(default={})):
+    quien = _exigir_herramientas(request)
+    if not db.descartar_grilla(grilla_id, quien, str(payload.get("nota") or "")[:500]):
+        raise HTTPException(404, "No existe esa grilla o ya no está retenida.")
+    return {"ok": True}
+
+
+def _lanzar_escalas(nombre: str, funcion, *args) -> dict:
+    """Una lectura tarda minutos: se lanza en segundo plano. Una sola por proceso, y
+    como mucho una por minuto entre todas las instancias (cada una gasta IA)."""
+    if not db.reclamar_aviso_diario("escalas-manual", fechas.ahora().strftime("%Y-%m-%d %H:%M")):
+        raise HTTPException(429, "Ya se lanzó una lectura hace menos de un minuto.")
+    if not escalas_proceso.lanzar(nombre, funcion, *args):
+        raise HTTPException(409, "Ya hay una lectura en curso.")
+    return {"ok": True, "lanzada": nombre}
+
+
+@app.post("/api/entornos/herramientas/escalas/buscar")
+def api_escalas_buscar(request: Request, payload: dict = Body(default={})):
+    """«Buscar ahora»: una pasada completa del proceso, en segundo plano. Con `periodo`
+    vuelve a leer la nota de ese mes aunque ya tenga una grilla o haya agotado los
+    intentos."""
+    _exigir_herramientas(request)
+    periodo = str(payload.get("periodo") or "") or None
+    if periodo and not re.fullmatch(r"\d{4}-\d{2}", periodo):
+        raise HTTPException(422, "Período inválido.")
+    return _lanzar_escalas("buscar", escalas_proceso.pasada, None, periodo)
+
+
+@app.post("/api/entornos/herramientas/escalas/ensayo")
+def api_escalas_ensayo(request: Request, payload: dict = Body(...)):
+    """El ensayo de lectura: lee la nota de un período que ya tiene grilla publicada y la
+    compara celda por celda, sin publicar nada."""
+    quien = _exigir_herramientas(request)
+    periodo = str(payload.get("periodo") or "")
+    if not re.fullmatch(r"\d{4}-\d{2}", periodo):
+        raise HTTPException(422, "Período inválido.")
+    if not db.grilla_publicada(periodo):
+        raise HTTPException(422, f"No hay una grilla publicada de {periodo} con qué comparar.")
+    ok, motivo = escalas_lectura.disponible()
+    if not ok:
+        raise HTTPException(503, f"No se puede leer: {motivo}")
+    return _lanzar_escalas("ensayo", escalas_proceso.ensayo, periodo, quien)
+
+
+@app.get("/api/entornos/herramientas/escalas/ensayos/{caso_id}")
+def api_escalas_ensayo_detalle(request: Request, caso_id: IdEscalas):
+    _exigir_herramientas(request)
+    c = db.caso_herramienta(HERRAMIENTA_ESCALAS, caso_id)
+    if not c:
+        raise HTTPException(404, "No existe ese ensayo.")
+    return {"id": c.id, "creado": c.creado, "quien": c.quien, "periodo": c.grilla, "entrada": c.entrada,
+            "esperado": c.esperado, "real": c.real, "diferencias": c.diferencias, "distintos": c.distintos}
+
+
+@app.get("/api/entornos/herramientas/escalas/estado")
+def api_escalas_estado_consulta(request: Request):
+    """Lo que la consulta (bloques 2 y 3) necesita para decir «hay una actualización
+    publicada el dd/mm, la estamos cargando»: solo de la base, nunca llama al sitio."""
+    _exigir_herramientas(request)
+    return db.estado_de_actualizacion()
+
+
 # ==================== Herramientas: Asistente de trámites ====================
 # PLAN_ASISTENTE_TRAMITES.md. La IA propone (asistente_tramites_ia), el motor
 # puro decide (asistente_tramites); acá solo viven la puerta, el sindicato
@@ -9753,10 +11266,18 @@ def _sindicato_para_asistente(sindicato_id) -> dict | None:
     nombre = next((s["nombre"] for s in _sindicatos_para_asistente() if s["id"] == sid), None)
     if nombre is None:
         return None
+    seccionales = db.seccionales_del_sindicato(sid)
+    # Desde 2026-10-28 (V7): además las listas cargadas y los formularios
+    # que ya existen, con ids, para el veredicto y el importador.
     return {"id": sid, "nombre": nombre, "modulos": db.modulos_habilitados(sid),
-            "seccionales": [s["nombre"] for s in db.seccionales_del_sindicato(sid)],
-            "areas": [{"nombre": a["nombre"], "seccional": a["seccional"]}
-                      for a in db.areas_del_sindicato(sid) if a["activo"]]}
+            "seccionales": [s["nombre"] for s in seccionales],
+            "seccionales_detalle": [{"id": s["id"], "nombre": s["nombre"], "ve_todas": bool(s.get("ve_todas"))}
+                                    for s in seccionales],
+            "areas": [{"id": a["id"], "nombre": a["nombre"], "seccional": a["seccional"], "seccional_id": a["seccional_id"]}
+                      for a in db.areas_del_sindicato(sid) if a["activo"]],
+            "listas": [{"plantilla": l["plantilla"], "nombre": l["nombre"], "seccional": l["seccional"], "filas": l["filas"]}
+                       for l in db.listas_del_sindicato(sid)],
+            "formularios": db.formularios_para_asistente(sid)}
 
 
 @app.get(API_ASISTENTE + "/catalogo")
@@ -9770,7 +11291,8 @@ def api_asistente_catalogo(request: Request):
 def _registrar_uso_asistente(uso: dict | None, sindicato_id) -> None:
     if uso:
         db.registrar_uso_ia(sindicato_id or None, "", "herramienta", uso["modelo"],
-                            uso["tokens_entrada"], uso["tokens_salida"], uso.get("duracion_ms", 0))
+                            uso["tokens_entrada"], uso["tokens_salida"], uso.get("duracion_ms", 0),
+                        uso.get("tokens_cache_lectura", 0), uso.get("tokens_cache_escritura", 0))
 
 
 @app.post(API_ASISTENTE + "/entender")
@@ -9816,6 +11338,10 @@ def _caso_asistente_resumen(c) -> dict:
             "estado_cambiado": c.estado_cambiado, "estado_quien": c.estado_quien,
             "nombre": (c.entrada or {}).get("nombre", ""), "codigo": (c.esperado or {}).get("codigo", ""),
             "sindicato": ((c.entrada or {}).get("sindicato") or {}).get("nombre", ""),
+            "sindicato_id": ((c.entrada or {}).get("sindicato") or {}).get("id"),
+            "veredicto": ((c.esperado or {}).get("veredicto") or {}).get("conclusion", ""),
+            "titular": ((c.esperado or {}).get("veredicto") or {}).get("titular", ""),
+            "importaciones": list((c.diferencias or {}).get("importaciones") or []),
             "brechas": [b["clave"] for b in (c.diferencias.get("brechas") or [])], "distintos": c.distintos}
 
 
@@ -9835,6 +11361,132 @@ def api_asistente_guardar_caso(request: Request, payload: dict = Body(...)):
         entrada={**entrada, "sindicato": sind}, esperado={k: v for k, v in resultado.items() if k != "json"},
         real=resultado["json"], diferencias={"brechas": brechas}, distintos=len(brechas))
     return {"ok": True, "id": caso_id}
+
+
+@app.post(API_ASISTENTE + "/casos/{caso_id}")
+def api_asistente_actualizar_caso(request: Request, caso_id: int, payload: dict = Body(...)):
+    """Guardar un trámite ya guardado lo ACTUALIZA (V1): misma entrada,
+    resultado recalculado acá. Conserva el estado y las importaciones
+    registradas."""
+    _exigir_herramientas(request)
+    c = db.caso_herramienta(HERRAMIENTA_ASISTENTE, caso_id)
+    if not c:
+        raise HTTPException(404, "No existe ese caso.")
+    entrada, sind, resultado = _resolver_pedido(payload)
+    if not entrada["nombre"] and not entrada["relato"]:
+        raise HTTPException(422, "Un caso sin nombre ni relato no sirve para revisar.")
+    nota = str(payload.get("nota") if payload.get("nota") is not None else c.nota or "").strip()[:4000]
+    brechas = [{"clave": k, "nivel": asistente_tramites.BRECHAS[k]["nivel"]} for k in resultado["brechas"]]
+    db.actualizar_caso_herramienta(
+        HERRAMIENTA_ASISTENTE, caso_id, nota=nota,
+        entrada={**entrada, "sindicato": sind}, esperado={k: v for k, v in resultado.items() if k != "json"},
+        real=resultado["json"], diferencias={**(c.diferencias or {}), "brechas": brechas}, distintos=len(brechas))
+    return {"ok": True, "id": caso_id}
+
+
+def _codigo_libre(codigo: str, tomados: set) -> str:
+    """Un código que no exista en el sindicato: KE27, KE27B, KE27C… (V6)."""
+    base = (codigo or "NUEVO")[:6]
+    if base not in tomados:
+        return base
+    for letra in "BCDEFGHJKLMNPQRSTUVWXYZ":
+        c = (base[:5] + letra)
+        if c not in tomados:
+            return c
+    return base + "2"
+
+
+def _importar_tramite(entrada: dict, sind: dict, resultado: dict, ensayo: bool) -> dict:
+    """Crea los tipos de trámite COMO BORRADOR en el sindicato elegido (V6):
+    primero los encadenados, después el principal; destino, mapa y pase
+    resueltos por nombre (plan_importacion), lo que no se resolvió queda
+    para completar en el constructor. Con `ensayo`, no escribe nada y
+    devuelve lo mismo que haría. Si una creación falla a mitad, se borran
+    las que ya se crearon en esta misma importación."""
+    import copy
+    plan = resultado["importacion"]
+    por_clave = {f["clave"]: f for f in plan["formularios"]}
+    sec_id = {s["nombre"]: s["id"] for s in sind.get("seccionales_detalle") or []}
+    tomados = {f["codigo"] for f in sind.get("formularios") or []}
+    forms = sorted(resultado["formularios"], key=lambda f: 0 if f["clave"] != "principal" else 1)
+    creados, pendientes, ids = [], [], []
+    pendientes += [f"Crear {x}" for x in plan["faltan"]]
+    pendientes += [f"Habilitar el módulo {asistente_tramites.MODULOS_NOMBRE.get(m, m)} (plataforma)" for m in plan["modulos_faltan"]]
+    v = resultado["veredicto"]
+    if v.get("lista") and v.get("lista_cargada") is False:
+        pendientes.append(f"Cargar la lista «{listas_mod.PLANTILLAS[v['lista']]['nombre']}» en Listas")
+    if v.get("previo") and not v["previo"].get("existe"):
+        pendientes.append(f"Construir antes el formulario «{v['previo']['nombre']}»")
+    try:
+        for f in forms:
+            p = por_clave[f["clave"]]
+            campos = _campos_tramite_validos(copy.deepcopy(f["campos"]), borrador=True)
+            for c in f["campos"]:
+                for k, rot in (("x_pendiente", "control que no existe"), ("x_regla", "regla sin fórmula"), ("x_funcion_nueva", "función a desarrollar")):
+                    if c.get(k):
+                        pendientes.append(f"«{c['etiqueta']}»: {rot}: {c[k]}")
+            requisitos = validaciones_tramite.requisitos_saneados(f.get("requisitos") or [], campos)
+            codigo = _codigo_libre(f["codigo"], tomados)
+            tomados.add(codigo)
+            mapa = {sec_id[m["seccional"]]: m["area_id"] for m in p["mapa"]
+                    if m.get("area_id") and m["seccional"] in sec_id}
+            pase = [x["area_id"] for x in p["pase"] if x.get("area_id")]
+            fila = {"clave": f["clave"], "titulo": f["titulo"], "codigo": codigo, "id": None,
+                    "preguntas": sum(1 for c in campos if c["tipo_dato"] != "separador" and not validaciones_tramite.ingreso_de(c)),
+                    "destino": {**p["destino"]}, "mapa": f"{len(mapa)} de {len(p['mapa'])}" if p["mapa"] else "",
+                    "pase": f"{len(pase)} de {len(p['pase'])}" if p["pase"] else "",
+                    "requisitos": len(requisitos), "solo_encadenado": bool(f.get("x_solo_encadenado"))}
+            if f.get("x_solo_encadenado"):
+                pendientes.append(f"«{f['titulo']}» se manda desde el chat: dejarlo activo y titularlo «(solo si te lo pide el sindicato)»")
+            if not ensayo:
+                tid = db.crear_tipo_tramite(sind["id"], f["titulo"], codigo, campos, [],
+                                            area_destino_default_id=p["destino"].get("area_id"),
+                                            seccional_id=None, permite_pase=bool(pase),
+                                            requisitos=requisitos, borrador=True)
+                ids.append(tid)
+                fila["id"] = tid
+                if mapa:
+                    db.set_destinos_tipo_tramite(tid, mapa, sind["id"])
+                if pase:
+                    db.set_areas_de_pase(tid, pase, sind["id"])
+            creados.append(fila)
+    except Exception:
+        for tid in ids:
+            db.borrar_tipo_tramite(tid, sind["id"])
+        raise
+    return {"ensayo": ensayo, "sindicato": {"id": sind["id"], "nombre": sind["nombre"]},
+            "creados": creados, "pendientes": list(dict.fromkeys(pendientes))}
+
+
+@app.post(API_ASISTENTE + "/importar")
+def api_asistente_importar(request: Request, payload: dict = Body(...)):
+    """Importa el trámite al sindicato elegido como BORRADOR (V6). Con
+    `ensayo: true` solo dice qué haría. Si viene `caso_id`, la importación
+    queda registrada en el caso (quién, cuándo, qué ids) y el caso pasa a
+    «aplicado». El sindicato sale del caso, no de la sesión: es una
+    herramienta de plataforma."""
+    quien = _exigir_herramientas(request)
+    entrada, sind, resultado = _resolver_pedido(payload)
+    if not sind:
+        raise HTTPException(422, "Elegí el sindicato al que se importa.")
+    if not any(c["tipo_dato"] != "separador" and c["etiqueta"] and not validaciones_tramite.ingreso_de(c)
+               for c in resultado["formularios"][0]["campos"]):
+        raise HTTPException(422, "El formulario no tiene preguntas todavía.")
+    ensayo = bool(payload.get("ensayo"))
+    salida = _importar_tramite(entrada, sind, resultado, ensayo)
+    caso_id = payload.get("caso_id")
+    if not ensayo and caso_id:
+        c = db.caso_herramienta(HERRAMIENTA_ASISTENTE, int(caso_id))
+        if c:
+            registro = {"cuando": fechas.ahora_con_segundos(), "quien": quien, "sindicato_id": sind["id"],
+                        "sindicato": sind["nombre"],
+                        "tipos": [{"id": x["id"], "titulo": x["titulo"], "codigo": x["codigo"]} for x in salida["creados"]]}
+            dif = dict(c.diferencias or {})
+            dif["importaciones"] = list(dif.get("importaciones") or []) + [registro]
+            db.actualizar_caso_herramienta(HERRAMIENTA_ASISTENTE, c.id, diferencias=dif)
+            db.cambiar_estado_caso(HERRAMIENTA_ASISTENTE, c.id, "aplicado", quien)
+            salida["caso_id"] = c.id
+    return salida
 
 
 @app.get(API_ASISTENTE + "/casos")
@@ -9914,6 +11566,1299 @@ def entornos_asistente_casos_csv(request: Request):
     contenido = "﻿" + salida.getvalue()
     return BinResponse(contenido.encode("utf-8"), media_type="text/csv; charset=utf-8",
                        headers={"Content-Disposition": f'attachment; filename="casos-asistente-tramites-{fechas.hoy_texto()}.csv"'})
+
+
+# ==================== Herramientas: Convenio y escalas ====================
+# (2026-11-16, PLAN_CONVENIO_ESCALAS.md, bloques 3 y 4) La consulta de la
+# grilla vigente del CCT 18/75 y el convenio en fichas, pintada como la app
+# del afiliado (dos modelos de diseño) para validarla en /entornos antes de
+# pasarla a /app. Es una CONSULTA, no un control: valores sueltos con su
+# etiqueta, nunca un total. Los cálculos son de consulta_escalas.py y
+# convenio_fichas.py (puros); acá solo van las puertas y el armado.
+API_ESCALAS = "/api/entornos/herramientas/escalas"
+ESCALAS_AFILIADO_PRUEBA = "27999999994"      # el afiliado de prueba de La Bancaria
+ESCALAS_AGREGABLES = {"10": "titulo", "22": "caja"}   # artículos que alimentan la selección
+ESCALAS_FICHA_CAMPOS = ("numero", "titulo", "capitulo", "antecedentes", "texto", "resumen",
+                        "resumen_estado", "revisado_por", "revisado_en", "titulo_del_convenio",
+                        "importe_titulo", "importe_nota")
+
+
+def _escalas_sindicato_id():
+    with db.get_session() as s:
+        return s.exec(select(Sindicato.id).where(Sindicato.nombre.ilike("%Bancaria%"))
+                      .order_by(Sindicato.id)).first()
+
+
+def _escalas_actualizacion_pendiente():
+    """La fecha ISO del comunicado más nuevo que la grilla vigente, o None
+    (D9.6). Solo lee la base: al sitio lo consulta el proceso diario."""
+    try:
+        nuevo = db.estado_de_actualizacion().get("comunicado_nuevo")
+        return (nuevo or {}).get("publicada") or None
+    except Exception as e:
+        print(f"[escalas] sin estado de actualización: {type(e).__name__}: {e}")
+        return None
+
+
+def _escalas_vigente(grillas: dict):
+    return grillas[max(grillas)] if grillas else None
+
+
+def _escalas_url_segura(url) -> str:
+    """Solo se enlaza a https de labancaria.org (o un subdominio); otra cosa, vacío."""
+    try:
+        u = urlparse(url) if isinstance(url, str) else None
+    except ValueError:
+        return ""
+    host = (u.hostname or "").lower() if u else ""
+    ok = u and u.scheme == "https" and (host == "labancaria.org" or host.endswith(".labancaria.org"))
+    return url if ok else ""
+
+
+def _escalas_publicacion(periodo) -> dict:
+    """Cuándo y dónde publicó el sindicato la grilla vigente del período (D5):
+    fecha, nota y PDF de la fila publicada. Una lectura sola, ya cerrada (no
+    se anida con ninguna otra sesión)."""
+    vacio = {"publicada_sindicato": "", "fuente_nota": "", "fuente_pdf": ""}
+    try:
+        for f in db.listar_grillas(estados=("publicada",)):
+            if f["periodo"] == periodo:
+                fecha = f.get("publicada_sindicato") or ""
+                return {"publicada_sindicato": fecha if re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha) else "",
+                        "fuente_nota": _escalas_url_segura(f.get("fuente_nota")),
+                        "fuente_pdf": _escalas_url_segura(f.get("fuente_pdf"))}
+    except Exception as e:
+        print(f"[escalas] sin datos de publicación: {type(e).__name__}: {e}")
+    return vacio
+
+
+def _escalas_grilla_resumen(g: dict) -> dict:
+    return {"periodo": g.get("periodo"), "nombre": g.get("nombre"),
+            "firmada": g.get("firmada"),
+            "fuentes": [u for u in (g.get("fuentes") or []) if _escalas_url_segura(u)],
+            **_escalas_publicacion(g.get("periodo"))}
+
+
+def _escalas_ficha(a: dict, grilla) -> dict:
+    ficha = {k: a.get(k) for k in ESCALAS_FICHA_CAMPOS if k in a}
+    ficha.setdefault("titulo_del_convenio", False)
+    renglones = convenio_fichas.importe_vigente(a, grilla) if grilla else None
+    ficha["valores_vigentes"] = ({
+        "periodo": grilla.get("periodo"), "nombre": grilla.get("nombre"), "etiqueta": "publicado",
+        "renglones": [{"rotulo": r["rotulo"], "importe": round(float(r["importe"]), 2),
+                       "etiqueta": "publicado"} for r in renglones]} if renglones else None)
+    ficha["agregable"] = ESCALAS_AGREGABLES.get(str(a["numero"]))
+    return ficha
+
+
+@app.get("/entornos/herramientas/convenio-escalas", response_class=HTMLResponse)
+def entornos_convenio_escalas(request: Request, tema: str = "", paleta: str = ""):
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    sid = _escalas_sindicato_id()
+    marca = db.marca_sindicato(sid) if sid else {}
+    apariencia = (db.apariencia_de(sid, ESCALAS_AFILIADO_PRUEBA) if sid
+                  else {"tema": temas.TEMA_DEFECTO, "paleta": temas.PALETA_DEFECTO})
+    # El selector de validación: cambia por la URL, no guarda nada en ninguna cuenta.
+    apariencia = {**apariencia,
+                  "tema": temas.tema_valido(tema) or apariencia["tema"],
+                  "paleta": (temas.paleta_valida(paleta) or apariencia["paleta"]) if marca else "colm3na"}
+    return templates.TemplateResponse("convenio_escalas.html", {
+        "request": request,
+        "sindicato": marca.get("nombre", "") if marca else "",
+        "marca": marca or None,
+        "marca_plataforma": db.marca_plataforma(),
+        "apariencia": apariencia,
+        "hay_marca": bool(marca),
+        "modelos": [(k, v["nombre"]) for k, v in temas.TEMAS.items()],
+        "api": API_ESCALAS,
+    })
+
+
+@app.get(f"{API_ESCALAS}/opciones")
+def api_escalas_opciones(request: Request):
+    _exigir_herramientas(request)
+    return _escalas_responder_opciones(db.grillas_publicadas())
+
+
+@app.post(f"{API_ESCALAS}/consulta")
+async def api_escalas_consulta(request: Request):
+    _exigir_herramientas(request)
+    try:
+        datos = await request.json()
+    except Exception:
+        raise HTTPException(400, "El pedido no es válido.")
+    if not isinstance(datos, dict) or not isinstance(datos.get("seleccion"), dict):
+        raise HTTPException(400, "Falta la selección.")
+    periodo = datos.get("periodo")
+    if periodo is not None and not isinstance(periodo, str):
+        raise HTTPException(400, "El período no es válido.")
+    grillas = await run_in_threadpool(db.grillas_publicadas)
+    return await _escalas_responder_consulta(datos, periodo, grillas)
+
+
+async def _escalas_responder_consulta(datos: dict, periodo, grillas: dict):
+    """El cuerpo de `/consulta`, compartido con la de la app del afiliado."""
+    try:
+        res = consulta_escalas.consultar(datos["seleccion"], grillas, periodo)
+        evo = consulta_escalas.evolucion(datos["seleccion"], grillas)
+    except consulta_escalas.ConsultaInvalida as e:
+        raise HTTPException(400, str(e))
+    pub = await run_in_threadpool(_escalas_publicacion, res.get("periodo"))
+    return {**res, "evolucion": evo, "publicacion": pub, "hoy": fechas.hoy_texto(),
+            "actualizacion_pendiente": _escalas_actualizacion_pendiente()}
+
+
+def _escalas_responder_opciones(grillas: dict):
+    """El cuerpo de `/opciones`, compartido con la de la app del afiliado."""
+    g = _escalas_vigente(grillas)
+    if not g:
+        return {"disponible": False, "mensaje": "Todavía no hay una grilla publicada."}
+    return {"disponible": True, "grilla": _escalas_grilla_resumen(g),
+            **consulta_escalas.opciones(g), "hoy": fechas.hoy_texto(),
+            "actualizacion_pendiente": _escalas_actualizacion_pendiente()}
+
+
+@app.get(f"{API_ESCALAS}/convenio")
+def api_escalas_convenio(request: Request):
+    _exigir_herramientas(request)
+    conv = convenio_fichas.cargar()
+    g = _escalas_vigente(db.grillas_publicadas())
+    return {
+        "convenio": {k: conv.get(k) for k in ("id", "nombre", "descripcion", "sindicato", "fuente", "nota", "leido")},
+        "grilla": {"periodo": g.get("periodo"), "nombre": g.get("nombre")} if g else None,
+        "grupos": convenio_fichas.indice(),
+        "situaciones": [{"id": s["id"], "titulo": s["titulo"], "nota": s.get("nota", ""),
+                         "articulos": list(s["articulos"])} for s in conv["situaciones"]],
+        "articulos": [_escalas_ficha(a, g) for a in list(conv["articulos"]) + list(conv.get("transitorias", []))],
+        "cantidad_articulos": len(conv["articulos"]),
+    }
+
+
+@app.get(API_ESCALAS + "/convenio/articulo/{numero}")
+def api_escalas_articulo(numero: str, request: Request):
+    _exigir_herramientas(request)
+    a = convenio_fichas.articulo(numero)
+    if not a:
+        raise HTTPException(404, "Ese artículo no existe en el convenio.")
+    return _escalas_ficha(a, _escalas_vigente(db.grillas_publicadas()))
+
+
+# ---- Pase a la app del afiliado (D42 a D48): grilla y texto del convenio ----
+# Misma consulta que la herramienta, pero con la sesión del trabajador, el
+# módulo `grilla_convenio` y el convenio que plataforma asignó al sindicato.
+# El sindicato sale de la sesión. La herramienta de /entornos queda como está.
+API_GRILLA_APP = "/api/app/grilla"
+
+
+def _exigir_grilla_app(request: Request) -> str:
+    """Sesión de afiliado (401), módulo `grilla_convenio` (403) y convenio
+    asignado y existente (404). Devuelve el id del convenio del sindicato."""
+    cuil = _cuil_seguro(request)
+    if not sesion_actual(request, "trabajador") or not cuil:
+        raise HTTPException(401, "Sin sesión")
+    sid = _sindicato_activo_trabajador(request, cuil)
+    if not sid:
+        raise HTTPException(403, "Elegí tu sindicato")
+    _exigir_modulo(sid, "grilla_convenio")
+    convenio = db.convenio_grilla_de(sid)
+    if not convenio_fichas.existe(convenio):
+        raise HTTPException(404, "Tu sindicato no tiene un convenio cargado.")
+    return convenio
+
+
+@app.get(f"{API_GRILLA_APP}/opciones")
+def api_grilla_app_opciones(request: Request):
+    convenio = _exigir_grilla_app(request)
+    return _escalas_responder_opciones(db.grillas_publicadas(convenio))
+
+
+@app.post(f"{API_GRILLA_APP}/consulta")
+async def api_grilla_app_consulta(request: Request):
+    convenio = _exigir_grilla_app(request)
+    try:
+        datos = await request.json()
+    except Exception:
+        raise HTTPException(400, "El pedido no es válido.")
+    if not isinstance(datos, dict) or not isinstance(datos.get("seleccion"), dict):
+        raise HTTPException(400, "Falta la selección.")
+    periodo = datos.get("periodo")
+    if periodo is not None and not isinstance(periodo, str):
+        raise HTTPException(400, "El período no es válido.")
+    grillas = await run_in_threadpool(db.grillas_publicadas, convenio)
+    return await _escalas_responder_consulta(datos, periodo, grillas)
+
+
+def _grilla_app_texto(a: dict) -> dict:
+    return {"numero": a.get("numero"), "titulo": a.get("titulo") or "", "texto": a.get("texto") or ""}
+
+
+@app.get(f"{API_GRILLA_APP}/convenio")
+def api_grilla_app_convenio(request: Request):
+    """El texto literal del convenio agrupado por sección, y nada más: sin
+    resúmenes, notas, situaciones ni estados de revisión (D46)."""
+    convenio = _exigir_grilla_app(request)
+    conv = convenio_fichas.cargar(convenio)
+    por_numero = {str(a["numero"]).upper(): a for a in conv["articulos"]}
+    transitorias = {str(a["numero"]).upper(): a for a in conv.get("transitorias", [])}
+    usados: set = set()
+    secciones = []
+    for g in conv.get("grupos", []):
+        arts = []
+        for n in g.get("articulos", []):
+            clave = str(n).upper()
+            usados.add(clave)
+            if clave in por_numero:
+                arts.append(_grilla_app_texto(por_numero[clave]))
+        if arts:
+            secciones.append({"id": g["id"], "titulo": g["titulo"], "articulos": arts})
+    # Un artículo que ningún grupo nombra no se pierde: va en una sección final.
+    sueltos = [_grilla_app_texto(a) for a in conv["articulos"] if str(a["numero"]).upper() not in usados]
+    if sueltos:
+        secciones.append({"id": "otros", "titulo": "Otros artículos", "articulos": sueltos})
+    return {
+        "convenio": {"nombre": conv.get("nombre") or "", "descripcion": conv.get("descripcion") or ""},
+        "secciones": secciones,
+        "transitorias": [_grilla_app_texto(a) for a in conv.get("transitorias", [])],
+        "cierre": conv.get("cierre") or "",
+        "pdf": f"{API_GRILLA_APP}/convenio.pdf",
+    }
+
+
+@app.get(f"{API_GRILLA_APP}/convenio.pdf")
+def api_grilla_app_convenio_pdf(request: Request):
+    convenio = _exigir_grilla_app(request)
+    # El nombre del archivo sale del id, ya validado contra el catálogo.
+    ruta = convenio_fichas.CARPETA / f"{convenio}.pdf"
+    if ruta.resolve().parent != convenio_fichas.CARPETA.resolve() or not ruta.is_file():
+        raise HTTPException(404, "El convenio no está disponible para descargar.")
+    return BinResponse(
+        ruta.read_bytes(), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="convenio-{convenio}.pdf"',
+                 "Cache-Control": "private, max-age=3600",
+                 "X-Content-Type-Options": "nosniff"})
+
+
+# ---- Convenio, segunda versión (D31 a D37): preguntas frecuentes y consulta con IA ----
+# Tope de preguntas a la IA por IP y por hora. En memoria del proceso (como los
+# demás frenos): con varios workers es por proceso. La IP solo sirve para contar,
+# nunca se guarda ni va a PreguntaConvenio.
+CONVENIO_IA_TOPE_DEFECTO = 30
+CONVENIO_IA_VENTANA_S = 3600
+_preguntas_ia_por_ip: dict[str, list] = {}
+_preguntas_ia_global: list = []
+CONVENIO_IA_FACTOR_GLOBAL = 10      # el proceso entero acepta, por hora, 10 veces el tope de una IP
+
+
+def _convenio_ia_tope() -> int:
+    try:
+        return max(1, int(os.getenv("CONVENIO_IA_TOPE", CONVENIO_IA_TOPE_DEFECTO)))
+    except ValueError:
+        return CONVENIO_IA_TOPE_DEFECTO
+
+
+def _convenio_ia_pasa_el_tope(ip: str) -> bool:
+    """Cuenta esta pregunta; True si la IP ya se pasó del tope en la última hora."""
+    import time
+    ahora = time.time()
+    # Tope GLOBAL del proceso: X-Forwarded-For lo escribe quien llama, así que
+    # inventar una IP por pedido saltea el tope por IP (y llenar la tabla la vacía).
+    # Esto no se puede esquivar cambiando de IP.
+    _preguntas_ia_global[:] = [t for t in _preguntas_ia_global if ahora - t < CONVENIO_IA_VENTANA_S]
+    if len(_preguntas_ia_global) >= _convenio_ia_tope() * CONVENIO_IA_FACTOR_GLOBAL:
+        return True
+    _preguntas_ia_global.append(ahora)
+    marcas = [t for t in _preguntas_ia_por_ip.get(ip, []) if ahora - t < CONVENIO_IA_VENTANA_S]
+    if len(marcas) >= _convenio_ia_tope():
+        _preguntas_ia_por_ip[ip] = marcas
+        return True
+    marcas.append(ahora)
+    _preguntas_ia_por_ip[ip] = marcas
+    if len(_preguntas_ia_por_ip) > 5000:        # que la tabla no crezca sin límite
+        _preguntas_ia_por_ip.clear()
+        _preguntas_ia_por_ip[ip] = marcas
+    return False
+
+
+# ---- Preguntas frecuentes en la base (D41): sembrado, refresco por sello y curado ----
+_FAQ_SELLO = {"sello": None}
+_FAQ_LOCK = threading.Lock()
+
+
+def _refrescar_preguntas(forzar: bool = False) -> None:
+    """Deja `convenio_faq` con las preguntas vigentes de la base (todas menos las
+    retiradas). Con `forzar` siembra desde data/ si el convenio no tiene ninguna.
+    Si no, mira el sello (una consulta barata) en CADA llamada: con varios workers
+    un cambio hecho en uno se ve en los otros en el pedido siguiente. Si la base
+    no responde deja lo que ya había (el archivo o lo último registrado)."""
+    with _FAQ_LOCK:
+        if forzar:
+            db.sembrar_preguntas()
+        sello = db.sello_preguntas()
+        if sello.startswith("0:"):            # tabla vacía (base nueva o recién migrada): se siembra
+            db.sembrar_preguntas()
+            sello = db.sello_preguntas()
+        if forzar or sello != _FAQ_SELLO["sello"]:
+            convenio_faq.registrar(db.CONVENIO_BANCARIO, db.datos_preguntas_vigentes())
+            _FAQ_SELLO["sello"] = sello
+
+
+def _preguntas_al_dia() -> None:
+    try:
+        _refrescar_preguntas()
+    except Exception as e:
+        print(f"[frecuentes] no se pudo refrescar ({type(e).__name__}: {e})")
+
+
+@app.get(API_ESCALAS + "/frecuentes")
+def api_escalas_frecuentes(request: Request):
+    _exigir_herramientas(request)
+    _preguntas_al_dia()
+    return convenio_faq.publico()
+
+
+@app.get(API_ESCALAS + "/frecuentes/curado")
+def api_escalas_frecuentes_curado(request: Request):
+    """Alias de la vista vieja del equipo (solo lo vigente); la pantalla de curado usa /curado."""
+    _exigir_herramientas(request)
+    _preguntas_al_dia()
+    return convenio_faq.curado()
+
+
+# ---- Curado de las preguntas frecuentes (D41) ----
+CURADO = API_ESCALAS + "/curado"
+
+
+def _curado_rechazo(errores: list, estado: int = 400) -> JSONResponse:
+    resumen = "; ".join((f"{e['campo']}: {e['mensaje']}" if e.get("campo") else e["mensaje"]) for e in errores[:6])
+    return JSONResponse({"detail": resumen or "Pedido inválido.", "errores": errores}, status_code=estado)
+
+
+def _curado_clave(clave: str) -> str:
+    if not isinstance(clave, str) or len(clave) > convenio_faq.MAX["id"] or not convenio_faq.SLUG.match(clave):
+        raise HTTPException(404, "No existe esa pregunta.")
+    return clave
+
+
+def _curado_conflicto(clave: str) -> JSONResponse:
+    return JSONResponse({"detail": "Otra persona cambió esta pregunta mientras la editabas. No se guardó nada.",
+                         "errores": [{"campo": "", "codigo": "conflicto",
+                                      "mensaje": "Otra persona cambió esta pregunta mientras la editabas. "
+                                                 "No se guardó nada para no pisar su trabajo: traé la última versión y volvé a hacer tu cambio."}]},
+                        status_code=409)
+
+
+def _curado_version(cuerpo: dict):
+    """(version | None, errores): la versión que la persona tenía abierta (opcional)."""
+    v = cuerpo.get("version")
+    if v is None:
+        return None, []
+    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 10**9:
+        return None, [{"campo": "version", "mensaje": "tiene que ser el número de versión que trajo la pregunta"}]
+    return v, []
+
+
+_CAMPOS_VISIBLES = ("pregunta", "en_corto", "respuesta", "segun_ley", "por_banco")
+
+
+def _curado_validar(dato: dict, parcial: bool = False):
+    """`convenio_faq.validar_pregunta` más lo que la IA exige de cualquier texto que repita
+    (sin enlaces, correos ni marcas de formato). Una retirada (parcial) solo pasa la primera."""
+    limpio, errores = convenio_faq.validar_pregunta(dato, parcial=parcial)
+    if not parcial and not errores:
+        for k in _CAMPOS_VISIBLES:
+            motivo = consulta_convenio_ia.forma_no_repetible(limpio.get(k) or "")
+            if motivo:
+                errores.append({"campo": k, "mensaje": motivo})
+    return limpio, errores
+
+
+def _curado_cupo(filas: list, clave: str, resultante: dict, vigente: bool, nueva: bool = False) -> list:
+    """Errores si el cambio hace que las preguntas vigentes ya no entren en el prompt de la IA
+    (o que haya demasiadas filas). Un cambio que no agranda el total nunca se rechaza."""
+    if nueva and len(filas) >= convenio_faq.TOPE_PREGUNTAS:
+        return [{"campo": "", "mensaje": f"Ya hay {len(filas)} preguntas, el máximo. Retirá o juntá algunas antes de crear otra."}]
+    antes = sum(convenio_faq.peso_prompt(f) for f in filas if f["estado"] != "retirada")
+    propia = next((f for f in filas if f["id"] == clave), None)
+    despues = antes - (convenio_faq.peso_prompt(propia) if propia and propia["estado"] != "retirada" else 0)
+    despues += convenio_faq.peso_prompt(resultante) if vigente else 0
+    if despues > convenio_faq.TOPE_PROMPT_CARACTERES and despues > antes:
+        return [{"campo": "", "mensaje": "Entre todas las preguntas publicadas ya hay demasiado texto para que la consulta con IA las lea "
+                                          f"({despues:,} caracteres; el máximo es {convenio_faq.TOPE_PROMPT_CARACTERES:,}). "
+                                          "Acortá esta pregunta o retirá otras.".replace(",", ".")}]
+    return []
+
+
+def _curado_listado(**filtros) -> list:
+    orden_tema = {t["clave"]: i for i, t in enumerate(convenio_faq.temas_catalogo())}
+    filas = db.listar_preguntas(db.CONVENIO_BANCARIO, **filtros)
+    return sorted(filas, key=lambda f: (orden_tema.get(f["tema"], 999), f["orden"], f["id"]))
+
+
+@app.get(CURADO)
+def api_curado(request: Request, estado: str = Query("", max_length=20), tema: str = Query("", max_length=60),
+               q: str = Query("", max_length=200)):
+    _exigir_herramientas(request)
+    if estado and estado not in db.ESTADOS_FAQ:
+        return _curado_rechazo([{"campo": "estado", "mensaje": "tiene que ser sin_revisar, revisada o retirada"}])
+    todas = db.listar_preguntas(db.CONVENIO_BANCARIO)
+    conteos = {e: sum(1 for f in todas if f["estado"] == e) for e in db.ESTADOS_FAQ}
+    conteos["total"] = len(todas)
+    preguntas = _curado_listado(estado=estado, tema=tema, q=q.strip()) if (estado or tema or q.strip()) \
+        else _curado_listado()
+    return {"temas": convenio_faq.temas_catalogo(), "conteos": conteos, "preguntas": preguntas}
+
+
+@app.get(CURADO + "/articulos")
+def api_curado_articulos(request: Request):
+    _exigir_herramientas(request)
+    conv = convenio_fichas.cargar()
+    return [{"numero": a["numero"], "titulo": a["titulo"]}
+            for a in list(conv["articulos"]) + list(conv.get("transitorias", []))]
+
+
+@app.post(CURADO + "/reordenar")
+def api_curado_reordenar(request: Request, payload: Any = Body(default=None)):
+    quien = _exigir_herramientas(request)
+    if not isinstance(payload, dict):
+        return _curado_rechazo([{"campo": "", "mensaje": "el cuerpo tiene que ser un objeto JSON"}])
+    tema, claves = payload.get("tema"), payload.get("claves")
+    if not isinstance(tema, str) or tema not in {t["clave"] for t in convenio_faq.temas_catalogo()}:
+        return _curado_rechazo([{"campo": "tema", "mensaje": "el tema no existe"}])
+    if not isinstance(claves, list) or len(claves) > 500 or any(not isinstance(c, str) for c in claves):
+        return _curado_rechazo([{"campo": "claves", "mensaje": "tiene que ser la lista de ids del tema"}])
+    try:
+        filas = db.reordenar_preguntas(db.CONVENIO_BANCARIO, tema, claves, quien)
+    except ValueError as e:
+        return _curado_rechazo([{"campo": "claves", "mensaje": str(e)}])
+    _preguntas_al_dia()
+    return {"ok": True, "preguntas": filas}
+
+
+@app.post(CURADO)
+def api_curado_crear(request: Request, payload: Any = Body(default=None)):
+    quien = _exigir_herramientas(request)
+    limpio, errores = _curado_validar(payload)
+    if not errores:
+        errores = _curado_cupo(db.listar_preguntas(db.CONVENIO_BANCARIO), limpio["id"], limpio, True, nueva=True)
+    if errores:
+        return _curado_rechazo(errores)
+    try:
+        f = db.crear_pregunta(db.CONVENIO_BANCARIO, limpio, quien)
+    except ValueError as e:
+        return _curado_rechazo([{"campo": "id", "mensaje": str(e)}], 409)
+    _preguntas_al_dia()
+    return {"ok": True, "pregunta": f}
+
+
+@app.get(CURADO + "/{clave}")
+def api_curado_una(request: Request, clave: str):
+    _exigir_herramientas(request)
+    _curado_clave(clave)
+    f = db.obtener_pregunta(clave)
+    if f is None:
+        raise HTTPException(404, "No existe esa pregunta.")
+    return {"pregunta": f, "historial": db.historial_pregunta(clave, limite=20)}
+
+
+def _curado_motivo(cuerpo: dict) -> tuple:
+    """(motivo, detalle, errores) del cuerpo de un cambio de estado."""
+    errores: list = []
+    motivo = convenio_faq._t({"motivo_retiro": cuerpo.get("motivo")}, "motivo_retiro", errores)
+    detalle = convenio_faq._t({"detalle_retiro": cuerpo.get("detalle")}, "detalle_retiro", errores)
+    for e in errores:
+        e["campo"] = "motivo" if e["campo"] == "motivo_retiro" else "detalle"
+    return motivo, detalle, errores
+
+
+def _curado_estado_pedido(cuerpo: dict):
+    """El estado pedido: (estado, errores)."""
+    e = cuerpo.get("estado")
+    if not isinstance(e, str) or e not in db.ESTADOS_FAQ:
+        return "", [{"campo": "estado", "mensaje": "tiene que ser sin_revisar, revisada o retirada"}]
+    return e, []
+
+
+@app.post(CURADO + "/{clave}/estado")
+def api_curado_estado(request: Request, clave: str, payload: Any = Body(default=None)):
+    quien = _exigir_herramientas(request)
+    _curado_clave(clave)
+    if not isinstance(payload, dict):
+        return _curado_rechazo([{"campo": "", "mensaje": "el cuerpo tiene que ser un objeto JSON"}])
+    estado, errores = _curado_estado_pedido(payload)
+    motivo, detalle, e2 = _curado_motivo(payload)
+    version, e3 = _curado_version(payload)
+    if errores or e2 or e3:
+        return _curado_rechazo(errores + e2 + e3)
+    actual = db.obtener_pregunta(clave)
+    if actual is None:
+        raise HTTPException(404, "No existe esa pregunta.")
+    if estado != "retirada" and actual["estado"] == "retirada" or estado == "revisada":
+        # Para mostrarla (o darla por revisada) tiene que cumplir todas las reglas.
+        _, errores = _curado_validar(actual)
+        if not errores and actual["estado"] == "retirada":
+            errores = _curado_cupo(db.listar_preguntas(db.CONVENIO_BANCARIO), clave, actual, True)
+        if errores:
+            return _curado_rechazo(errores)
+    try:
+        f = db.cambiar_estado_pregunta(db.CONVENIO_BANCARIO, clave, estado, quien, motivo, detalle, version)
+    except db.ConflictoPregunta:
+        return _curado_conflicto(clave)
+    except ValueError as e:
+        return _curado_rechazo([{"campo": "motivo" if estado == "retirada" else "estado", "mensaje": str(e)}])
+    _preguntas_al_dia()
+    return {"ok": True, "pregunta": f}
+
+
+@app.post(CURADO + "/{clave}/eliminar")
+def api_curado_eliminar(request: Request, clave: str, payload: Any = Body(default=None)):
+    """D48: elimina la pregunta (estado `eliminada`, queda el registro del cambio). Con `version`,
+    409 si otra persona la cambió. Una ya eliminada o inexistente es 404."""
+    quien = _exigir_herramientas(request)
+    _curado_clave(clave)
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        return _curado_rechazo([{"campo": "", "mensaje": "el cuerpo tiene que ser un objeto JSON"}])
+    version, errores = _curado_version(payload)
+    if errores:
+        return _curado_rechazo(errores)
+    try:
+        f = db.eliminar_pregunta(db.CONVENIO_BANCARIO, clave, quien, version)
+    except db.ConflictoPregunta:
+        return _curado_conflicto(clave)
+    if f is None:
+        raise HTTPException(404, "No existe esa pregunta.")
+    _preguntas_al_dia()
+    return {"ok": True, "pregunta": f}
+
+
+@app.post(CURADO + "/{clave}")
+def api_curado_editar(request: Request, clave: str, payload: Any = Body(default=None)):
+    quien = _exigir_herramientas(request)
+    _curado_clave(clave)
+    if not isinstance(payload, dict):
+        return _curado_rechazo([{"campo": "", "mensaje": "el cuerpo tiene que ser un objeto JSON"}])
+    actual = db.obtener_pregunta(clave)
+    if actual is None:
+        raise HTTPException(404, "No existe esa pregunta.")
+    if "id" in payload and payload["id"] != clave:
+        return _curado_rechazo([{"campo": "id", "mensaje": "el id no se puede cambiar"}])
+    estado, motivo, detalle, errores = "", "", "", []
+    if payload.get("estado") is not None:
+        estado, errores = _curado_estado_pedido(payload)
+        motivo, detalle, e2 = _curado_motivo(payload)
+        errores += e2
+    version, e3 = _curado_version(payload)
+    errores += e3
+    if errores:
+        return _curado_rechazo(errores)
+    unido = {k: actual[k] for k in (*db.CONTENIDO_FAQ, "id")}
+    unido.update({k: payload[k] for k in db.CONTENIDO_FAQ if k in payload})
+    resultante = estado or actual["estado"]
+    limpio, errores = _curado_validar(unido, parcial=resultante == "retirada")
+    if not errores:
+        errores = _curado_cupo(db.listar_preguntas(db.CONVENIO_BANCARIO), clave, limpio, resultante != "retirada")
+    if errores:
+        return _curado_rechazo(errores)
+    try:
+        f = db.editar_pregunta(db.CONVENIO_BANCARIO, clave, limpio, quien, estado, motivo, detalle, version)
+    except db.ConflictoPregunta:
+        return _curado_conflicto(clave)
+    except ValueError as e:
+        return _curado_rechazo([{"campo": "motivo" if estado == "retirada" else "estado", "mensaje": str(e)}])
+    if f is None:
+        raise HTTPException(404, "No existe esa pregunta.")
+    _preguntas_al_dia()
+    return {"ok": True, "pregunta": f}
+
+
+@app.post(API_ESCALAS + "/preguntar")
+def api_escalas_preguntar(request: Request, payload: dict = Body(default={})):
+    """Una pregunta a la IA, sin historial. La IA corre SIN sesión de base abierta;
+    el registro (UsoIA y PreguntaConvenio) se hace después, cada uno con la suya."""
+    _exigir_herramientas(request)
+    try:
+        pregunta = consulta_convenio_ia.normalizar_pregunta(payload.get("pregunta") if isinstance(payload, dict) else None)
+    except consulta_convenio_ia.PreguntaInvalida as e:
+        raise HTTPException(400, str(e))
+    if _convenio_ia_pasa_el_tope(_ip_de(request)):
+        raise HTTPException(429, "Hiciste muchas preguntas seguidas. Probá de nuevo en un rato.")
+    _preguntas_al_dia()
+    r = consulta_convenio_ia.consultar(pregunta)
+    uso = r.get("uso")
+    if uso:
+        try:
+            db.registrar_uso_ia(None, "", "herramienta", uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
+                                uso.get("duracion_ms", 0), uso.get("tokens_cache_lectura", 0),
+                                uso.get("tokens_cache_escritura", 0))
+        except Exception as e:
+            print(f"[convenio-ia] no se registró el uso de IA: {type(e).__name__}: {e}")
+    consulta_id = db.guardar_pregunta_convenio(pregunta, r["resultado"], r["motivo"], r["articulos"], r["frecuentes"],
+                                               r["respuesta"], r["modelo"])
+    arts, frec = consulta_convenio_ia.referencias(r["articulos"], r["frecuentes"])
+    return {"responde": r["resultado"] == "respondida", "respuesta": r["respuesta"], "articulos": arts,
+            "frecuentes": frec, "consulta_id": consulta_id, "puede_enviar": r["resultado"] != "respondida"}
+
+
+@app.post(API_ESCALAS + "/consultas/{consulta_id}/enviar")
+def api_escalas_consulta_enviar(request: Request, consulta_id: IdEscalas):
+    _exigir_herramientas(request)
+    if not db.enviar_pregunta_convenio(consulta_id):
+        raise HTTPException(404, "Esa consulta no existe.")
+    return {"ok": True, "consulta_id": consulta_id, "enviada": True}
+
+
+@app.get(API_ESCALAS + "/consultas")
+def api_escalas_consultas(request: Request):
+    _exigir_herramientas(request)
+    return db.preguntas_convenio()
+
+
+# ==================== Herramientas: Laboratorio de modelos ====================
+# (2026-10-29, pedido de SDN) El banco de pruebas de /plataforma, replicado
+# como herramienta AISLADA de /entornos y abierto a otros proveedores (Kimi
+# de Moonshot, Qwen de Alibaba...): el mismo archivo leído por varios modelos,
+# lado a lado, con tiempo y costo, y cada corrida guardada como ensayo para
+# comparar después con números. Motor en laboratorio_modelos.py; ninguna ruta
+# de la app real lo importa. Las lecturas de Anthropic SÍ se registran en
+# UsoIA como «prueba» (son gasto real de la misma clave); las de los otros
+# proveedores quedan solo en el ensayo: UsoIA es el consumo de Anthropic.
+HERRAMIENTA_LABORATORIO = laboratorio_modelos.HERRAMIENTA
+API_LABORATORIO = "/api/entornos/herramientas/laboratorio"
+# Lo que se espera a UN modelo, como máximo: pasado eso, el ensayo sigue con los
+# que contestaron y ese queda como "no terminó". Un modelo que no vuelve no
+# puede dejar sin resultado a los otros cuatro (SDN, 2026-10-29).
+LABORATORIO_LIMITE_S = laboratorio_modelos.TIEMPO_MAXIMO_S
+# Corridas en curso: id → claves que la pantalla pidió detener ("*" = todas).
+# En memoria del proceso: Pruebas corre un worker, y es una herramienta de
+# evaluación; con varios workers el pedido de detener podría caer en otro.
+_CORRIDAS_LABORATORIO: dict = {}
+
+
+def _nuevo_rid() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+@app.get("/entornos/herramientas/laboratorio-modelos", response_class=HTMLResponse)
+def entornos_laboratorio_modelos(request: Request):
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    return templates.TemplateResponse("laboratorio_modelos.html", {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+        "estados": db.ESTADOS_CASO, "api": API_LABORATORIO,
+    })
+
+
+def _modelo_produccion_laboratorio() -> str:
+    """Clave `anthropic:<modelo>` del modelo que hoy lee recibos en la app
+    (`db.modelo_ia("recibos")`, elegible desde /plataforma)."""
+    return laboratorio_modelos.clave(laboratorio_modelos.ANTHROPIC, db.modelo_ia("recibos"))
+
+
+@app.get(API_LABORATORIO + "/catalogo")
+def api_laboratorio_catalogo(request: Request):
+    """Proveedores y modelos con qué variable falta en este entorno, más dos
+    avisos que cambian cómo leer los resultados: si el extractor está
+    simulado (MOCK_EXTRACTOR=1: las lecturas de Claude no son reales) y si
+    el enmascarado está disponible para tapar antes de mandar."""
+    _exigir_herramientas(request)
+    laboratorio_modelos.configurar_claves(db.claves_laboratorio())
+    return {**laboratorio_modelos.catalogo_pantalla(),
+            # El modelo que HOY lee los recibos en la app: el que eligió
+            # plataforma en Uso de IA → Modelos (vacío = el default del
+            # extractor). Es la referencia natural del laboratorio.
+            "produccion": _modelo_produccion_laboratorio(),
+            "mock": os.getenv("MOCK_EXTRACTOR") == "1",
+            "enmascarado": preparacion.modo() != "apagado",
+            "resumen": laboratorio_modelos.resumen_por_modelo(
+                [{"real": c.real, "estado": c.estado} for c in db.casos_herramienta(HERRAMIENTA_LABORATORIO)])}
+
+
+@app.post(API_LABORATORIO + "/claves")
+def api_laboratorio_clave(request: Request, payload: dict = Body(...)):
+    """Pega (o borra, con clave vacía) la clave de un proveedor desde la
+    pantalla, sin pasar por Render. Solo los proveedores del catálogo que no
+    son Anthropic; si la variable existe en el entorno, manda esa. Nunca
+    vuelve la clave entera: solo la pista. Como escribe credenciales, exige
+    un usuario nominal de plataforma (el pase de la landing no alcanza) y deja
+    registrado quién tocó qué proveedor, sin el valor."""
+    _exigir_herramientas(request)
+    sesion = sesion_actual(request, "plataforma")
+    if not sesion or not sesion.get("ident"):
+        raise HTTPException(403, "Guardar claves requiere ingresar como usuario de plataforma.")
+    prov = laboratorio_modelos.proveedor(str(payload.get("proveedor") or ""))
+    if prov is None or prov["id"] == laboratorio_modelos.ANTHROPIC:
+        raise HTTPException(422, "Ese proveedor no admite clave desde acá.")
+    clave = str(payload.get("clave") or "").strip()
+    if clave and (len(clave) < 8 or any(c.isspace() for c in clave)):
+        raise HTTPException(422, "Eso no parece una clave: muy corta o con espacios.")
+    db.set_clave_laboratorio(prov["variable"], clave)
+    db.registrar_log_plataforma("laboratorio_clave", sesion["ident"], objetivo=prov["id"],
+                                ip=_ip_de(request), detalle="guardada" if clave else "quitada")
+    laboratorio_modelos.configurar_claves(db.claves_laboratorio())
+    return {"ok": True, "configurado": laboratorio_modelos.configurado(prov),
+            "origen": laboratorio_modelos.origen_clave(prov),
+            "pista": laboratorio_modelos.pista(laboratorio_modelos.clave_de(prov)) if clave else ""}
+
+
+async def _laboratorio_correr(request: Request, archivo: UploadFile, tipo: str, modelos: list,
+                              tapar: str, nota: str):
+    """El núcleo del ensayo, como generador de eventos: `inicio` (qué modelos
+    van), un `modelo` por cada uno que termina (en el orden en que terminan,
+    para el progreso en vivo) y `fin` con el resultado entero. `/correr` lo
+    consume y devuelve solo el final; `/correr-en-vivo` lo transmite.
+
+    Lee el archivo con cada modelo elegido, en paralelo, y guarda el ensayo.
+    Mismo esquema que /plataforma/probar-modelos: el archivo se prepara UNA
+    vez y las N llamadas comparten la imagen; un modelo que falla vuelve con
+    su error al lado de los que contestaron.
+
+    `tapar`: manda a TODOS los modelos la versión con los datos personales
+    cubiertos (preparacion.py, como la app en Pruebas) y rearma la identidad
+    del lado nuestro. Es la opción por defecto en la pantalla cuando el
+    enmascarado está disponible: un recibo real que sale hacia un proveedor
+    nuevo es justo donde más vale tapar (Ley 25.326)."""
+    quien = _exigir_herramientas(request)
+    laboratorio_modelos.configurar_claves(db.claves_laboratorio())
+    if tipo not in laboratorio_modelos.TIPOS:
+        raise HTTPException(422, "Tipo de archivo desconocido.")
+    elegidos = []
+    # El de producción va primero si está elegido: la referencia es el primero
+    # que contesta, y lo que interesa medir es quién se aparta del que hoy usa
+    # la app, no del que quedó primero en la lista (SDN, 2026-10-29).
+    produccion = _modelo_produccion_laboratorio()
+    for clave in sorted(dict.fromkeys(modelos), key=lambda c: c != produccion):
+        m = laboratorio_modelos.modelo(clave)
+        if m is None:
+            raise HTTPException(422, f"{clave} no está en el catálogo del laboratorio.")
+        if not m["configurado"]:
+            raise HTTPException(422, f"{m['nombre']}: falta la variable {m['variable']} en este entorno.")
+        elegidos.append(clave)
+    if not elegidos:
+        raise HTTPException(422, "Elegí al menos un modelo.")
+    contenido = await archivo.read()
+    if not contenido:
+        raise HTTPException(422, "El archivo llegó vacío.")
+    if len(contenido) > LEER_MAX_BYTES:
+        raise HTTPException(422, "El archivo pasa de 10 MB.")
+    try:
+        imagen = await run_in_threadpool(preparar_imagen, contenido, archivo.content_type)
+    except imagenes.FormatoNoAdmitido:
+        raise ErrorApp("E-IMAGEN-02")
+    except Exception as e:
+        print(f"[laboratorio] no se pudo preparar el archivo: {type(e).__name__}: {e}")
+        raise HTTPException(422, "No se pudo abrir el archivo. ¿Es una imagen o un PDF?")
+
+    prep, enmascarado = None, None
+    if tapar and preparacion.modo() != "apagado":
+        prep = await run_in_threadpool(preparacion.preparar, contenido, archivo.content_type, None, "activo")
+        rid = db.registrar_enmascarado(None, "prueba", prep.registro)
+        await _guardar_diagnostico(rid, prep, contenido, archivo.content_type)
+        r = prep.registro
+        enmascarado = {"tapado": prep.tapado, "camino": r.get("camino"), "motivo": r.get("motivo"),
+                       "cajas": r.get("cajas"), "fugas": r.get("fugas"), "total_ms": r.get("total_ms")}
+    tapado = bool(prep is not None and prep.tapado)
+    img = prep.imagen if tapado else imagen
+    rid = _nuevo_rid()
+    _CORRIDAS_LABORATORIO.setdefault(rid, set())
+    yield {"evento": "inicio", "corrida": rid, "limite_s": LABORATORIO_LIMITE_S,
+           "modelos": [{"clave": c, "nombre": laboratorio_modelos.modelo(c)["nombre"]} for c in elegidos],
+           "tapado": tapado}
+
+    async def uno(clave):
+        try:
+            return clave, await run_in_threadpool(laboratorio_modelos.leer, clave, tipo, contenido,
+                                                  archivo.content_type, img, tapado)
+        except Exception as e:  # noqa: BLE001 -- el error es el dato de esa fila
+            return clave, e
+
+    def evento_de(clave, r):
+        m = laboratorio_modelos.modelo(clave)
+        if isinstance(r, BaseException):
+            return {"evento": "modelo", "clave": clave, "ok": False, "error": laboratorio_modelos._etiqueta_error(r)}
+        uso = r[1]
+        return {"evento": "modelo", "clave": clave, "ok": True,
+                "duracion_txt": precios_ia.segundos(uso.get("duracion_ms", 0)),
+                "costo_txt": precios_ia.usd(laboratorio_modelos.costo_de(m, uso["tokens_entrada"], uso["tokens_salida"]))}
+
+    por_clave = {}
+    pendientes = {asyncio.ensure_future(uno(c)): c for c in elegidos}
+    arranque = asyncio.get_event_loop().time()
+    try:
+        while pendientes:
+            hechas, _ = await asyncio.wait(list(pendientes), timeout=0.5, return_when=asyncio.FIRST_COMPLETED)
+            for t in hechas:
+                clave, r = t.result()
+                pendientes.pop(t)
+                por_clave[clave] = r
+                yield evento_de(clave, r)
+            # Lo que la pantalla pidió detener, y lo que se pasó del tope: se deja
+            # de esperar (el hilo sigue solo hasta que la API conteste, pero su
+            # resultado se descarta) y el ensayo sigue con los demás.
+            detener = _CORRIDAS_LABORATORIO.get(rid, set())
+            pasado = asyncio.get_event_loop().time() - arranque > LABORATORIO_LIMITE_S
+            for t, clave in list(pendientes.items()):
+                if clave in detener or "*" in detener:
+                    motivo = "detenido desde la pantalla"
+                elif pasado:
+                    motivo = f"no terminó en {LABORATORIO_LIMITE_S} s: el laboratorio no espera más"
+                else:
+                    continue
+                pendientes.pop(t)
+                t.cancel()
+                por_clave[clave] = laboratorio_modelos.ErrorProveedor(motivo)
+                yield evento_de(clave, por_clave[clave])
+    finally:
+        _CORRIDAS_LABORATORIO.pop(rid, None)
+    lecturas = [por_clave[c] for c in elegidos]
+
+    for clave, r in zip(elegidos, lecturas):
+        m = laboratorio_modelos.modelo(clave)
+        es_anthropic = m["proveedor"] == laboratorio_modelos.ANTHROPIC
+        if isinstance(r, BaseException):
+            print(f"[laboratorio] {clave}: {type(r).__name__}: {r}")
+            if es_anthropic:
+                _registrar_uso_fallido(r, None, "", "prueba")
+            continue
+        datos, uso = r
+        if es_anthropic:
+            db.registrar_uso_ia(None, "", "prueba", uso["modelo"], uso["tokens_entrada"],
+                                uso["tokens_salida"], uso.get("duracion_ms", 0),
+                        uso.get("tokens_cache_lectura", 0), uso.get("tokens_cache_escritura", 0))
+        if tapado:
+            if tipo == "aportes":
+                preparacion.rearmar_aportes(datos, prep.analisis, None)
+            else:
+                preparacion.rearmar_recibo(datos, prep.analisis, None)
+    resultado = laboratorio_modelos.armar_resultado(tipo, elegidos, lecturas)
+    nota = str(nota or "").strip()[:4000]
+    caso_id = db.guardar_caso_herramienta(
+        herramienta=HERRAMIENTA_LABORATORIO, quien=quien, grilla=tipo,
+        banco=(archivo.filename or "")[:120], nota=nota,
+        entrada={"tipo": tipo, "archivo": archivo.filename or "", "bytes": len(contenido),
+                 "imagen_bytes": laboratorio_modelos.tamanio_imagen(img), "modelos": elegidos,
+                 "tapado": tapado, "enmascarado": enmascarado, "mock": os.getenv("MOCK_EXTRACTOR") == "1"},
+        esperado={}, real=laboratorio_modelos.para_guardar(tipo, elegidos, lecturas, resultado),
+        diferencias={"lineas": resultado["lineas"]}, distintos=resultado["distintos"])
+    yield {"evento": "fin", **resultado, "id": caso_id, "archivo": archivo.filename or "", "tapado": tapado,
+           "enmascarado": enmascarado, "mock": os.getenv("MOCK_EXTRACTOR") == "1"}
+
+
+@app.post(API_LABORATORIO + "/correr")
+async def api_laboratorio_correr(request: Request, archivo: UploadFile = File(...), tipo: str = Form("recibo"),
+                                 modelos: list[str] = Form([]), tapar: str = Form(""), nota: str = Form("")):
+    """El ensayo entero en una respuesta (ver _laboratorio_correr)."""
+    final = None
+    async for ev in _laboratorio_correr(request, archivo, tipo, modelos, tapar, nota):
+        if ev["evento"] == "fin":
+            final = {k: v for k, v in ev.items() if k != "evento"}
+    return final
+
+
+@app.post(API_LABORATORIO + "/correr/{rid}/detener")
+def api_laboratorio_detener(request: Request, rid: str, payload: dict = Body(...)):
+    """Deja de esperar a UN modelo (o a todos, con `"todo": true`) de una
+    corrida en curso: queda en el ensayo como "detenido desde la pantalla" y
+    el resultado sale con los que sí contestaron."""
+    _exigir_herramientas(request)
+    if rid not in _CORRIDAS_LABORATORIO:
+        raise HTTPException(404, "Esa corrida ya terminó o no existe.")
+    _CORRIDAS_LABORATORIO[rid].add("*" if payload.get("todo") else str(payload.get("clave") or ""))
+    return {"ok": True}
+
+
+@app.post(API_LABORATORIO + "/correr-en-vivo")
+async def api_laboratorio_correr_en_vivo(request: Request, archivo: UploadFile = File(...), tipo: str = Form("recibo"),
+                                         modelos: list[str] = Form([]), tapar: str = Form(""), nota: str = Form("")):
+    """Lo mismo, transmitido: una línea JSON por evento (NDJSON), para que la
+    pantalla muestre cada modelo a medida que termina en vez de una espera
+    muda de hasta tres minutos. Lo que puede fallar ANTES de empezar (pase,
+    archivo, modelos) falla con su HTTP normal: el primer evento se arma
+    antes de abrir la respuesta."""
+    import json
+    gen = _laboratorio_correr(request, archivo, tipo, modelos, tapar, nota)
+    primero = await gen.__anext__()
+
+    async def cuerpo():
+        yield json.dumps(primero, ensure_ascii=False) + "\n"
+        try:
+            async for ev in gen:
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
+        except HTTPException as e:
+            yield json.dumps({"evento": "error", "detail": e.detail}, ensure_ascii=False) + "\n"
+    return StreamingResponse(cuerpo(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+
+def _ensayo_resumen(c) -> dict:
+    lecturas = (c.real or {}).get("lecturas", [])
+    return {"id": c.id, "creado": c.creado, "quien": c.quien, "tipo": c.grilla, "archivo": c.banco,
+            "nota": c.nota, "distintos": c.distintos, "estado": c.estado,
+            "estado_cambiado": c.estado_cambiado, "estado_quien": c.estado_quien,
+            "tapado": bool((c.entrada or {}).get("tapado")), "mock": bool((c.entrada or {}).get("mock")),
+            "modelos": [{"clave": f["clave"], "nombre": f["nombre"], "ok": f.get("ok", False),
+                         "costo_txt": f.get("costo_txt", "—"), "duracion_txt": f.get("duracion_txt", "—"),
+                         "iguales": f.get("iguales"), "campos": f.get("campos"), "error": f.get("error")}
+                        for f in lecturas]}
+
+
+@app.get(API_LABORATORIO + "/ensayos")
+def api_laboratorio_ensayos(request: Request):
+    _exigir_herramientas(request)
+    casos = db.casos_herramienta(HERRAMIENTA_LABORATORIO)
+    return {"ensayos": [_ensayo_resumen(c) for c in casos], "estados": db.ESTADOS_CASO,
+            "resumen": laboratorio_modelos.resumen_por_modelo([{"real": c.real, "estado": c.estado} for c in casos])}
+
+
+@app.get(API_LABORATORIO + "/ensayos/{caso_id}")
+def api_laboratorio_ensayo(request: Request, caso_id: int):
+    _exigir_herramientas(request)
+    c = db.caso_herramienta(HERRAMIENTA_LABORATORIO, caso_id)
+    if not c:
+        raise HTTPException(404, "No existe ese ensayo.")
+    real = c.real or {}
+    return {**_ensayo_resumen(c), "entrada": c.entrada, "real": real, "diferencias": c.diferencias,
+            "analisis": laboratorio_modelos.analisis(real.get("lecturas", []), (c.diferencias or {}).get("lineas"),
+                                                     real.get("referencia"),
+                                                     sorted({d["etiqueta"] for f in real.get("lecturas", [])
+                                                             for d in f.get("resumen", []) if d.get("ref_sola")}))}
+
+
+@app.post(API_LABORATORIO + "/ensayos/{caso_id}/estado")
+def api_laboratorio_ensayo_estado(request: Request, caso_id: int, payload: dict = Body(...)):
+    quien = _exigir_herramientas(request)
+    try:
+        if not db.cambiar_estado_caso(HERRAMIENTA_LABORATORIO, caso_id, str(payload.get("estado") or ""), quien):
+            raise HTTPException(404, "No existe ese ensayo.")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"ok": True}
+
+
+@app.get("/entornos/herramientas/laboratorio/ensayos.csv")
+def entornos_laboratorio_csv(request: Request):
+    """Una fila por modelo y ensayo: es la planilla para comparar en frío."""
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    import csv
+    import io
+    salida = io.StringIO()
+    w = csv.writer(salida, delimiter=";")
+    w.writerow(["ensayo", "creado", "quien", "estado", "tipo", "archivo", "tapado", "simulado", "proveedor", "modelo",
+                "leyo", "tokens_entrada", "tokens_salida", "duracion_ms", "costo_usd", "campos_iguales",
+                "campos", "confianza", "error", "nota"])
+    for c in db.casos_herramienta(HERRAMIENTA_LABORATORIO):
+        base = [c.id, c.creado, c.quien, c.estado, c.grilla, c.banco,
+                "si" if (c.entrada or {}).get("tapado") else "no", "si" if (c.entrada or {}).get("mock") else "no"]
+        for f in (c.real or {}).get("lecturas", []):
+            costo = f.get("costo")
+            w.writerow(base + [f.get("proveedor_nombre", ""), f["nombre"], "si" if f.get("ok") else "no",
+                               f.get("tokens_entrada", 0), f.get("tokens_salida", 0), f.get("duracion_ms", 0),
+                               "" if costo is None else f"{costo:.6f}".replace(".", ","),
+                               f.get("iguales", ""), f.get("campos", ""), f.get("confianza", ""),
+                               f.get("error", ""), c.nota])
+    contenido = "﻿" + salida.getvalue()
+    return BinResponse(contenido.encode("utf-8"), media_type="text/csv; charset=utf-8",
+                       headers={"Content-Disposition": f'attachment; filename="ensayos-laboratorio-{fechas.hoy_texto()}.csv"'})
+
+
+# ==================== Herramienta "Verificación de identidad" ====================
+# Prueba interna (2026-11-11, pedido de SDN): el flujo de identidad que algún día
+# puede ir en la app del afiliado (selfie + foto del DNI + datos), corrido acá
+# donde lo ve solo quien tiene el pase. Motor en identidad.py; ninguna ruta de la
+# app real lo importa. Las imágenes NO se guardan: salen hacia Didit y vuelven
+# estados y puntajes, y el caso guardado no lleva CUIL, nombre ni DNI.
+HERRAMIENTA_IDENTIDAD = identidad.HERRAMIENTA
+API_IDENTIDAD = "/api/entornos/herramientas/identidad"
+IDENTIDAD_MIMES_CARA = ("image/jpeg", "image/png", "image/webp")
+IDENTIDAD_MIMES_DOC = IDENTIDAD_MIMES_CARA + ("application/pdf",)
+
+
+@app.get("/entornos/herramientas/identidad", response_class=HTMLResponse)
+def entornos_identidad(request: Request):
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    return templates.TemplateResponse("identidad.html", {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+        "estados": db.ESTADOS_CASO, "api": API_IDENTIDAD,
+    })
+
+
+@app.get(API_IDENTIDAD + "/estado")
+def api_identidad_estado(request: Request):
+    _exigir_herramientas(request)
+    return {"configurado": identidad.configurado(), "sandbox": identidad.es_sandbox(),
+            "guarda_sesion": identidad.guardar_sesion(), "tope_intentos": identidad.tope_intentos(),
+            "pasos": [{"clave": c, "nombre": n, "gasta": g} for c, n, g in identidad.PASOS]}
+
+
+async def _imagen_identidad(archivo, tope: int, permitidos: tuple, que: str):
+    """(nombre, bytes, mime) de una imagen subida, o None si no vino. 422 con
+    un texto que entiende quien la subió si pesa de más o no es del tipo."""
+    if archivo is None or not archivo.filename:
+        return None
+    datos = await archivo.read()
+    if not datos:
+        return None
+    if len(datos) > tope:
+        raise HTTPException(422, f"{que} pesa más de {tope // 1048576} MB.")
+    mime = (archivo.content_type or "").split(";")[0].strip().lower()
+    if mime not in permitidos:
+        raise HTTPException(422, f"{que}: formato no admitido (usá JPG, PNG o WebP"
+                                 + (" o PDF" if "application/pdf" in permitidos else "") + ").")
+    return ("imagen" + {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+                        "application/pdf": ".pdf"}[mime], datos, mime)
+
+
+@app.post(API_IDENTIDAD + "/verificar")
+async def api_identidad_verificar(request: Request, selfie: UploadFile = File(None), frente: UploadFile = File(None),
+                                  dorso: UploadFile = File(None), cuil: str = Form(""), dni: str = Form(""),
+                                  nombre: str = Form(""), apellido: str = Form(""), nacimiento: str = Form(""),
+                                  genero: str = Form(""), pasos: list[str] = Form([]), nota: str = Form("")):
+    """Corre los pasos y guarda el caso (solo resultados). Los pasos que gastan
+    se cortan apenas uno rechaza, y hay un tope de intentos por persona y hora
+    (`IDENTIDAD_TOPE_INTENTOS`) para que probar no sea una canilla abierta."""
+    quien = _exigir_herramientas(request)
+    if not identidad.configurado():
+        raise HTTPException(422, "Falta la variable DIDIT_API_KEY en este entorno.")
+    claves_validas = {c for c, _, _ in identidad.PASOS}
+    pedidos = [p for p in dict.fromkeys(pasos) if p in claves_validas] or None
+    cuil = cuit.normalizar(cuil)
+    declarado = {"cuil": cuil, "dni": dni, "nombre": nombre.strip(), "apellido": apellido.strip(),
+                 "nacimiento": nacimiento, "genero": genero.strip().upper()}
+    img_selfie = await _imagen_identidad(selfie, identidad.TOPE_CARA_BYTES, IDENTIDAD_MIMES_CARA, "La selfie")
+    img_frente = await _imagen_identidad(frente, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El frente del DNI")
+    img_dorso = await _imagen_identidad(dorso, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El dorso del DNI")
+    if img_selfie is None or img_frente is None:
+        raise HTTPException(422, "Faltan la selfie o el frente del DNI.")
+    if identidad.intentos_usados(cuil) >= identidad.tope_intentos():
+        raise HTTPException(429, "Ese CUIL ya usó sus intentos de esta hora. Probá más tarde o subí el tope "
+                                 "(IDENTIDAD_TOPE_INTENTOS).")
+    try:
+        resultado = await run_in_threadpool(identidad.correr, declarado, img_selfie, img_frente, img_dorso,
+                                            None, pedidos)
+    except Exception as e:
+        print(f"[identidad] fallo inesperado: {type(e).__name__}: {e}")
+        raise HTTPException(502, "No se pudo completar la verificación.")
+    gasto = identidad.gasto_estimado(resultado["pasos"])
+    if gasto:
+        identidad.anotar_intento(cuil)
+    distintos = sum(1 for p in resultado["pasos"] for c in (p.get("chequeos") or []) if c["ok"] is False)
+    caso_id = db.guardar_caso_herramienta(
+        herramienta=HERRAMIENTA_IDENTIDAD, quien=quien, grilla="sandbox" if identidad.es_sandbox() else "real",
+        banco="", nota=str(nota or "").strip()[:2000],
+        entrada={"pasos": pedidos or "todos", "llamadas_pagas": gasto, "sandbox": identidad.es_sandbox(),
+                 "tiene_dorso": img_dorso is not None, "guarda_sesion": identidad.guardar_sesion(),
+                 "bytes": {"selfie": len(img_selfie[1]), "frente": len(img_frente[1]),
+                           "dorso": len(img_dorso[1]) if img_dorso else 0}},
+        esperado={}, real=resultado, diferencias={}, distintos=distintos)
+    return {**resultado, "id": caso_id, "llamadas_pagas": gasto, "sandbox": identidad.es_sandbox(),
+            "intentos": {"usados": identidad.intentos_usados(cuil), "tope": identidad.tope_intentos()}}
+
+
+@app.get(API_IDENTIDAD + "/casos")
+def api_identidad_casos(request: Request):
+    _exigir_herramientas(request)
+    return {"casos": [{"id": c.id, "creado": c.creado, "quien": c.quien, "estado": c.estado, "nota": c.nota,
+                       "modo": c.grilla, "veredicto": ((c.real or {}).get("veredicto") or {}).get("resultado"),
+                       "motivos": ((c.real or {}).get("veredicto") or {}).get("motivos", []),
+                       "ms": (c.real or {}).get("ms"), "llamadas_pagas": (c.entrada or {}).get("llamadas_pagas", 0)}
+                      for c in db.casos_herramienta(HERRAMIENTA_IDENTIDAD)]}
+
+
+@app.post(API_IDENTIDAD + "/casos/{caso_id}/estado")
+def api_identidad_caso_estado(request: Request, caso_id: int, payload: dict = Body(...)):
+    quien = _exigir_herramientas(request)
+    try:
+        if not db.cambiar_estado_caso(HERRAMIENTA_IDENTIDAD, caso_id, str(payload.get("estado") or ""), quien):
+            raise HTTPException(404, "No existe ese caso.")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"ok": True}
+
+
+# Afiliación en línea, PRUEBA (2026-12-01, pedido de SDN): el procedimiento que un
+# delegado haría con una persona que quiere afiliarse (DNI, selfie, recibo de
+# hasta 6 meses, firma en pantalla), con la marca de La Bancaria y SIN guardar
+# nada en la base: se muestran el procedimiento y las validaciones. Reglas puras
+# en afiliacion.py; identidad con el motor de identidad.py y el recibo con el
+# mismo extractor de /api/leer.
+API_AFILIACION = "/api/entornos/herramientas/afiliacion"
+AFILIACION_SINDICATO_DEFECTO = "La Bancaria"
+
+
+def _marca_afiliacion() -> dict:
+    """La marca del sindicato de la prueba (el que se llame «Bancaria»); sin él,
+    solo el nombre y los colores neutros."""
+    try:
+        with db.get_session() as s:
+            sind = s.exec(select(Sindicato.id).where(Sindicato.nombre.ilike("%bancaria%"))
+                          .order_by(Sindicato.id)).first()
+        marca = db.marca_sindicato(sind) if sind else {}
+    except Exception:
+        marca = {}
+    return {"nombre": marca.get("nombre") or AFILIACION_SINDICATO_DEFECTO,
+            "id": marca.get("id"), "logo": marca.get("logo") or "", "logo_v": marca.get("logo_v") or 0,
+            "color_base": marca.get("color_base") or "#152238",
+            "color_primario": marca.get("color_primario") or "#1a4f8b",
+            "color_acento": marca.get("color_acento") or "#ffb020"}
+
+
+@app.get("/entornos/herramientas/afiliacion-prueba", response_class=HTMLResponse)
+def entornos_afiliacion(request: Request):
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    return templates.TemplateResponse("afiliacion.html", {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+        "sindicato": _marca_afiliacion(), "api": API_AFILIACION,
+        "antiguedad": afiliacion.texto_antiguedad(),
+    })
+
+
+@app.get(API_AFILIACION + "/estado")
+def api_afiliacion_estado(request: Request):
+    _exigir_herramientas(request)
+    return {"configurado": identidad.configurado(), "sandbox": identidad.es_sandbox(),
+            "tope_intentos": identidad.tope_intentos(), "meses_recibo": afiliacion.MESES_MAX_RECIBO,
+            "fases": [{"clave": c, "nombre": n, "gasta": g} for c, n, g in afiliacion.FASES],
+            "sindicato": _marca_afiliacion()["nombre"]}
+
+
+async def _leer_recibo_afiliacion(contenido: bytes, mime: str, declarado: dict):
+    """Lee el recibo con la IA de siempre (mismo enmascarado, mismo registro de
+    uso, tipo «herramienta») y devuelve (recibo, ms). El CUIL y el nombre que se
+    le taparon a la IA se rearman con lo que se leyó acá."""
+    t0 = time.perf_counter()
+    conocidos = None
+    if preparacion.modo() != "apagado":
+        conocidos = preparacion.E.Conocidos(
+            cuil=declarado["cuil"], nombre=("%s %s" % (declarado["apellido"], declarado["nombre"])).strip())
+    prep = await _preparar_para_ia(contenido, mime, conocidos, None, "herramienta")
+    try:
+        recibo, uso = await run_in_threadpool(extraer, contenido, mime, db.modelo_ia("recibos"),
+                                              **_para_la_ia(prep))
+    except Exception as e:
+        _registrar_uso_fallido(e, None, "", "herramienta")
+        raise
+    db.registrar_uso_ia(None, "", "herramienta", uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
+                        uso.get("duracion_ms", 0), uso.get("tokens_cache_lectura", 0),
+                        uso.get("tokens_cache_escritura", 0))
+    if prep.tapado:
+        preparacion.rearmar_recibo(recibo, prep.analisis, conocidos, lambda _cuit: None)
+    return recibo, int((time.perf_counter() - t0) * 1000)
+
+
+@app.post(API_AFILIACION + "/verificar")
+async def api_afiliacion_verificar(request: Request, selfie: UploadFile = File(None), frente: UploadFile = File(None),
+                                   dorso: UploadFile = File(None), recibo: UploadFile = File(None),
+                                   cuil: str = Form(""), dni: str = Form(""), nombre: str = Form(""),
+                                   apellido: str = Form(""), nacimiento: str = Form(""), genero: str = Form("")):
+    """Corre el procedimiento en orden barato→caro y corta apenas algo se rechaza:
+    datos locales, recibo (lectura de IA) y los cuatro pasos de identidad. No
+    guarda nada: ni imágenes ni el resultado."""
+    _exigir_herramientas(request)
+    if not identidad.configurado():
+        raise HTTPException(422, "Falta la variable DIDIT_API_KEY en este entorno.")
+    cuil = cuit.normalizar(cuil)
+    declarado = {"cuil": cuil, "dni": dni, "nombre": nombre.strip(), "apellido": apellido.strip(),
+                 "nacimiento": nacimiento, "genero": genero.strip().upper()}
+    img_selfie = await _imagen_identidad(selfie, identidad.TOPE_CARA_BYTES, IDENTIDAD_MIMES_CARA, "La selfie")
+    img_frente = await _imagen_identidad(frente, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El frente del DNI")
+    img_dorso = await _imagen_identidad(dorso, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El dorso del DNI")
+    img_recibo = await _imagen_identidad(recibo, afiliacion.TOPE_RECIBO_BYTES, IDENTIDAD_MIMES_DOC, "El recibo")
+    if img_selfie is None or img_frente is None or img_recibo is None:
+        raise HTTPException(422, "Faltan la selfie, el frente del DNI o el recibo.")
+    if identidad.intentos_usados(cuil) >= identidad.tope_intentos():
+        raise HTTPException(429, "Ese CUIL ya usó sus intentos de esta hora. Probá más tarde o subí el tope "
+                                 "(IDENTIDAD_TOPE_INTENTOS).")
+    t0 = time.perf_counter()
+    fases = []
+
+    def fase(clave, estado, chequeos=None, **extra):
+        fases.append({"clave": clave, "estado": estado, "chequeos": chequeos or [], **extra})
+
+    def sin_correr(desde):
+        vistos = {f["clave"] for f in fases}
+        for c, _n, _g in afiliacion.FASES:
+            if c not in vistos and c in desde:
+                fase(c, "sin_correr")
+
+    cortar_identidad = ("documento", "vida", "cara", "renaper")
+    locales = identidad.chequeos_locales(declarado)
+    if any(c["ok"] is False for c in locales):
+        fase("local", "rechazado", locales)
+        sin_correr(("recibo",) + cortar_identidad)
+        return _cierre_afiliacion(fases, t0, 0, "rechazar", None)
+    fase("local", "aprobado", locales)
+
+    gastos = 0
+    try:
+        leido, ms = await _leer_recibo_afiliacion(img_recibo[1], img_recibo[2], declarado)
+    except HTTPException:
+        raise
+    except Exception:
+        fase("recibo", "error", [{"clave": "lectura", "ok": None,
+                                  "detalle": "No se pudo leer el recibo: probá con otra foto o el PDF original."}])
+        sin_correr(cortar_identidad)
+        return _cierre_afiliacion(fases, t0, 0, "revisar", None)
+    gastos += 1
+    chequeo = afiliacion.chequear_recibo(leido, declarado, fechas.hoy_texto())
+    fase("recibo", chequeo["estado"], chequeo["chequeos"], ms=ms)
+    if chequeo["estado"] == "rechazado":
+        sin_correr(cortar_identidad)
+        identidad.anotar_intento(cuil)
+        return _cierre_afiliacion(fases, t0, gastos, "rechazar", chequeo["resumen"])
+
+    try:
+        res = await run_in_threadpool(identidad.correr, declarado, img_selfie, img_frente, img_dorso, None, None)
+    except Exception as e:
+        print(f"[afiliacion] fallo inesperado: {type(e).__name__}: {e}")
+        raise HTTPException(502, "No se pudo completar la verificación.")
+    gastos += identidad.gasto_estimado(res["pasos"])
+    identidad.anotar_intento(cuil)
+    estados = res["veredicto"]["estados"]
+    for p in res["pasos"]:
+        if p["clave"] == "local":
+            continue
+        fase(p["clave"], estados[p["clave"]], p.get("chequeos") or [], ms=p.get("ms") or 0,
+             motivo=p.get("motivo") or p.get("error") or "")
+    final = afiliacion.resultado_final(res["veredicto"]["resultado"], chequeo["estado"])
+    return _cierre_afiliacion(fases, t0, gastos, final, chequeo["resumen"], res["veredicto"].get("motivos") or [])
+
+
+def _cierre_afiliacion(fases: list, t0: float, gastos: int, resultado: str, recibo: dict, motivos=None):
+    """La respuesta de /verificar. Sin CUIL, nombre ni DNI. `puede_firmar`: lo que
+    pasó (o quedó para revisar) deja seguir a la firma; un rechazo no."""
+    for c, n, _g in afiliacion.FASES:
+        if not any(f["clave"] == c for f in fases):
+            fases.append({"clave": c, "estado": "sin_correr", "chequeos": []})
+    orden = [c for c, _n, _g in afiliacion.FASES]
+    fases.sort(key=lambda f: orden.index(f["clave"]))
+    malos = [f"{n}: " + ("rechazado." if f["estado"] == "rechazado" else "pide revisión de una persona.")
+             for f in fases for c, n, _g in afiliacion.FASES
+             if f["clave"] == c and f["estado"] in ("rechazado", "revisar", "error")]
+    return {"fases": fases, "resultado": resultado, "recibo": recibo or {}, "llamadas_pagas": gastos,
+            "motivos": malos or list(motivos or []), "ms": int((time.perf_counter() - t0) * 1000),
+            "sandbox": identidad.es_sandbox(), "puede_firmar": resultado != "rechazar",
+            "intentos": None}
+
+
+@app.post(API_AFILIACION + "/firmar")
+def api_afiliacion_firmar(request: Request, payload: dict = Body(...)):
+    """Mira la firma hecha en pantalla y, si tiene trazo, devuelve el cartel de
+    bienvenida. No se guarda nada: la firma se mira y se descarta."""
+    _exigir_herramientas(request)
+    ok, motivo = afiliacion.firma_valida(afiliacion.firma_de_dataurl(payload.get("firma")))
+    if not ok:
+        raise HTTPException(422, motivo)
+    marca = _marca_afiliacion()
+    return {"ok": True, "mensaje": afiliacion.bienvenida(str(payload.get("nombre") or ""), marca["nombre"]),
+            "sindicato": marca["nombre"]}
 
 
 # ==================== Solapa "Observabilidad" ====================
@@ -10104,6 +13049,22 @@ def _vista_test(fila: dict) -> dict:
       sola, sin dos plantillas que puedan divergir."""
     resumen = fila.get("resumen") or []
     params = fila.get("parametros") or {}
+    if fila.get("tipo") == "exactitud":
+        return {
+            "es_exactitud": True, "es_experimento": True, "fases": [],
+            "recibos": resumen, "totales": params.get("totales") or {},
+            "causas": params.get("causas") or [],
+            "config": params.get("config") or {},
+            "veredicto": params.get("veredicto") or "",
+            "veredicto_ok": bool(params.get("veredicto_ok")),
+            "conclusion": params.get("conclusion") or "",
+            "objetivo": params.get("objetivo") or "",
+            "advertencias": params.get("advertencias") or [],
+            "titulo": params.get("nombre") or f"Test #{fila.get('id')}",
+            "subtitulo": params.get("subtitulo") or "",
+            "inicio_ba": params.get("inicio_ba") or "",
+            "fin_ba": params.get("fin_ba") or "",
+        }
     es_experimento = bool(resumen) and isinstance(resumen[0], dict) and "filas" in resumen[0]
     if es_experimento:
         return {
@@ -10387,6 +13348,72 @@ def recursos_archivo(ref: str, request: Request, descargar: bool = False):
                         headers={"Cache-Control": "private, no-cache"})
 
 
+# ================= Documento integrador: link directo con PIN propio =================
+# Pedido de SDN (2026-11-13): quienes reciben el documento integrador no
+# tienen usuario de plataforma, así que entran por un enlace directo con un
+# PIN propio (`INTEGRADOR_PIN`). El pase que deja abre SOLO este documento:
+# no sirve para /entornos ni para Recursos, y deja de valer si cambia el PIN.
+# Sin la variable, las dos rutas responden 404.
+INTEGRADOR_ARCHIVO = Path("recursos") / "colm3na-integrador.html"
+INTEGRADOR_COOKIE = "pase_integrador"
+INTEGRADOR_DIAS = 7
+_intentos_integrador: dict[str, list] = {}
+# El documento es autocontenido: fuentes, imágenes, estilos y un script chico
+# van adentro. Nada de afuera, ni formularios, ni marcos.
+CSP_INTEGRADOR = ("default-src 'none'; img-src data:; font-src data:; "
+                  "style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                  "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+
+
+def _integrador_pin() -> str:
+    return (os.getenv("INTEGRADOR_PIN") or "").strip()
+
+
+def _integrador_huella(pin: str) -> str:
+    # Ata el pase al PIN vigente: cambiar el PIN invalida los pases ya dados.
+    return hashlib.sha256(("integrador:" + pin).encode()).hexdigest()[:16]
+
+
+def _integrador_pase_valido(request: Request, pin: str) -> bool:
+    datos = auth.leer_paso(request.cookies.get(INTEGRADOR_COOKIE, ""), "integrador")
+    return bool(datos) and secrets.compare_digest(str(datos.get("h", "")), _integrador_huella(pin))
+
+
+@app.get("/documento-integrador", response_class=HTMLResponse)
+def documento_integrador(request: Request, aviso: str = ""):
+    pin = _integrador_pin()
+    if not pin or not INTEGRADOR_ARCHIVO.exists():
+        raise HTTPException(404)
+    if not _integrador_pase_valido(request, pin):
+        return templates.TemplateResponse("integrador_pin.html", {
+            "request": request, "aviso": aviso if aviso in ("pin", "espera") else ""},
+            headers={"Cache-Control": "no-store"})
+    return FileResponse(INTEGRADOR_ARCHIVO, media_type="text/html; charset=utf-8", headers={
+        "Cache-Control": "private, no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": CSP_INTEGRADOR,
+    })
+
+
+@app.post("/documento-integrador/pin")
+def documento_integrador_pin(request: Request, pin: str = Form("")):
+    vigente = _integrador_pin()
+    if not vigente:
+        raise HTTPException(404)
+    if _login_bloqueado(request, _intentos_integrador):
+        return RedirectResponse("/documento-integrador?aviso=espera", status_code=303)
+    if not secrets.compare_digest((pin or "").strip().encode(), vigente.encode()):
+        _login_fallo(request, _intentos_integrador)
+        return RedirectResponse("/documento-integrador?aviso=pin", status_code=303)
+    _login_ok(request, _intentos_integrador)
+    token = auth.firmar_paso({"h": _integrador_huella(vigente)},
+                             minutos=INTEGRADOR_DIAS * 24 * 60, proposito="integrador")
+    resp = RedirectResponse("/documento-integrador", status_code=303)
+    set_cookie_segura(resp, INTEGRADOR_COOKIE, token, max_age=INTEGRADOR_DIAS * 24 * 3600, samesite="strict")
+    return resp
+
+
 @app.get("/recursos/{ref}/miniatura")
 def recursos_miniatura(ref: str, request: Request):
     """Detrás del mismo pase que la landing que la muestra."""
@@ -10394,7 +13421,7 @@ def recursos_miniatura(ref: str, request: Request):
     if (sin_pase := _exigir_pase(request)):
         return sin_pase
     if ref.isdigit():
-        r = db.recurso(int(ref))
+        r = db.recurso_miniatura(int(ref))
         if not r or not r.miniatura_datos:
             raise HTTPException(404, "Sin miniatura")
         return BinResponse(content=r.miniatura_datos, media_type=r.miniatura_mime or "image/jpeg",
@@ -10405,3 +13432,2907 @@ def recursos_miniatura(ref: str, request: Request):
     # La URL lleva ?v= (recursos._sello), así que se puede cachear una hora
     # como /static/ (CLAUDE.md, "Todo lo que sale de /static/ va con sello").
     return FileResponse(item["miniatura"], headers={"Cache-Control": "public, max-age=3600"})
+
+
+# =====================================================================
+# Mesa de implementación: acceso (PLAN_IMPLEMENTACION.md, bloque 2; I1, I2, I4)
+# =====================================================================
+# Dos lados con dos puertas, un solo helper que dice quién es (`_actor_impl`):
+#   - el EQUIPO de Colm3na entra con su usuario nominal de plataforma (la
+#     misma sesión de /plataforma y /entornos) y puede cualquier proyecto;
+#   - el SINDICATO entra por /implementacion/ingresar con un usuario propio de
+#     la herramienta (mail + clave, ImplUsuario) y ve SOLO su proyecto.
+# Existe donde existe /entornos (local y Pruebas): en Demo y producción todas
+# las rutas contestan 404, igual que /fiesta (I3: la mesa vive en Pruebas).
+# Las pantallas de tarjetas son del bloque 3; la del equipo, del bloque 5.
+import implementacion
+from typing import Annotated
+from pydantic import AfterValidator
+_intentos_impl: dict[str, dict] = {}          # freno por IP del login del sindicato (ver abajo)
+_PROPOSITO_CAMBIO_CLAVE_IMPL = "cambio_clave_impl"
+API_IMPL_EQUIPO = "/api/entornos/implementacion"
+IMPL_LOGIN_VENTANA_S = int(os.getenv("IMPL_LOGIN_VENTANA_S", "600"))   # cuánto cuenta un fallo
+
+
+def _impl_login_bloqueado(request: Request) -> bool:
+    """Freno del login de la mesa: N fallos EN UNA VENTANA desde una IP y esa IP
+    espera. A diferencia de `_login_ok` de los otros logins, un ingreso
+    correcto NO borra el contador (QA-14): quien tiene una cuenta propia no
+    puede intercalarla para tantear la clave de otra sin límite."""
+    import time
+    est = _intentos_impl.get(_ip_de(request))
+    return bool(est) and est.get("hasta", 0.0) > time.time()
+
+
+def _impl_login_fallo(request: Request) -> None:
+    import time
+    ahora = time.time()
+    est = _intentos_impl.setdefault(_ip_de(request), {"fallos": [], "hasta": 0.0})
+    est["fallos"] = [t for t in est["fallos"] if t > ahora - IMPL_LOGIN_VENTANA_S] + [ahora]
+    if len(est["fallos"]) >= LOGIN_MAX_FALLOS:
+        est["fallos"] = []
+        est["hasta"] = ahora + LOGIN_ESPERA_SEGUNDOS
+    if len(_intentos_impl) > 5000:      # que la tabla no crezca sin límite
+        _intentos_impl.clear()
+
+
+def _impl_id(n: int) -> int:
+    """Un id de la ruta o de la query que no entra en int4 no existe: 404, nunca
+    el 500 de Postgres (QA-05). Un solo lugar para todas las rutas de la mesa."""
+    if not implementacion.id_valido(n):
+        raise HTTPException(404, "No existe.")
+    return n
+
+
+IdImpl = Annotated[int, AfterValidator(_impl_id)]
+IdImplOpt = Annotated[int | None, AfterValidator(lambda n: n if n is None else _impl_id(n))]
+
+
+def _impl_equipo_de_sesion(request: Request, s):
+    """El usuario de plataforma con sesión vigente, activo y sin la cuenta
+    pendiente de clave o de datos -> Actor(EQUIPO); si no, None. UNA sola
+    definición de «es del equipo»: la usan `_actor_impl` y la API del equipo."""
+    ses = sesion_actual(request, "plataforma")
+    if ses and ses.get("uid"):
+        u = s.get(db.UsuarioPlataforma, ses["uid"])
+        if u and u.activo and not (u.debe_cambiar_clave or u.debe_completar_datos):
+            return implementacion.Actor(implementacion.EQUIPO, u.id, u.nombre or u.usuario)
+    return None
+
+
+def _actor_impl(request: Request, proyecto_id: int | None = None, s=None):
+    """Quién hace el pedido en la mesa y sobre qué proyecto: `(Actor, proyecto_id)`.
+
+    - Usuario de plataforma nominal con sesión vigente (activo y sin la cuenta
+      pendiente de completar) -> `Actor(EQUIPO, id, nombre)`. Puede cualquier
+      proyecto: con `proyecto_id` devuelve ese (404 si no existe); sin él
+      devuelve `None` y la ruta decide.
+    - Usuario del sindicato (cookie `sesion_implementacion`, activo, sin clave
+      transitoria, proyecto activo) -> `Actor(SINDICATO, id, nombre)` y SOLO su
+      proyecto: si piden otro id, 404 (nunca 403, no se confirma que exista).
+      Sin `proyecto_id` devuelve el suyo.
+    - Sin sesión válida: 401. En una navegación de página el handler global
+      lo lleva a /implementacion/ingresar; en una llamada fetch queda el JSON.
+    El equipo gana si el navegador trae las dos sesiones.
+
+    Pasá `s` si ya tenés una sesión de base abierta (una sesión por request);
+    sin ella abre la suya, así que llamalo ANTES de abrir `db.get_session()`."""
+    def resolver(s):
+        equipo = _impl_equipo_de_sesion(request, s)
+        if equipo is not None:
+            if proyecto_id is not None and not db.impl_proyecto(s, proyecto_id):
+                raise HTTPException(404, "No existe.")
+            return equipo, proyecto_id
+        ses = sesion_actual(request, "implementacion")
+        if ses and ses.get("uid"):
+            iu = s.get(db.ImplUsuario, ses["uid"])
+            if iu and iu.activo and not iu.debe_cambiar_clave and iu.proyecto_id == ses.get("sid"):
+                p = db.impl_proyecto(s, iu.proyecto_id)
+                if p and p.activo:
+                    if proyecto_id is not None and proyecto_id != iu.proyecto_id:
+                        raise HTTPException(404, "No existe.")
+                    return implementacion.Actor(implementacion.SINDICATO, iu.id, iu.nombre), iu.proyecto_id
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar.")
+
+    if s is not None:
+        return resolver(s)
+    with db.get_session() as s2:
+        return resolver(s2)
+
+
+def _abrir_sesion_impl(resp, usuario) -> None:
+    set_cookie_segura(resp, COOKIE_IMPLEMENTACION,
+                      auth.crear_sesion("implementacion", usuario.id, usuario.proyecto_id,
+                                        ident=f"{usuario.id}:{usuario.proyecto_id}"))
+
+
+def _pagina_clave_impl(request: Request, token: str, error: str = "", status: int = 200):
+    d = auth.leer_paso(token, _PROPOSITO_CAMBIO_CLAVE_IMPL)
+    vigente = bool(d and d.get("uid"))
+    return templates.TemplateResponse("impl_cambiar_clave.html", {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+        "token": token if vigente else "", "vencido": not vigente, "error": error,
+        "clave_minima": implementacion.CLAVE_MINIMA}, status_code=status)
+
+
+@app.get("/implementacion/ingresar", response_class=HTMLResponse)
+def impl_ingresar_pagina(request: Request):
+    _exigir_landing()
+    return templates.TemplateResponse("impl_login.html", {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+        "error": request.query_params.get("error", "")})
+
+
+@app.post("/implementacion/ingresar")
+def impl_ingresar(request: Request, mail: str = Form(""), clave: str = Form("")):
+    """Mail + clave. El mismo aviso exista o no el mail, esté activo o no."""
+    _exigir_landing()
+    if _impl_login_bloqueado(request):
+        return RedirectResponse("/implementacion/ingresar?error=espera", status_code=303)
+    mail, clave = implementacion.limpiar_texto(mail), implementacion.limpiar_texto(clave)
+    with db.get_session() as s:
+        u = db.impl_login(s, mail, clave)
+        if not u:
+            _impl_login_fallo(request)
+            return RedirectResponse("/implementacion/ingresar?error=login", status_code=303)
+        if u.debe_cambiar_clave:
+            # Clave transitoria: no se abre la sesión hasta que elija la suya.
+            token = auth.firmar_paso({"uid": u.id}, minutos=10, proposito=_PROPOSITO_CAMBIO_CLAVE_IMPL)
+            return RedirectResponse(f"/implementacion/cambiar-clave?token={token}", status_code=303)
+        resp = RedirectResponse("/implementacion", status_code=303)
+        _abrir_sesion_impl(resp, u)
+    return resp
+
+
+@app.get("/implementacion/cambiar-clave", response_class=HTMLResponse)
+def impl_cambiar_clave_pagina(request: Request, token: str = ""):
+    _exigir_landing()
+    return _pagina_clave_impl(request, implementacion.limpiar_texto(token))
+
+
+@app.post("/implementacion/cambiar-clave")
+def impl_cambiar_clave(request: Request, token: str = Form(""), clave_actual: str = Form(""),
+                       clave: str = Form(""), clave2: str = Form("")):
+    """Primer ingreso: reemplaza la transitoria y RECIÉN ahí abre la sesión. El
+    usuario sale del token firmado, nunca de un campo; la transitoria se vuelve
+    a verificar acá (el token solo no alcanza) y un intento errado cuenta para
+    el freno."""
+    _exigir_landing()
+    token = implementacion.limpiar_texto(token)
+    clave_actual, clave, clave2 = (implementacion.limpiar_texto(x) for x in (clave_actual, clave, clave2))
+    if _impl_login_bloqueado(request):
+        return _pagina_clave_impl(request, token,
+                                  "Demasiados intentos seguidos. Esperá un minuto y volvé a intentar.", 429)
+    d = auth.leer_paso(token, _PROPOSITO_CAMBIO_CLAVE_IMPL)
+    if not d or not d.get("uid"):
+        return _pagina_clave_impl(request, "")
+    if clave != clave2:
+        return _pagina_clave_impl(request, token, "Las dos claves no coinciden.", 400)
+    if len(clave) < implementacion.CLAVE_MINIMA:
+        return _pagina_clave_impl(
+            request, token, f"La clave nueva tiene que tener al menos {implementacion.CLAVE_MINIMA} caracteres.", 400)
+    if clave == clave_actual:
+        return _pagina_clave_impl(request, token, "Elegí una clave distinta de la transitoria.", 400)
+    with db.get_session() as s:
+        u = s.get(db.ImplUsuario, d["uid"])
+        proyecto = db.impl_proyecto(s, u.proyecto_id) if u else None
+        if not u or not u.activo or not u.debe_cambiar_clave or not proyecto or not proyecto.activo:
+            return _pagina_clave_impl(request, "")          # ya la cambió, o se dio de baja
+        try:
+            u = db.impl_usuario_cambiar_clave(s, u.id, clave_actual, clave)
+        except implementacion.ErrorImpl as e:
+            return _pagina_clave_impl(request, token, e.mensaje, 400)
+        if u is None:
+            _impl_login_fallo(request)
+            return _pagina_clave_impl(request, token, "La clave transitoria no es correcta.", 400)
+        resp = RedirectResponse("/implementacion", status_code=303)
+        _abrir_sesion_impl(resp, u)
+    return resp
+
+
+@app.post("/implementacion/salir")
+def impl_salir():
+    _exigir_landing()
+    resp = RedirectResponse("/implementacion/ingresar", status_code=303)
+    resp.delete_cookie(COOKIE_IMPLEMENTACION)
+    return resp
+
+
+# ---------- Equipo: proyectos y usuarios del sindicato (API; la pantalla es el bloque 5) ----------
+def _impl_equipo_api(request: Request):
+    """Puerta de la API del equipo: la MISMA definición de «equipo» que la mesa
+    (`_impl_equipo_de_sesion`: usuario de plataforma activo, sin clave ni datos
+    pendientes). Ni el pase del PIN ni un usuario dado de baja la abren. 404
+    en demo; 401 si hay sesión de plataforma pero ya no vale; 403 si no es del
+    equipo (anónimo o usuario del sindicato). Devuelve el Actor para la traza."""
+    _exigir_landing()
+    with db.get_session() as s:
+        actor = _impl_equipo_de_sesion(request, s)
+    if actor is None:
+        if sesion_actual(request, "plataforma"):
+            raise HTTPException(401, "Tu sesión venció. Volvé a entrar.")
+        raise HTTPException(403, "Es una herramienta del equipo de Colm3na.")
+    return actor
+
+
+def _impl_error(e: "implementacion.ErrorImpl"):
+    estado = 409 if e.codigo == "mail_repetido" else 400
+    return HTTPException(estado, e.mensaje)
+
+
+def _impl_usuario_dict(u) -> dict:
+    return {"id": u.id, "proyecto_id": u.proyecto_id, "nombre": u.nombre, "mail": u.mail,
+            "activo": u.activo, "debe_cambiar_clave": u.debe_cambiar_clave, "creado": u.creado}
+
+
+def _impl_proyecto_dict(p, usuarios: int = 0, n_hitos: int = 0) -> dict:
+    return {"id": p.id, "nombre": p.nombre, "sindicato_id": p.sindicato_id, "activo": p.activo,
+            "creado": p.creado, "usuarios": usuarios, "n_hitos": n_hitos, "tiene_hitos": n_hitos > 0}
+
+
+@app.get(API_IMPL_EQUIPO + "/proyectos")
+def api_impl_proyectos(request: Request):
+    _impl_equipo_api(request)
+    with db.get_session() as s:
+        cuentan = dict(s.exec(select(db.ImplUsuario.proyecto_id, db.func.count())
+                              .group_by(db.ImplUsuario.proyecto_id)).all())
+        hitos = dict(s.exec(select(db.ImplHito.proyecto_id, db.func.count())
+                            .group_by(db.ImplHito.proyecto_id)).all())
+        return {"proyectos": [_impl_proyecto_dict(p, int(cuentan.get(p.id, 0)), int(hitos.get(p.id, 0)))
+                              for p in db.impl_proyectos(s)]}
+
+
+@app.post(API_IMPL_EQUIPO + "/proyectos")
+def api_impl_proyecto_crear(request: Request, datos: dict = Body(...)):
+    actor = _impl_equipo_api(request)
+    sindicato_id = datos.get("sindicato_id")
+    with db.get_session() as s:
+        if sindicato_id not in (None, ""):
+            try:
+                sindicato_id = int(sindicato_id)
+            except (TypeError, ValueError):
+                raise HTTPException(400, "El sindicato no es válido.")
+            if not implementacion.id_valido(sindicato_id):
+                raise HTTPException(400, "El sindicato no existe.")
+            if not s.get(db.Sindicato, sindicato_id):
+                raise HTTPException(400, "El sindicato no existe.")
+        else:
+            sindicato_id = None
+        try:
+            p = db.impl_crear_proyecto(s, str(datos.get("nombre", "")), actor, sindicato_id=sindicato_id)
+        except implementacion.ErrorImpl as e:
+            raise _impl_error(e)
+        return {"ok": True, "proyecto": _impl_proyecto_dict(p)}
+
+
+@app.get(API_IMPL_EQUIPO + "/proyectos/{proyecto_id}/usuarios")
+def api_impl_usuarios(request: Request, proyecto_id: IdImpl):
+    _impl_equipo_api(request)
+    with db.get_session() as s:
+        if not db.impl_proyecto(s, proyecto_id):
+            raise HTTPException(404, "No existe.")
+        return {"usuarios": [_impl_usuario_dict(u) for u in db.impl_usuarios(s, proyecto_id)]}
+
+
+@app.post(API_IMPL_EQUIPO + "/proyectos/{proyecto_id}/usuarios")
+def api_impl_usuario_alta(request: Request, proyecto_id: IdImpl, datos: dict = Body(...)):
+    """Alta de un usuario del sindicato: nombre, mail y una clave inicial
+    transitoria que el equipo le pasa por fuera de la app."""
+    actor = _impl_equipo_api(request)
+    with db.get_session() as s:
+        if not db.impl_proyecto(s, proyecto_id):
+            raise HTTPException(404, "No existe.")
+        try:
+            u = db.impl_usuario_alta(s, proyecto_id, str(datos.get("nombre", "")), str(datos.get("mail", "")),
+                                     str(datos.get("clave_inicial", "")), actor)
+        except implementacion.ErrorImpl as e:
+            raise _impl_error(e)
+        return {"ok": True, "usuario": _impl_usuario_dict(u)}
+
+
+@app.post(API_IMPL_EQUIPO + "/proyectos/{proyecto_id}/usuarios/{usuario_id}/restablecer-clave")
+def api_impl_usuario_restablecer(request: Request, proyecto_id: IdImpl, usuario_id: IdImpl):
+    """Clave transitoria al azar: se muestra UNA vez y obliga a elegir otra."""
+    actor = _impl_equipo_api(request)
+    with db.get_session() as s:
+        res = db.impl_usuario_restablecer(s, proyecto_id, usuario_id, actor)
+        if res is None:
+            raise HTTPException(404, "No existe.")
+        u, clave = res
+        return JSONResponse({"ok": True, "clave": clave, "usuario": _impl_usuario_dict(u)},
+                            headers={"Cache-Control": "no-store"})
+
+
+@app.post(API_IMPL_EQUIPO + "/proyectos/{proyecto_id}/usuarios/{usuario_id}/estado")
+def api_impl_usuario_estado(request: Request, proyecto_id: IdImpl, usuario_id: IdImpl, datos: dict = Body(...)):
+    actor = _impl_equipo_api(request)
+    with db.get_session() as s:
+        u = db.impl_usuario_activar(s, proyecto_id, usuario_id, bool(datos.get("activo")), actor)
+        if u is None:
+            raise HTTPException(404, "No existe.")
+        return {"ok": True, "usuario": _impl_usuario_dict(u)}
+
+
+# ---------- XSII, Implementación inteligente: bloque 1 (docs/xsii/API.md) ----------
+# Solo el equipo (la misma definición que la Mesa), por proyecto de la Mesa, 404 en
+# demo. Una sola sesión de base por request: la puerta se resuelve ANTES de abrirla
+# (como `_impl_equipo_api`) y todo lo demás pasa por la sesión de la ruta. Lo que
+# arma el JSON y las reglas de cada decisión viven en `xsii/proyectos/colm3na/vista.py`.
+from xsii.proyectos.colm3na import vista as xsii_vista
+# Bloque 2: «Preguntame» y reclamar un dato (docs/xsii/API.md, sección final).
+from xsii import asistente as xsii_asistente
+from xsii.proyectos.colm3na import herramientas as xsii_herr
+import extractor as _extractor_xsii
+
+API_XSII = "/api/entornos/xsii"
+XSII_TARJETA_MAX = 20
+
+
+def _xsii_equipo(request: Request):
+    """Dependencia: el Actor del equipo, o 404 (demo) / 401 / 403."""
+    return _impl_equipo_api(request)
+
+
+async def _xsii_cuerpo(request: Request) -> dict:
+    """Dependencia: el cuerpo JSON, que tiene que ser un objeto (si no, 400) y
+    llegar como `application/json`, como en la Mesa."""
+    if not request.headers.get("content-type", "").lower().startswith("application/json"):
+        raise HTTPException(400, "El cuerpo tiene que ser un objeto JSON.")
+    try:
+        datos = await request.json()
+    except Exception:       # noqa: BLE001 - JSON roto, vacío o con bytes inválidos
+        raise HTTPException(400, "El cuerpo tiene que ser un objeto JSON.")
+    if not isinstance(datos, dict):
+        raise HTTPException(400, "El cuerpo tiene que ser un objeto JSON.")
+    return datos
+
+
+def _xsii_contexto(s, pid: int):
+    try:
+        return xsii_vista.Contexto(s, pid)
+    except LookupError:
+        raise HTTPException(404, "No existe.")
+
+
+def _xsii_tarea(codigo: str) -> str:
+    codigo = (codigo or "").strip().upper()
+    if codigo not in xsii_vista.POR_CODIGO:
+        raise HTTPException(404, "No existe la tarea.")
+    return codigo
+
+
+def _xsii_insumo(clave: str) -> str:
+    if clave not in xsii_vista.INSUMOS:
+        raise HTTPException(404, "No existe ese dato o archivo del sindicato.")
+    return clave
+
+
+def _xsii_texto(valor, campo: str) -> str:
+    """Un texto del cuerpo: ausente es vacío; algo que no es texto, 400."""
+    if valor is None:
+        return ""
+    if not isinstance(valor, str):
+        raise HTTPException(400, f"{campo} tiene que ser un texto.")
+    return valor
+
+
+@app.get(API_XSII + "/proyectos")
+def api_xsii_proyectos(actor=Depends(_xsii_equipo)):
+    with db.get_session() as s:
+        return xsii_vista.proyectos_json(s)
+
+
+@app.get(API_XSII + "/p/{pid}/tablero")
+def api_xsii_tablero(pid: IdImpl, actor=Depends(_xsii_equipo)):
+    with db.get_session() as s:
+        salida = xsii_vista.tablero_json(s, _xsii_contexto(s, pid))
+    disponible, simulado = xsii_asistente.estado()
+    salida["preguntame"] = xsii_herr.preguntame_json("No hay clave de la API configurada.", disponible, simulado)
+    return salida
+
+
+@app.get(API_XSII + "/p/{pid}/tarea/{codigo}")
+def api_xsii_tarea(pid: IdImpl, codigo: str, actor=Depends(_xsii_equipo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        codigo = _xsii_tarea(codigo)
+        if not ctx.disponible:
+            raise HTTPException(409, ctx.motivo_no_disponible)
+        return xsii_vista.ficha_json(s, ctx, codigo)
+
+
+def _xsii_responder_tarea(s, pid: int, codigo: str) -> dict:
+    """Después de escribir: el tablero se calcula de nuevo (fresco) y se devuelve la tarea."""
+    ctx = _xsii_contexto(s, pid)
+    return {"ok": True, "tarea": xsii_vista.tarea_json(ctx, codigo),
+            "resumen": xsii_vista.consulta.resumen(ctx.tb)}
+
+
+@app.post(API_XSII + "/p/{pid}/tarea/{codigo}/decision")
+def api_xsii_decision(pid: IdImpl, codigo: str, actor=Depends(_xsii_equipo),
+                      datos: dict = Depends(_xsii_cuerpo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        codigo = _xsii_tarea(codigo)
+        try:
+            xsii_vista.decidir(s, ctx, actor, codigo, _xsii_texto(datos.get("tipo"), "El tipo"),
+                               _xsii_texto(datos.get("motivo"), "El motivo"))
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        return _xsii_responder_tarea(s, pid, codigo)
+
+
+@app.post(API_XSII + "/p/{pid}/tarea/{codigo}/decision/deshacer")
+def api_xsii_decision_deshacer(pid: IdImpl, codigo: str, actor=Depends(_xsii_equipo),
+                               datos: dict = Depends(_xsii_cuerpo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        codigo = _xsii_tarea(codigo)
+        try:
+            xsii_vista.deshacer(s, ctx, actor, codigo, _xsii_texto(datos.get("tipo"), "El tipo"),
+                                _xsii_texto(datos.get("motivo"), "El motivo"))
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        return _xsii_responder_tarea(s, pid, codigo)
+
+
+@app.post(API_XSII + "/p/{pid}/tarea/{codigo}/reverificar")
+def api_xsii_reverificar(pid: IdImpl, codigo: str, actor=Depends(_xsii_equipo),
+                         datos: dict = Depends(_xsii_cuerpo)):
+    """Corre el control de la tarea otra vez, ahora, y deja constancia. No cambia decisiones."""
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        codigo = _xsii_tarea(codigo)
+        antes = datos.get("antes")
+        try:
+            r = xsii_vista.reverificar(s, ctx, actor, codigo, antes if isinstance(antes, str) else None)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        salida = _xsii_responder_tarea(s, pid, codigo)
+        salida["reverificacion"] = r
+        return salida
+
+
+@app.post(API_XSII + "/p/{pid}/insumo/{clave}")
+def api_xsii_insumo(pid: IdImpl, clave: str, actor=Depends(_xsii_equipo),
+                    datos: dict = Depends(_xsii_cuerpo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        clave = _xsii_insumo(clave)
+        tarjeta = datos.get("tarjeta")
+        if tarjeta is not None and (isinstance(tarjeta, bool) or not isinstance(tarjeta, (str, int))):
+            raise HTTPException(400, "La tarjeta tiene que ser un código o un número.")
+        if tarjeta is not None:
+            tarjeta = implementacion.limpiar_texto(tarjeta)
+            if len(tarjeta) > XSII_TARJETA_MAX:      # nada que buscar: ningún código ni id llega a tanto
+                raise HTTPException(400, "No encontré esa tarjeta en la Mesa de este proyecto.")
+        try:
+            xsii_vista.registrar_insumo(s, ctx, actor, clave, _xsii_texto(datos.get("estado"), "El estado"),
+                                        tarjeta, _xsii_texto(datos.get("nota"), "La nota"))
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        ctx = _xsii_contexto(s, pid)
+        return {"ok": True, "insumo": xsii_vista.insumo_json(ctx, clave)}
+
+
+@app.post(API_XSII + "/p/{pid}/insumo/{clave}/retirar")
+def api_xsii_insumo_retirar(pid: IdImpl, clave: str, actor=Depends(_xsii_equipo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        clave = _xsii_insumo(clave)
+        try:
+            xsii_vista.retirar_insumo(s, ctx, actor, clave)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        ctx = _xsii_contexto(s, pid)
+        return {"ok": True, "insumo": xsii_vista.insumo_json(ctx, clave)}
+
+
+@app.get(API_XSII + "/p/{pid}/movimientos")
+def api_xsii_movimientos(pid: IdImpl, codigo: str = "", limite: str = "50", actor=Depends(_xsii_equipo)):
+    try:
+        limite = int(limite)
+    except ValueError:
+        raise HTTPException(400, "El límite tiene que ser un número.")
+    limite = max(1, min(limite, 200))
+    codigo = implementacion.limpiar_texto(codigo).upper()[:20]
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        if codigo and codigo not in xsii_vista.POR_CODIGO:
+            return {"movimientos": []}        # no es una tarea del catálogo: nada que mostrar
+        return xsii_vista.movimientos_json(s, ctx, codigo, limite)
+
+
+# ----- Bloque 3: tareas asistidas, «Cargar desde la planilla» (docs/xsii/API.md) -----
+# Multipart: la puerta se resuelve ANTES de leer el cuerpo (la dependencia corre
+# primero y estas rutas no declaran `File`/`Form`), y el formulario se lee con
+# `_impl_formulario` (mismo `request`, con tope de bytes, como la Mesa). Las
+# planillas son CSV, no imágenes: no pasan por `imagenes.achicar`.
+XSII_DEJAR_AFUERA_MAX = 1000
+
+
+def _xsii_campo_json(valor, tipo, defecto, nombre: str):
+    """Un campo del formulario que viaja como JSON: ausente es el `defecto`."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return defecto
+    if not isinstance(valor, str):
+        raise HTTPException(400, f"{nombre} no es válido.")
+    import json
+    try:
+        dato = json.loads(valor)
+    except ValueError:
+        raise HTTPException(400, f"{nombre} no es válido.")
+    if not isinstance(dato, tipo):
+        raise HTTPException(400, f"{nombre} no es válido.")
+    return dato
+
+
+def _xsii_id_opcional(valor, nombre: str):
+    """Un id de la Mesa que llega como campo: ausente es None; algo que no es un
+    número entero válido, 400."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    if isinstance(valor, bool) or not isinstance(valor, (str, int)):
+        raise HTTPException(400, f"{nombre} no es válido.")
+    texto = str(valor).strip()
+    if not (texto.isascii() and texto.isdigit() and len(texto) <= 10 and implementacion.id_valido(int(texto))):
+        raise HTTPException(400, f"{nombre} no es válido.")
+    return int(texto)
+
+
+async def _xsii_planilla(request: Request) -> dict:
+    """El formulario de una carga asistida: `contenido` (el archivo o el texto
+    pegado, en bytes), `opciones`, `huella` y `dejar_afuera`."""
+    try:
+        form = await _impl_formulario(request)
+    except implementacion.ErrorImpl as e:
+        raise HTTPException(400, e.mensaje)
+    try:
+        contenido = b""
+        archivo = form.get("archivo")
+        if archivo is not None and hasattr(archivo, "read"):
+            contenido = await archivo.read()
+        if not contenido.strip():
+            texto = form.get("texto")
+            contenido = texto.encode("utf-8") if isinstance(texto, str) else b""
+        opciones = _xsii_campo_json(form.get("opciones"), dict, {}, "Las opciones")
+        afuera = _xsii_campo_json(form.get("dejar_afuera"), list, [], "La lista de líneas que quedan afuera")
+        if len(afuera) > XSII_DEJAR_AFUERA_MAX or any(isinstance(x, bool) or not isinstance(x, int) for x in afuera):
+            raise HTTPException(400, "La lista de líneas que quedan afuera no es válida.")
+        huella = form.get("huella")
+        archivo_mesa = _xsii_id_opcional(form.get("archivo_mesa"), "El archivo de la Mesa")
+        if archivo_mesa is not None and contenido.strip():
+            raise HTTPException(400, "Mandá el archivo de la Mesa o una planilla, no las dos cosas.")
+        return {"contenido": contenido, "opciones": opciones, "dejar_afuera": afuera, "archivo_mesa": archivo_mesa,
+                "huella": huella.strip() if isinstance(huella, str) else ""}
+    finally:
+        await form.close()
+
+
+@app.get(API_XSII + "/p/{pid}/tarea/{codigo}/asistida")
+def api_xsii_asistida(pid: IdImpl, codigo: str, actor=Depends(_xsii_equipo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        codigo = _xsii_tarea(codigo)
+        try:
+            return xsii_vista.asistida_json(ctx, codigo, s)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+
+
+@app.get(API_XSII + "/p/{pid}/tarea/{codigo}/asistida/modelo.csv")
+def api_xsii_asistida_modelo(pid: IdImpl, codigo: str, actor=Depends(_xsii_equipo)):
+    codigo = _xsii_tarea(codigo)
+    modulo = xsii_vista.ASISTIDAS.get(codigo)
+    if modulo is None or xsii_vista.entrada_de(codigo) != "planilla":
+        raise HTTPException(404, "Esta tarea no tiene carga desde planilla.")
+    with db.get_session() as s:
+        if db.impl_proyecto(s, pid) is None:
+            raise HTTPException(404, "No existe.")
+    return BinResponse(content=modulo.modelo_csv().encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{modulo.NOMBRE_ARCHIVO}"'})
+
+
+@app.post(API_XSII + "/p/{pid}/tarea/{codigo}/asistida/ensayo")
+async def api_xsii_asistida_ensayo(request: Request, pid: IdImpl, codigo: str, actor=Depends(_xsii_equipo)):
+    codigo = _xsii_tarea(codigo)
+    if xsii_vista.entrada_de(codigo) == "recibos":
+        return await _xsii_ensayo_recibos(request, pid, codigo, actor)
+    pedido = await _xsii_planilla(request)
+
+    def _trabajo():
+        with db.get_session() as s:
+            ctx = _xsii_contexto(s, pid)
+            try:
+                contenido = pedido["contenido"]
+                if pedido["archivo_mesa"] is not None:
+                    contenido = xsii_vista.leer_archivo_de_mesa(s, ctx, actor, codigo, pedido["archivo_mesa"])
+                return xsii_vista.asistida_ensayar(s, ctx, codigo, contenido, pedido["opciones"])
+            except db.XsiiError as e:
+                raise HTTPException(e.estado, e.mensaje)
+    return await run_in_threadpool(_trabajo)
+
+
+@app.post(API_XSII + "/p/{pid}/tarea/{codigo}/asistida/carga")
+async def api_xsii_asistida_carga(request: Request, pid: IdImpl, codigo: str, actor=Depends(_xsii_equipo)):
+    codigo = _xsii_tarea(codigo)
+    if xsii_vista.entrada_de(codigo) == "recibos":
+        return await _xsii_carga_recibos(request, pid, codigo, actor)
+    pedido = await _xsii_planilla(request)
+
+    def _trabajo():
+        with db.get_session() as s:
+            antes = _xsii_contexto(s, pid)
+            try:
+                contenido = pedido["contenido"]
+                if pedido["archivo_mesa"] is not None:
+                    contenido = xsii_vista.leer_archivo_de_mesa(s, antes, actor, codigo, pedido["archivo_mesa"])
+                carga = xsii_vista.asistida_cargar(s, antes, actor, codigo, contenido, pedido["opciones"],
+                                                   pedido["huella"], pedido["dejar_afuera"])
+                s.commit()                    # todo o nada: la planilla, el movimiento y el insumo
+            except db.XsiiError as e:
+                s.rollback()
+                raise HTTPException(e.estado, e.mensaje)
+            except Exception:
+                s.rollback()
+                raise
+            despues = _xsii_contexto(s, pid)
+            return {"ok": True, **xsii_vista.asistida_resultado(antes, despues, codigo, carga)}
+    return await run_in_threadpool(_trabajo)
+
+
+# ----- Bloque 4b: asistida con recibos de muestra (REC-04, docs/xsii/API.md) -----
+# El ensayo lee UN recibo por pedido (multipart con `archivo`) y propone; la carga
+# recibe por JSON lo que la persona revisó. La IA corre SIN sesión de base abierta.
+# Tope de lecturas por usuario y por hora, en memoria del proceso como `XSII_IA_TOPE`.
+XSII_RECIBOS_TOPE_DEFECTO = 120
+_xsii_recibos_marcas: dict = {}
+_xsii_recibos_candado = threading.Lock()
+_XSII_EXTENSIONES_RECIBO = {"pdf": "application/pdf", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+                            "png": "image/png", "webp": "image/webp"}
+
+
+def _xsii_recibos_tope() -> int:
+    try:
+        return max(1, int(os.getenv("XSII_RECIBOS_TOPE", XSII_RECIBOS_TOPE_DEFECTO)))
+    except ValueError:
+        return XSII_RECIBOS_TOPE_DEFECTO
+
+
+def _xsii_recibos_frenar(actor) -> None:
+    """Cuenta una lectura o levanta 429 con cuándo se puede volver a leer."""
+    import time
+    ahora = time.time()
+    with _xsii_recibos_candado:
+        marcas = [m for m in _xsii_recibos_marcas.get(actor.id, []) if ahora - m < XSII_IA_VENTANA_S]
+        if len(marcas) >= _xsii_recibos_tope():
+            minutos = max(1, int((XSII_IA_VENTANA_S - (ahora - marcas[0]) + 59) // 60))
+            _xsii_recibos_marcas[actor.id] = marcas
+            raise HTTPException(429, f"Leíste muchos recibos seguidos. Podés seguir en {minutos} "
+                                     f"{'minuto' if minutos == 1 else 'minutos'}.")
+        marcas.append(ahora)
+        _xsii_recibos_marcas[actor.id] = marcas
+        if len(_xsii_recibos_marcas) > 5000:          # que la tabla no crezca sin límite
+            for uid in [u for u, m in _xsii_recibos_marcas.items()
+                        if u != actor.id and all(ahora - x >= XSII_IA_VENTANA_S for x in m)]:
+                _xsii_recibos_marcas.pop(uid, None)
+
+
+async def _xsii_ensayo_recibos(request: Request, pid: int, codigo: str, actor):
+    # La tarea tiene que poder leer recibos ANTES de recibir el archivo. La sesión se
+    # cierra enseguida: lo que sigue (IA) puede tardar decenas de segundos.
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        try:
+            modulo, sid = xsii_vista.asistida_recibos_preparar(ctx, codigo)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+    try:
+        form = await _impl_formulario(request)
+    except implementacion.ErrorImpl as e:
+        raise HTTPException(400, e.mensaje)
+    try:
+        archivo = form.get("archivo")
+        if archivo is None or not hasattr(archivo, "read"):
+            raise HTTPException(400, "Falta el recibo: mandá un archivo en el campo «archivo».")
+        contenido = await archivo.read()
+        nombre = getattr(archivo, "filename", "") or ""
+    finally:
+        await form.close()
+    if not contenido:
+        raise HTTPException(400, "El archivo está vacío.")
+    if len(contenido) > modulo.TOPE_MB * 1024 * 1024:
+        raise HTTPException(400, f"El recibo pesa más de {modulo.TOPE_MB} MB: sacale una foto más liviana.")
+    extension = nombre.rsplit(".", 1)[-1].lower() if "." in nombre else ""
+    if not re.fullmatch(r"[a-z0-9]{1,5}", extension):         # "recibo ago. 2026" no tiene extensión
+        extension = ""
+    if extension:                                              # con extensión manda ella, no el content-type
+        tipo = _XSII_EXTENSIONES_RECIBO.get(extension, "")
+    else:
+        tipo = archivo.content_type if archivo.content_type in _XSII_EXTENSIONES_RECIBO.values() else ""
+    if not tipo:
+        raise HTTPException(400, "El formato del recibo no sirve: tiene que ser PDF, JPG, PNG o WEBP.")
+    _xsii_recibos_frenar(actor)                       # recién acá se gasta, justo antes de leer
+    conceptos_actuales = db.conceptos_como_dicts(sid)
+    try:
+        recibo, error = await _leer_recibo_de_muestra(contenido, tipo, _conocidos_de_muestra(sid), sid)
+    except ErrorApp as e:                             # imagen imposible de abrir: no es un error del pedido
+        if e.codigo not in ("E-IMAGEN-01", "E-IMAGEN-02"):
+            raise
+        recibo, error = None, e
+    if error is not None:
+        motivo = (str(error.detail) if isinstance(error, ErrorApp)
+                  else "No pude leer el recibo. Probá con otro archivo o con una foto más nítida.")
+        return modulo.armar_ensayo(conceptos_actuales, None, nombre, motivo)
+    # Comparar por parecido es CPU: en un hilo, y sobre lo que la IA devolvió ya acotado.
+    return await run_in_threadpool(modulo.armar_ensayo, conceptos_actuales, recibo, nombre)
+
+
+async def _xsii_carga_recibos(request: Request, pid: int, codigo: str, actor):
+    datos = await _xsii_cuerpo(request)
+
+    def _trabajo():
+        with db.get_session() as s:
+            antes = _xsii_contexto(s, pid)
+            try:
+                carga = xsii_vista.asistida_recibos_cargar(s, antes, actor, codigo, datos)
+                s.commit()                    # todo o nada: los conceptos y el movimiento
+            except db.XsiiError as e:
+                s.rollback()
+                detalle = getattr(e, "detalle", None)
+                if detalle:
+                    return JSONResponse({"detail": e.mensaje, "detalle": detalle}, status_code=e.estado)
+                raise HTTPException(e.estado, e.mensaje)
+            except Exception:
+                s.rollback()
+                raise
+            despues = _xsii_contexto(s, pid)
+            return {"ok": True, **xsii_vista.asistida_resultado(antes, despues, codigo, carga)}
+    return await run_in_threadpool(_trabajo)
+
+
+# ----- Bloque 2: «Preguntame» (la IA lee, nunca escribe) -----
+# Tope de consultas por usuario y por hora, en memoria del proceso como los demás
+# frenos de la casa (con varios workers es por proceso). La consulta puede tardar
+# decenas de segundos: la IA corre SIN sesión de base abierta (el tablero se arma
+# antes, la sesión se cierra y las herramientas leen de memoria), y el registro de
+# `UsoIA` se hace después con una sesión nueva.
+XSII_IA_TOPE_DEFECTO = 40
+XSII_IA_VENTANA_S = 3600
+_xsii_ia_marcas: dict = {}
+_xsii_ia_candado = threading.Lock()
+
+
+def _xsii_ia_tope() -> int:
+    try:
+        return max(1, int(os.getenv("XSII_IA_TOPE", XSII_IA_TOPE_DEFECTO)))
+    except ValueError:
+        return XSII_IA_TOPE_DEFECTO
+
+
+def _xsii_ia_marcas_de(actor_id, ahora) -> list:
+    """Las marcas vigentes (de la última hora) de un usuario; purga las vencidas de la tabla."""
+    marcas = [m for m in _xsii_ia_marcas.get(actor_id, []) if ahora - m < XSII_IA_VENTANA_S]
+    if marcas:
+        _xsii_ia_marcas[actor_id] = marcas
+    else:
+        _xsii_ia_marcas.pop(actor_id, None)
+    return marcas
+
+
+def _xsii_ia_tope_agotado(marcas, ahora) -> None:
+    if len(marcas) >= _xsii_ia_tope():
+        minutos = max(1, int((XSII_IA_VENTANA_S - (ahora - marcas[0]) + 59) // 60))
+        raise HTTPException(429, f"Hiciste muchas preguntas seguidas. Podés volver a preguntar en {minutos} "
+                                 f"{'minuto' if minutos == 1 else 'minutos'}.")
+
+
+def _xsii_ia_mirar(actor) -> None:
+    """Levanta 429 si el tope está agotado, SIN gastarlo: se mira antes de armar el tablero."""
+    import time
+    ahora = time.time()
+    with _xsii_ia_candado:
+        _xsii_ia_tope_agotado(_xsii_ia_marcas_de(actor.id, ahora), ahora)
+
+
+def _xsii_ia_frenar(actor) -> None:
+    """Cuenta esta consulta o levanta 429 con cuándo se puede volver a preguntar."""
+    import time
+    ahora = time.time()
+    with _xsii_ia_candado:
+        marcas = _xsii_ia_marcas_de(actor.id, ahora)
+        _xsii_ia_tope_agotado(marcas, ahora)
+        marcas.append(ahora)
+        _xsii_ia_marcas[actor.id] = marcas
+        if len(_xsii_ia_marcas) > 5000:        # que la tabla no crezca sin límite
+            for uid in list(_xsii_ia_marcas):  # primero se purgan las marcas vencidas (más de una hora)
+                _xsii_ia_marcas_de(uid, ahora)
+            if len(_xsii_ia_marcas) > 5000:    # aun así: se van las de actividad más vieja, nunca quien está al tope
+                al_tope = _xsii_ia_tope()
+                viejas = sorted((u for u, m in _xsii_ia_marcas.items() if u != actor.id and len(m) < al_tope),
+                                key=lambda u: max(_xsii_ia_marcas[u]))
+                for uid in viejas[:len(_xsii_ia_marcas) - 5000]:
+                    _xsii_ia_marcas.pop(uid, None)
+
+
+@app.post(API_XSII + "/p/{pid}/preguntar")
+def api_xsii_preguntar(pid: IdImpl, actor=Depends(_xsii_equipo), datos: dict = Depends(_xsii_cuerpo)):
+    punto = _xsii_texto(datos.get("punto"), "El punto")
+    if punto not in xsii_asistente.PUNTOS:
+        raise HTTPException(400, "El punto tiene que ser recomendada, tarea o mapa.")
+    try:
+        pregunta = xsii_asistente.normalizar_pregunta(datos.get("pregunta"))
+    except xsii_asistente.PreguntaInvalida as e:
+        raise HTTPException(400, str(e))
+    codigo = ""
+    if punto != "recomendada":
+        codigo = _xsii_tarea(_xsii_texto(datos.get("codigo"), "El código"))
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        if not ctx.disponible:
+            raise HTTPException(409, ctx.motivo_no_disponible)
+        disponible, _simulado = xsii_asistente.estado()
+        if not disponible:
+            raise HTTPException(409, "No hay clave de la API configurada.")
+        _xsii_ia_mirar(actor)                  # con el tope agotado no se arma el tablero (no lo gasta)
+        inst = xsii_herr.Instantanea.armar(s, ctx)
+        sindicato_id = ctx.sindicato_id
+    # La sesión ya se cerró: lo que sigue puede tardar sin retener una conexión del pool.
+    _xsii_ia_frenar(actor)                     # recién acá se gasta, justo antes de llamar al modelo
+    modelo = db.modelo_ia("xsii")
+    r = xsii_asistente.consultar(
+        modelo=modelo, sistema=xsii_herr.SISTEMA, punto=punto, codigo=codigo, pregunta=pregunta,
+        herramientas=xsii_herr.herramientas(inst), codigos_validos=xsii_herr.CODIGOS,
+        simular=functools.partial(xsii_herr.simular, inst=inst), opciones=_extractor_xsii._opciones(modelo))
+    uso = r.get("uso")
+    if uso:                                   # también si terminó en texto fijo o error: ya se pagó
+        try:
+            db.registrar_uso_ia(sindicato_id, "", "herramienta", uso["modelo"], uso["tokens_entrada"],
+                                uso["tokens_salida"], uso.get("duracion_ms", 0), uso.get("tokens_cache_lectura", 0),
+                                uso.get("tokens_cache_escritura", 0))
+        except Exception as e:                # noqa: BLE001
+            print(f"[xsii-ia] no se registró el uso de IA: {type(e).__name__}: {e}")
+    return {"resultado": r["resultado"], "texto": r["texto"], "codigos": r["codigos"],
+            "propuesta": r["propuesta"], "simulado": r["simulado"]}
+
+
+# ----- Bloque 2: reclamar un dato en la Mesa -----
+@app.get(API_XSII + "/p/{pid}/insumo/{clave}/reclamo")
+def api_xsii_reclamo_borrador(pid: IdImpl, clave: str, actor=Depends(_xsii_equipo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        clave = _xsii_insumo(clave)
+        reg = ctx.insumos.get(clave)
+        if reg is not None and reg.estado == "recibido":
+            raise HTTPException(409, "Este dato o archivo del sindicato ya figura como recibido: no hay nada que pedir.")
+        return xsii_herr.borrador_reclamo(ctx, clave)
+
+
+@app.post(API_XSII + "/p/{pid}/insumo/{clave}/reclamo")
+def api_xsii_reclamo(request: Request, pid: IdImpl, clave: str, actor=Depends(_xsii_equipo),
+                     datos: dict = Depends(_xsii_cuerpo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        clave = _xsii_insumo(clave)
+        titulo, texto = _xsii_texto(datos.get("titulo"), "El título"), _xsii_texto(datos.get("texto"), "El texto")
+        try:
+            tarjeta, modo, _insumo = db.xsii_reclamar_insumo(
+                s, pid, actor, clave, xsii_vista.INSUMOS[clave]["nombre"], titulo, texto)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        except _IntegrityErrorXsii:            # un choque de único nunca llega como 500
+            s.rollback()
+            raise HTTPException(409, "Otro pedido se cruzó con este. Probá de nuevo.")
+        aviso = None
+        try:
+            if tarjeta.lado_que_espera and tarjeta.lado_que_espera != actor.lado:
+                aviso = _impl_preparar_aviso(s, request, pid, tarjeta, tarjeta.lado_que_espera,
+                                             "nueva" if modo == "nueva" else "respuesta")
+        except Exception:                      # noqa: BLE001 - el mail nunca rompe el reclamo
+            logging.getLogger(__name__).warning("xsii: no se pudo preparar el aviso por mail")
+        ctx = _xsii_contexto(s, pid)
+        salida = {"ok": True, "modo": modo, "insumo": xsii_vista.insumo_json(ctx, clave),
+                  "tarjeta": xsii_vista._tarjeta_json(ctx, tarjeta.id)}
+    try:
+        _impl_enviar_aviso(aviso)
+    except Exception:                          # noqa: BLE001
+        logging.getLogger(__name__).warning("xsii: el aviso por mail falló")
+    return salida
+
+
+# ----- Bloque 5: vuelta a la Mesa (hitos propuestos y archivos de los insumos, docs/xsii/API.md) -----
+async def _xsii_cuerpo_opcional(request: Request) -> dict:
+    """Como `_xsii_cuerpo`, pero un cuerpo vacío es un objeto vacío."""
+    if not (await request.body()).strip():
+        return {}
+    return await _xsii_cuerpo(request)
+
+
+def _xsii_codigo_de_tarea(valor) -> str:
+    """El código de tarea del cuerpo: si no es del catálogo, 400."""
+    codigo = _xsii_texto(valor, "El código").strip().upper()
+    if codigo not in xsii_vista.POR_CODIGO:
+        raise HTTPException(400, "No existe esa tarea del catálogo.")
+    return codigo
+
+
+@app.get(API_XSII + "/p/{pid}/hitos")
+def api_xsii_hitos(pid: IdImpl, actor=Depends(_xsii_equipo)):
+    with db.get_session() as s:
+        return xsii_vista.hitos_json(_xsii_contexto(s, pid))
+
+
+@app.post(API_XSII + "/p/{pid}/hitos/sugerencias/aceptar")
+def api_xsii_hitos_aceptar(pid: IdImpl, actor=Depends(_xsii_equipo), datos: dict = Depends(_xsii_cuerpo_opcional)):
+    hitos = datos.get("hitos")
+    if hitos is not None:
+        if (not isinstance(hitos, list) or len(hitos) > 1000
+                or any(isinstance(h, bool) or not isinstance(h, int) or not implementacion.id_valido(h) for h in hitos)):
+            raise HTTPException(400, "La lista de hitos no es válida.")
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        try:
+            n = xsii_vista.aceptar_sugerencias(s, ctx, actor, hitos or None)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        return {"ok": True, "enlazados": n}
+
+
+@app.post(API_XSII + "/p/{pid}/hitos/{hid}/enlace")
+def api_xsii_hito_enlazar(pid: IdImpl, hid: IdImpl, actor=Depends(_xsii_equipo), datos: dict = Depends(_xsii_cuerpo)):
+    codigo = _xsii_codigo_de_tarea(datos.get("codigo"))
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        try:
+            xsii_vista.enlazar_hito(s, ctx, actor, hid, codigo)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        return {"ok": True, "hito": xsii_vista.hitos_mod.hito_json(_xsii_contexto(s, pid), hid)}
+
+
+@app.post(API_XSII + "/p/{pid}/hitos/{hid}/enlace/retirar")
+def api_xsii_hito_desenlazar(pid: IdImpl, hid: IdImpl, actor=Depends(_xsii_equipo),
+                             datos: dict = Depends(_xsii_cuerpo)):
+    codigo = _xsii_codigo_de_tarea(datos.get("codigo"))
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        try:
+            xsii_vista.desenlazar_hito(s, ctx, actor, hid, codigo)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        return {"ok": True, "hito": xsii_vista.hitos_mod.hito_json(_xsii_contexto(s, pid), hid)}
+
+
+@app.post(API_XSII + "/p/{pid}/hitos/{hid}/marcar")
+def api_xsii_hito_marcar(pid: IdImpl, hid: IdImpl, actor=Depends(_xsii_equipo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        try:
+            xsii_vista.marcar_hito(s, ctx, actor, hid)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        return {"ok": True, "hito": xsii_vista.hitos_mod.hito_json(_xsii_contexto(s, pid), hid)}
+
+
+@app.get(API_XSII + "/p/{pid}/insumo/{clave}/archivos")
+def api_xsii_insumo_archivos(pid: IdImpl, clave: str, actor=Depends(_xsii_equipo)):
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        clave = _xsii_insumo(clave)
+        return xsii_vista.archivos_de_insumo_json(s, ctx, clave)
+
+
+@app.post(API_XSII + "/p/{pid}/insumo/{clave}/archivo")
+def api_xsii_insumo_archivo(pid: IdImpl, clave: str, actor=Depends(_xsii_equipo), datos: dict = Depends(_xsii_cuerpo)):
+    archivo_id = _xsii_id_opcional(datos.get("archivo_id"), "El archivo")
+    if archivo_id is None:
+        raise HTTPException(400, "Falta el archivo.")
+    with db.get_session() as s:
+        ctx = _xsii_contexto(s, pid)
+        clave = _xsii_insumo(clave)
+        try:
+            xsii_vista.fijar_archivo(s, ctx, actor, clave, archivo_id)
+        except db.XsiiError as e:
+            raise HTTPException(e.estado, e.mensaje)
+        ctx = _xsii_contexto(s, pid)
+        return {"ok": True, "insumo": xsii_vista.insumo_json(ctx, clave)}
+
+
+@app.get("/entornos/xsii")
+def entornos_xsii(request: Request):
+    """Sin pantalla propia: con un solo proyecto va a su tablero; con varios o
+    ninguno, a la pestaña Implementación de `/entornos`, que los lista."""
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    with db.get_session() as s:
+        proyectos = [p.id for p in db.impl_proyectos(s)]
+    if len(proyectos) == 1:
+        return RedirectResponse(f"/entornos/xsii/{proyectos[0]}", status_code=303)
+    return RedirectResponse("/entornos#implementacion", status_code=303)
+
+
+@app.get("/entornos/xsii/{pid}", response_class=HTMLResponse)
+def entornos_xsii_proyecto(request: Request, pid: str):
+    _exigir_landing()
+    if (sin_pase := _exigir_pase(request)):
+        return sin_pase
+    # El id llega como texto y se valida acá, después de la puerta de demo: un
+    # 422 de FastAPI delataría que la ruta existe. Es una página, no JSON crudo.
+    if not (pid.isascii() and pid.isdigit() and len(pid) <= 10 and implementacion.id_valido(int(pid))):
+        raise HTTPException(404, "No existe.")
+    pid = int(pid)
+    with db.get_session() as s:
+        p = db.impl_proyecto(s, pid)
+        if p is None:
+            raise HTTPException(404, "No existe.")
+        nombre = p.nombre
+        es_equipo = _impl_equipo_de_sesion(request, s) is not None
+    return templates.TemplateResponse("xsii.html", {
+        "request": request, "pid": pid, "proyecto_nombre": nombre, "es_equipo": es_equipo,
+        "marca_plataforma": db.marca_plataforma()})
+
+
+# ---------- Mesa de implementación: bloques 3 y 4 (docs/implementacion/API.md) ----------
+# Una sola puerta por request (`_impl_actor_de`): `_actor_impl` con la sesión de
+# base ya abierta (una sesión por request) y el 404 de la landing en demo. El
+# `proyecto_id` de la ruta se verifica ahí contra el del actor; después toda
+# consulta de db.py filtra por proyecto EN LA CONSULTA.
+import io as _io
+import tempfile as _tempfile
+import zipfile as _zipfile
+
+API_IMPL = "/api/implementacion/p/{pid}"
+IMPL_STATUS = {"sin_permiso": 403, "inmutable": 409, "cerrada": 409, "transicion": 409,
+               "mail_repetido": 409, "con_hitos": 409, "borrado": 410, "archivo_grande": 413,
+               "demasiados": 429}
+# Ritmo (QA-20): cada tarjeta nueva o respuesta del sindicato manda un mail a todo
+# el equipo; un usuario no puede generar más de IMPL_RITMO_MAX por ventana.
+IMPL_RITMO_MAX = int(os.getenv("IMPL_RITMO_MAX", "30"))
+IMPL_RITMO_VENTANA_S = int(os.getenv("IMPL_RITMO_VENTANA_S", "600"))
+_impl_ritmo: dict[tuple, list] = {}
+_impl_ritmo_candado = threading.Lock()
+IMPL_MAX_ARCHIVOS = 5                      # por pedido
+IMPL_TOPE_PEDIDO = 40 * 1024 * 1024        # suma de los archivos de un pedido
+IMPL_TOPE_EXPORTACION = 400 * 1024 * 1024  # bytes de archivos en el ZIP
+IMPL_AVISOS_SINCRONO = False               # los tests lo prenden: el mail sale en el hilo del pedido
+_MIME_SOSPECHOSOS = ("html", "xml", "svg", "javascript")
+
+
+@app.exception_handler(implementacion.ErrorImpl)
+async def _error_impl_json(request: Request, exc: "implementacion.ErrorImpl"):
+    return JSONResponse({"detail": exc.mensaje, "codigo": exc.codigo},
+                        status_code=IMPL_STATUS.get(exc.codigo, 400))
+
+
+def _impl_actor_de(request: Request, pid: int, s):
+    _exigir_landing()
+    return _actor_impl(request, pid, s=s)[0]
+
+
+def _impl_autorizar(request: Request, pid: int):
+    """Para las rutas async que leen archivos: se autoriza ANTES de leerlos."""
+    with db.get_session() as s:
+        return _impl_actor_de(request, pid, s)
+
+
+def _impl_int(valor, campo: str):
+    texto = implementacion.limpiar_texto(valor)
+    if not texto:
+        return None
+    try:
+        numero = int(texto)
+    except ValueError:
+        raise implementacion.ErrorImpl("invalida", f"El campo {campo} no es válido.")
+    if not implementacion.id_valido(numero):
+        raise implementacion.ErrorImpl("invalida", f"El campo {campo} no es válido.")
+    return numero
+
+
+def _impl_frenar_ritmo(actor) -> None:
+    """Un usuario del sindicato no manda más de IMPL_RITMO_MAX tarjetas o
+    respuestas por ventana (429 con mensaje). En memoria del proceso, como los
+    demás frenos del proyecto; el equipo no se frena (es quien recibe)."""
+    if actor.lado != implementacion.SINDICATO:
+        return
+    import time
+    ahora = time.time()
+    with _impl_ritmo_candado:
+        clave = (actor.lado, actor.id)
+        hechos = [t for t in _impl_ritmo.get(clave, []) if t > ahora - IMPL_RITMO_VENTANA_S]
+        if len(hechos) >= IMPL_RITMO_MAX:
+            _impl_ritmo[clave] = hechos
+            raise implementacion.ErrorImpl(
+                "demasiados", "Mandaste muchas tarjetas y respuestas seguidas. Esperá unos minutos y seguí.")
+        hechos.append(ahora)
+        _impl_ritmo[clave] = hechos
+        if len(_impl_ritmo) > 5000:
+            _impl_ritmo.clear()
+
+
+async def _impl_formulario(request: Request):
+    """El formulario multipart de un envío, leído DESPUÉS de autorizar (QA-15):
+    se corta por Content-Length y, si el cliente no lo declara o miente, por los
+    bytes que van llegando, así un anónimo no sube cientos de MB. FastAPI
+    parsea el cuerpo antes de correr la ruta si los campos se declaran como
+    `File`/`Form`, por eso estas rutas lo leen a mano."""
+    tope = implementacion.TOPE_FORMULARIO
+    declarado = request.headers.get("content-length")
+    if declarado is not None:
+        try:
+            if int(declarado) > tope:
+                raise implementacion.ErrorImpl("archivo_grande", "El envío pesa más de 40 MB en total.")
+        except ValueError:
+            raise HTTPException(400, "El pedido no es válido.")
+    # Con Sentry prendido (Pruebas, Demo), su integración lee el cuerpo de un
+    # pedido chico ANTES de la ruta y lo deja en `request._form`. Se usa SIEMPRE
+    # el mismo `request`: armar otro esperaría para siempre un cuerpo que ya se
+    # leyó (así se colgó «Creando…» en Pruebas el 2026-11-15).
+    if getattr(request, "_form", None) is not None:
+        return request._form
+    recibido = 0
+    original = request.receive
+
+    async def receive():
+        nonlocal recibido
+        msg = await original()
+        if msg.get("type") == "http.request":
+            recibido += len(msg.get("body", b""))
+            if recibido > tope:
+                raise implementacion.ErrorImpl("archivo_grande", "El envío pesa más de 40 MB en total.")
+        return msg
+    request._receive = receive
+    try:
+        return await request.form()
+    except (HTTPException, implementacion.ErrorImpl):
+        raise
+    except Exception:           # cuerpo mal formado (límites, boundary, codificación): 400, nunca 500
+        raise HTTPException(400, "El envío no se pudo leer.")
+
+
+def _impl_campo(form, nombre: str) -> str:
+    """Un campo de texto del formulario, saneado ("" si falta o vino como archivo)."""
+    valor = form.get(nombre)
+    return implementacion.limpiar_texto(valor) if isinstance(valor, str) else ""
+
+
+def _impl_subidos(form) -> list:
+    """Los archivos del formulario (`archivos` y `archivos[]`)."""
+    return [u for clave in ("archivos", "archivos[]") for u in form.getlist(clave)
+            if hasattr(u, "filename") and hasattr(u, "read")]
+
+
+def _impl_bool(valor) -> bool:
+    return str(valor or "").strip().lower() in ("1", "true", "on", "si", "sí", "yes")
+
+
+async def _impl_leer_adjuntos(subidos: list) -> list:
+    """[(nombre, mime, bytes)] con el tope mirado ANTES de leer de más: cada
+    archivo se lee hasta TOPE+1 y se corta ahí."""
+    # Un campo de archivo vacío (nada elegido: sin nombre y sin bytes) se ignora;
+    # uno con contenido y sin nombre entra como «archivo», no se pierde (QA-17).
+    subidos = [u for u in subidos if u is not None and ((u.filename or "").strip() or (u.size or 0) > 0)]
+    if len(subidos) > IMPL_MAX_ARCHIVOS:
+        raise implementacion.ErrorImpl("archivos", f"Hasta {IMPL_MAX_ARCHIVOS} archivos por vez.")
+    salida, total = [], 0
+    for u in subidos:
+        datos = await u.read(implementacion.TOPE_ARCHIVO + 1)
+        nombre = implementacion.nombre_seguro(u.filename)
+        motivo = implementacion.validar_archivo(nombre, len(datos))
+        if motivo:
+            raise implementacion.ErrorImpl("archivo_grande" if len(datos) > implementacion.TOPE_ARCHIVO
+                                           else "archivo", motivo)
+        total += len(datos)
+        if total > IMPL_TOPE_PEDIDO:
+            raise implementacion.ErrorImpl("archivo_grande", "Los archivos de un envío pesan más de 40 MB en total.")
+        salida.append((nombre, implementacion.mime_seguro(u.content_type), datos))
+    return salida
+
+
+# ----- Formas del contrato -----
+def _impl_tarjeta_dict(t, actor, etapas: dict, n_mensajes: int = 0, n_archivos: int = 0,
+                       edicion: tuple = None) -> dict:
+    """`edicion` = (cuándo, quién) de la última corrección, si la hubo (I19)."""
+    tipo = implementacion.TIPOS.get(t.tipo, {})
+    return {
+        "editada": bool(edicion), "editada_en": edicion[0] if edicion else "",
+        "editada_por": edicion[1] if edicion else "",
+        "id": t.id, "numero": t.numero, "codigo": t.codigo, "tipo": t.tipo, "tipo_nombre": tipo.get("nombre", t.tipo),
+        "color": tipo.get("color", ""), "icono": tipo.get("icono", ""), "titulo": t.titulo,
+        "estado": t.estado, "estado_nombre": implementacion.NOMBRES_ESTADO.get(t.estado, t.estado),
+        "espera": t.lado_que_espera, "espera_texto": implementacion.texto_espera(t.lado_que_espera),
+        "me_toca": bool(t.lado_que_espera) and t.lado_que_espera == actor.lado,
+        "etapa_id": t.etapa_id, "etapa_nombre": etapas.get(t.etapa_id, ""), "hito_id": t.hito_id,
+        "responsable": t.responsable, "fecha_limite": t.fecha_limite,
+        "vencida": implementacion.vencida(t.fecha_limite, t.estado),
+        "autor_nombre": t.autor_nombre, "autor_lado": t.autor_lado,
+        "creada_en": t.creada, "actualizada_en": t.actualizada,
+        "n_mensajes": n_mensajes, "n_archivos": n_archivos,
+    }
+
+
+def _impl_archivo_dict(a, actor) -> dict:
+    borrado = bool(a.borrado_en)
+    return {
+        "id": a.id, "codigo": a.codigo, "nombre": a.nombre, "mime": a.mime, "tamano": a.tamano,
+        "datos_personales": a.datos_personales, "subido_por": a.subido_por_nombre,
+        "subido_lado": a.subido_por_lado, "subido_en": a.subido_en, "mensaje_id": a.mensaje_id,
+        "borrado": borrado, "borrado_por": a.borrado_por_nombre, "borrado_en": a.borrado_en,
+        "puede_bajar": implementacion.puede_bajar_archivo(actor.lado, actor.id, a.datos_personales,
+                                                          a.subido_por_lado, a.subido_por_id, borrado=borrado),
+        "puede_borrar": (not borrado) and implementacion.puede_borrar_archivo(
+            actor.lado, actor.id, a.subido_por_lado, a.subido_por_id),
+    }
+
+
+def _impl_detalle(s, pid: int, tid: int, actor) -> dict:
+    """La tarjeta con su hilo, archivos, traza y lo que ESTE actor puede hacer.
+    Lo «solo equipo» se filtra en la consulta de `db.impl_hilo`."""
+    h = db.impl_hilo(s, pid, tid, actor.lado)
+    if not h:
+        raise HTTPException(404, "No existe.")
+    t = h["tarjeta"]
+    etapas = {e.id: e.nombre for e in db.impl_etapas(s, pid)}
+    vigentes = sum(1 for a in h["archivos"] if not a.borrado_en)
+    refs = db.impl_refs(s, pid, [t.titulo] + [m.texto for m in h["mensajes"]], actor.lado)
+    tarjeta = _impl_tarjeta_dict(t, actor, etapas, len(h["mensajes"]), vigentes,
+                                 db.impl_ediciones(s, pid, [t.id]).get(t.id))
+    tarjeta["refs"] = refs[0]
+    if t.tipo == implementacion.ENTREGA:
+        recibida = t.estado == implementacion.CERRADA and bool(t.resuelta_en)
+        tarjeta["recibida_por"] = t.resuelta_por_nombre if recibida else ""
+        tarjeta["recibida_en"] = t.resuelta_en if recibida else ""
+    salida = {
+        "tarjeta": tarjeta,
+        "mensajes": [{"id": m.id, "codigo": implementacion.codigo_mensaje(t.codigo, m.orden, bool(m.solo_equipo))
+                      if m.orden else "", "orden": m.orden,
+                      "autor_nombre": m.autor_nombre, "autor_lado": m.autor_lado,
+                      "texto": m.texto, "solo_equipo": m.solo_equipo, "creado_en": m.creado,
+                      "mio": m.autor_lado == actor.lado and m.autor_id == actor.id, "refs": refs[i + 1]}
+                     for i, m in enumerate(h["mensajes"])],
+        "archivos": [_impl_archivo_dict(a, actor) for a in h["archivos"]],
+        "eventos": [{"quien": e.actor_nombre, "lado": e.actor_lado, "cuando": e.cuando, "que": e.accion,
+                     "texto": implementacion.texto_evento(e.accion, e.detalle),
+                     **({"cambios": e.detalle.get("cambios") or []} if e.accion == "editar" else {})}
+                    for e in h["eventos"]],
+        "acciones": implementacion.acciones_de(t.tipo, t.estado, t.lado_que_espera, actor.lado, t.autor_lado),
+        "relacionadas": db.impl_relacionadas(s, pid, "tarjeta", t.id, actor.lado),
+    }
+    if t.tipo == implementacion.AVISO:
+        salida["lecturas"] = [{"nombre": l.nombre, "lado": l.lado, "cuando": l.cuando}
+                              for l in db.impl_lecturas_aviso(s, pid, t.id)]
+    return salida
+
+
+# ----- Avisos por mail (I6) -----
+def _impl_destinatarios(s, pid: int, lado: str) -> list:
+    """Mails de las personas activas de ese lado. Equipo: el mail de su
+    UsuarioPlataforma, si lo tiene. Sindicato: los usuarios del proyecto."""
+    if lado == implementacion.SINDICATO:
+        mails = [u.mail for u in db.impl_usuarios(s, pid) if u.activo]
+    else:
+        mails = [u.email for u in s.exec(select(db.UsuarioPlataforma).where(
+            db.UsuarioPlataforma.activo == True)).all() if u.email]                   # noqa: E712
+    return sorted({m.strip().lower() for m in mails if correo.destino_valido(m)})
+
+
+def _impl_preparar_aviso(s, request: Request, pid: int, tarjeta, lado_destino: str, motivo: str):
+    """(mails, asunto, cuerpo) o None. Se arma adentro de la sesión del pedido;
+    se envía después, fuera de ella."""
+    if not lado_destino or not correo.habilitado():
+        return None
+    mails = _impl_destinatarios(s, pid, lado_destino)
+    if not mails:
+        return None
+    proyecto = db.impl_proyecto(s, pid)
+    # El origen sale de la URL pública del entorno, NUNCA del header Host del
+    # pedido (QA-08: un usuario del sindicato podía mandarle al equipo un mail
+    # con un enlace a otro dominio). Sin URL pública (local), sin enlace absoluto.
+    base = entorno.url_publica()
+    enlace = base + implementacion.enlace_codigo(pid, tarjeta.codigo) if base else ""
+    asunto, cuerpo = correo.texto_aviso_mesa(proyecto.nombre if proyecto else "", tarjeta.numero,
+                                             tarjeta.titulo, enlace, motivo, codigo=tarjeta.codigo)
+    return mails, asunto, cuerpo
+
+
+def _impl_enviar_aviso(aviso) -> None:
+    """Sale en un hilo aparte: ni demora ni tumba el pedido. Con el canal
+    apagado no hace nada."""
+    if not aviso:
+        return
+    mails, asunto, cuerpo = aviso
+
+    def _enviar_todos():
+        for m in mails:
+            try:
+                correo.enviar(m, asunto, cuerpo)
+            except Exception:
+                logging.getLogger(__name__).warning("impl: aviso por mail fallido")
+    if IMPL_AVISOS_SINCRONO:
+        _enviar_todos()
+    else:
+        threading.Thread(target=_enviar_todos, daemon=True).start()
+
+
+# ----- Página -----
+@app.get("/implementacion", response_class=HTMLResponse)
+def impl_inicio(request: Request, p: IdImplOpt = None):
+    """La mesa. El equipo elige el proyecto con `?p=` (sin él, el primero
+    activo); el sindicato entra siempre al suyo."""
+    _exigir_landing()
+    with db.get_session() as s:
+        actor, pid = _actor_impl(request, p, s=s)
+        es_equipo = actor.lado == implementacion.EQUIPO
+        proyectos = [{"id": x.id, "nombre": x.nombre} for x in db.impl_proyectos(s) if x.activo] if es_equipo else []
+        if pid is None and proyectos:
+            pid = proyectos[0]["id"]
+        proy = db.impl_proyecto(s, pid) if pid else None
+        proyecto = {"id": proy.id, "nombre": proy.nombre} if proy else None
+    contexto = {
+        "request": request, "marca_plataforma": db.marca_plataforma(),
+        "yo": {"lado": actor.lado, "nombre": actor.nombre}, "es_equipo": es_equipo,
+        "proyecto": proyecto, "proyectos": proyectos,
+        "api": API_IMPL.format(pid=pid) if pid else "",
+        "tipos": [{"id": k, **implementacion.TIPOS[k]} for k in implementacion.ORDEN_TIPOS],
+        "estados": [{"id": e, "nombre": implementacion.NOMBRES_ESTADO[e]} for e in implementacion.ESTADOS],
+    }
+    try:
+        templates.get_template("impl_mesa.html")
+    except Exception:
+        # Mientras la pantalla de la mesa no está en el árbol, la provisoria.
+        return templates.TemplateResponse("impl_inicio.html", {
+            "request": request, "marca_plataforma": contexto["marca_plataforma"], "nombre": actor.nombre,
+            "lado": actor.lado, "proyecto": proyecto["nombre"] if proyecto else "",
+            "proyectos": proyectos, "es_equipo": es_equipo})
+    return templates.TemplateResponse("impl_mesa.html", contexto)
+
+
+# ----- Resumen y tarjetas -----
+@app.get(API_IMPL + "/resumen")
+def api_impl_resumen(request: Request, pid: IdImpl):
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        return db.impl_resumen(s, pid, actor.lado)
+
+
+@app.get(API_IMPL + "/tarjetas")
+def api_impl_tarjetas(request: Request, pid: IdImpl, vista: str = "pendientes", estado: str = "", tipo: str = "",
+                      etapa_id: IdImplOpt = None, q: str = ""):
+    if vista not in ("pendientes", "todas"):
+        raise HTTPException(400, "La vista es pendientes o todas.")
+    if estado and estado not in implementacion.ESTADOS:
+        raise HTTPException(400, "El estado no es válido.")
+    if tipo and tipo not in implementacion.TIPOS:
+        raise HTTPException(400, "El tipo no es válido.")
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        tarjetas = db.impl_buscar_tarjetas(s, pid, actor.lado, vista, estado or None, tipo or None, etapa_id, q)
+        nm, na = db.impl_conteos(s, pid, actor.lado, [t.id for t in tarjetas])
+        etapas = {e.id: e.nombre for e in db.impl_etapas(s, pid)}
+        ediciones = db.impl_ediciones(s, pid, [t.id for t in tarjetas])
+        return {"tarjetas": [_impl_tarjeta_dict(t, actor, etapas, int(nm.get(t.id, 0)), int(na.get(t.id, 0)),
+                                                ediciones.get(t.id)) for t in tarjetas]}
+
+
+@app.post(API_IMPL + "/tarjetas")
+async def api_impl_tarjeta_crear(request: Request, pid: IdImpl):
+    await run_in_threadpool(_impl_autorizar, request, pid)        # ANTES de leer el cuerpo (QA-15)
+    form = await _impl_formulario(request)
+    try:
+        adjuntos = await _impl_leer_adjuntos(_impl_subidos(form))
+        tipo, titulo, texto = (_impl_campo(form, k) for k in ("tipo", "titulo", "texto"))
+        fecha_limite, responde_a = _impl_campo(form, "fecha_limite"), _impl_campo(form, "responde_a")
+        et, hi = _impl_int(_impl_campo(form, "etapa_id"), "etapa"), _impl_int(_impl_campo(form, "hito_id"), "hito")
+        con_datos_personales = _impl_bool(_impl_campo(form, "datos_personales"))
+    finally:
+        await form.close()
+
+    def _trabajo():
+        with db.get_session() as s:
+            actor = _impl_actor_de(request, pid, s)
+            _impl_frenar_ritmo(actor)
+            original = None
+            if responde_a:
+                original = db.impl_tarjeta_por_codigo_o_id(s, pid, responde_a)
+                if not original:
+                    raise implementacion.ErrorImpl(
+                        "responde_a", "La tarjeta que querés responder no existe en este proyecto.")
+            # La tarjeta, su primer mensaje y sus archivos, en UNA transacción.
+            t = db.impl_crear_tarjeta(s, pid, actor, tipo, titulo, texto, etapa_id=et, hito_id=hi,
+                                      fecha_limite=fecha_limite, responde_a=original.id if original else None,
+                                      adjuntos=adjuntos, datos_personales=con_datos_personales)
+            if t is None:
+                raise HTTPException(404, "No existe.")
+            destino = (implementacion.otro_lado(actor.lado) if t.tipo == implementacion.AVISO
+                       else t.lado_que_espera)
+            aviso = _impl_preparar_aviso(s, request, pid, t, destino, "nueva")
+            salida = {"tarjeta": _impl_detalle(s, pid, t.id, actor)["tarjeta"]}
+            return salida, aviso
+    salida, aviso = await run_in_threadpool(_trabajo)
+    _impl_enviar_aviso(aviso)
+    return salida
+
+
+@app.get(API_IMPL + "/tarjetas/{tid}")
+def api_impl_tarjeta(request: Request, pid: IdImpl, tid: IdImpl):
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        return _impl_detalle(s, pid, tid, actor)
+
+
+@app.post(API_IMPL + "/tarjetas/{tid}/responder")
+async def api_impl_responder(request: Request, pid: IdImpl, tid: IdImpl):
+    await run_in_threadpool(_impl_autorizar, request, pid)        # ANTES de leer el cuerpo (QA-15)
+    form = await _impl_formulario(request)
+    try:
+        adjuntos = await _impl_leer_adjuntos(_impl_subidos(form))
+        texto, estado_nuevo = _impl_campo(form, "texto"), _impl_campo(form, "estado_nuevo")
+        nota = _impl_bool(_impl_campo(form, "solo_equipo"))
+        con_datos_personales = _impl_bool(_impl_campo(form, "datos_personales"))
+    finally:
+        await form.close()
+
+    def _trabajo():
+        with db.get_session() as s:
+            actor = _impl_actor_de(request, pid, s)
+            _impl_frenar_ritmo(actor)
+            # Mensaje + estado + archivos: UNA transacción (si un adjunto falla no cambia nada).
+            m = db.impl_responder(s, pid, tid, actor, texto=texto, estado_nuevo=estado_nuevo or None,
+                                  solo_equipo=nota, adjuntos=adjuntos, datos_personales=con_datos_personales)
+            if m is None:
+                raise HTTPException(404, "No existe.")
+            t = db.impl_tarjeta(s, pid, tid)
+            aviso = None
+            if not nota and t.lado_que_espera and t.lado_que_espera != actor.lado:
+                aviso = _impl_preparar_aviso(s, request, pid, t, t.lado_que_espera, "respuesta")
+            return _impl_detalle(s, pid, tid, actor), aviso
+    salida, aviso = await run_in_threadpool(_trabajo)
+    _impl_enviar_aviso(aviso)
+    return salida
+
+
+@app.post(API_IMPL + "/tarjetas/{tid}/aprobacion")
+def api_impl_aprobacion(request: Request, pid: IdImpl, tid: IdImpl, datos: dict = Body(...)):
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        if not isinstance(datos.get("aprobar"), bool):
+            raise HTTPException(400, "Falta decir si se aprueba o se rechaza.")
+        t = db.impl_resolver_aprobacion(s, pid, tid, actor, datos["aprobar"], str(datos.get("texto") or ""))
+        if t is None:
+            raise HTTPException(404, "No existe.")
+        return _impl_detalle(s, pid, tid, actor)
+
+
+@app.post(API_IMPL + "/tarjetas/{tid}/entrega")
+def api_impl_entrega(request: Request, pid: IdImpl, tid: IdImpl, datos: dict = Body(...)):
+    """I16: quien recibe una entrega de archivo la da por recibida
+    (`recibido: true`, texto opcional) o avisa un problema (`recibido: false`,
+    texto obligatorio). Mail a quien la mandó solo en «problema»."""
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        if not isinstance(datos.get("recibido"), bool):
+            raise HTTPException(400, "Falta decir si se recibió o hay un problema.")
+        if datos.get("texto") is not None and not isinstance(datos.get("texto"), str):
+            raise HTTPException(400, "El texto no es válido.")
+        _impl_frenar_ritmo(actor)
+        t = db.impl_entrega(s, pid, tid, actor, datos["recibido"], datos.get("texto") or "")
+        if t is None:
+            raise HTTPException(404, "No existe.")
+        aviso = None
+        if not datos["recibido"] and t.lado_que_espera and t.lado_que_espera != actor.lado:
+            aviso = _impl_preparar_aviso(s, request, pid, t, t.lado_que_espera, "problema")
+        salida = _impl_detalle(s, pid, tid, actor)
+    _impl_enviar_aviso(aviso)
+    return salida
+
+
+@app.post(API_IMPL + "/tarjetas/{tid}/leido")
+def api_impl_leido(request: Request, pid: IdImpl, tid: IdImpl):
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        if db.impl_marcar_leido_aviso(s, pid, tid, actor) is None:
+            raise HTTPException(404, "No existe.")
+        return {"ok": True}
+
+
+@app.post(API_IMPL + "/tarjetas/{tid}/reasignar")
+def api_impl_reasignar(request: Request, pid: IdImpl, tid: IdImpl, datos: dict = Body(...)):
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        t = db.impl_reasignar(s, pid, tid, actor, str(datos.get("responsable") or ""),
+                              str(datos.get("responsable_lado") or ""))
+        if t is None:
+            raise HTTPException(404, "No existe.")
+        return _impl_detalle(s, pid, tid, actor)
+
+
+@app.post(API_IMPL + "/tarjetas/{tid}/editar")
+def api_impl_editar(request: Request, pid: IdImpl, tid: IdImpl, datos: dict = Body(...)):
+    """I19: el equipo corrige título, texto, fase, hito o fecha límite. Un campo
+    ausente no se toca; `fecha_limite: ""`, `etapa_id: null` e `hito_id: null` lo
+    quitan. Deja el registro de lo anterior (quién, cuándo, antes y después)."""
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        if actor.lado != implementacion.EQUIPO:
+            raise implementacion.ErrorImpl("sin_permiso", "Las tarjetas las corrige el equipo.")
+        campos = {k: datos[k] for k in implementacion.CAMPOS_EDITABLES if k in datos}
+        for k in ("titulo", "texto", "fecha_limite"):
+            if k in campos and campos[k] is not None and not isinstance(campos[k], str):
+                raise implementacion.ErrorImpl("invalida", f"El campo {k} no es válido.")
+        for k in ("titulo", "texto"):
+            if k in campos and campos[k] is None:
+                raise implementacion.ErrorImpl("invalida", f"El campo {k} no es válido.")
+        if campos.get("fecha_limite") is None and "fecha_limite" in campos:
+            campos["fecha_limite"] = ""
+        t = db.impl_editar_tarjeta(s, pid, tid, actor, **campos)
+        if t is None:
+            raise HTTPException(404, "No existe.")
+        return _impl_detalle(s, pid, tid, actor)
+
+
+# ----- Archivos y carpetas -----
+def _impl_rechazar_otro_sitio(request: Request) -> None:
+    """Un GET con efecto (bajar un archivo, exportar) no se acepta si el navegador
+    dice que lo disparó otro sitio (`Sec-Fetch-Site: cross-site`)."""
+    if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+        raise HTTPException(403, "Este pedido viene de otro sitio.")
+
+
+def _impl_cabecera_descarga(nombre: str) -> str:
+    ascii_ = "".join(c if (c.isascii() and c.isprintable() and c not in '"\\;') else "_" for c in nombre) or "archivo"
+    return f"attachment; filename=\"{ascii_}\"; filename*=UTF-8''{quote(nombre)}"
+
+
+@app.get(API_IMPL + "/archivos/{aid}/ficha")
+def api_impl_archivo_ficha(request: Request, pid: IdImpl, aid: IdImpl):
+    """Los metadatos del archivo y lo que lo relaciona; sin bytes y sin
+    registrar una descarga."""
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        f = db.impl_ficha_archivo(s, pid, aid, actor.lado)
+        if f is None:
+            raise HTTPException(404, "No existe.")
+        t = f["tarjeta"]
+        return {"archivo": _impl_archivo_dict(f["archivo"], actor),
+                "tarjeta": {"id": t.id, "numero": t.numero, "codigo": t.codigo, "titulo": t.titulo,
+                            "estado": t.estado} if t else None,
+                "relacionadas": f["relacionadas"]}
+
+
+@app.get(API_IMPL + "/buscar")
+def api_impl_buscar(request: Request, pid: IdImpl, codigo: str = ""):
+    """El buscador único: un código lleva a la cosa. 404 si no existe en este
+    proyecto o este lector no la puede ver (no se revela que existe)."""
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        r = db.impl_buscar_codigo(s, pid, implementacion.limpiar_texto(codigo), actor.lado)
+        if r is None:
+            raise HTTPException(404, "No existe.")
+        return r
+
+
+@app.get(API_IMPL + "/archivos/{aid}")
+def api_impl_archivo(request: Request, pid: IdImpl, aid: IdImpl):
+    """Siempre como descarga (attachment), nunca HTML ni SVG en línea. Es un GET
+    que registra la descarga (QA-21): se queda GET porque es la navegación del
+    propio usuario (cookie SameSite=Lax), pero un pedido que el navegador marca
+    como de OTRO sitio se rechaza."""
+    _impl_rechazar_otro_sitio(request)
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        res = db.impl_bajar_archivo(s, pid, aid, actor)
+        if res is None:
+            raise HTTPException(404, "No existe.")
+        arch, datos = res
+        mime = (arch.mime or "").lower()
+        if not mime or any(x in mime for x in _MIME_SOSPECHOSOS):
+            mime = "application/octet-stream"
+        return BinResponse(content=datos, media_type=mime, headers={
+            "Content-Disposition": _impl_cabecera_descarga(implementacion.nombre_seguro(arch.nombre)),
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
+            "Content-Security-Policy": "sandbox; default-src 'none'"})
+
+
+@app.post(API_IMPL + "/archivos/{aid}/borrar")
+def api_impl_archivo_borrar(request: Request, pid: IdImpl, aid: IdImpl):
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        if db.impl_borrar_archivo(s, pid, aid, actor) is None:
+            raise HTTPException(404, "No existe.")
+        return {"ok": True}
+
+
+@app.get(API_IMPL + "/carpetas")
+def api_impl_carpetas(request: Request, pid: IdImpl, sentido: str = "entrada"):
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        filas = db.impl_carpetas(s, pid, actor, sentido)
+    etapas, vistos = [], {}
+    for f in filas:
+        clave = f["etapa_id"]
+        if clave not in vistos:
+            vistos[clave] = {"etapa": f["etapa"] or "Sin etapa", "etapa_id": clave, "archivos": []}
+            etapas.append(vistos[clave])
+        vistos[clave]["archivos"].append({
+            "id": f["id"], "codigo": f["codigo"], "nombre": f["nombre"], "mime": f["mime"], "tamano": f["tamano"],
+            "datos_personales": f["datos_personales"], "subido_por": f["subido_por"],
+            "subido_lado": f["subido_lado"], "subido_en": f["subido_en"], "mensaje_id": f["mensaje_id"],
+            "borrado": f["borrado"], "borrado_por": f["borrado_por"], "borrado_en": f["borrado_en"],
+            "puede_bajar": f["puede_bajar"], "puede_borrar": f["puede_borrar"],
+            "tarjeta_id": f["tarjeta_id"], "tarjeta_numero": f["tarjeta_numero"],
+            "tarjeta_codigo": f["tarjeta_codigo"], "tarjeta_tipo": f["tarjeta_tipo"],
+            "recibida_por": f["recibida_por"], "recibida_en": f["recibida_en"],
+            "tarjeta_titulo": f["tarjeta_titulo"]})
+    return {"etapas": etapas}
+
+
+# ----- Aprobaciones -----
+@app.get(API_IMPL + "/aprobaciones")
+def api_impl_aprobaciones(request: Request, pid: IdImpl):
+    with db.get_session() as s:
+        _impl_actor_de(request, pid, s)
+        filas = db.impl_aprobaciones_registro(s, pid)
+    return {"aprobaciones": [{
+        "numero": f["numero"], "codigo": f["codigo"], "titulo": f["titulo"], "estado": f["estado"],
+        "pedida_por": f["autor"],
+        "pedida_en": f["creada"], "resuelta_por": f["resuelta_por"], "resuelta_en": f["resuelta_en"],
+        "texto": f["texto"], "etapa": f["etapa"]} for f in filas]}
+
+
+@app.get(API_IMPL + "/aprobaciones.csv")
+def api_impl_aprobaciones_csv(request: Request, pid: IdImpl):
+    with db.get_session() as s:
+        _impl_actor_de(request, pid, s)
+        filas = db.impl_aprobaciones(s, pid)
+    return BinResponse(content=implementacion.aprobaciones_csv(filas).encode("utf-8"),
+                       media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": 'attachment; filename="aprobaciones.csv"',
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
+
+
+# ----- Plan operativo -----
+@app.get(API_IMPL + "/plan")
+def api_impl_plan(request: Request, pid: IdImpl):
+    with db.get_session() as s:
+        _impl_actor_de(request, pid, s)
+        return _impl_cuerpo_plan(s, pid)
+
+
+def _impl_cuerpo_plan(s, pid: int) -> dict:
+    """El plan con sus fechas y la proyección semana por semana (None sin fechas)."""
+    etapas = db.impl_plan(s, pid)
+    proy = db.impl_proyecto(s, pid)
+    cal = implementacion.calendario(
+        [{"id": e["id"], "fecha_desde": e["fecha_desde"], "fecha_hasta": e["fecha_hasta"]} for e in etapas],
+        fechas.hoy_texto())
+    if cal is not None:
+        cal["acordadas"] = bool(proy.fechas_acordadas)
+    return {"etapas": etapas, "calendario": cal, "fechas_acordadas": bool(proy.fechas_acordadas)}
+
+
+def _impl_exigir_equipo_api(actor) -> None:
+    if actor.lado != implementacion.EQUIPO:
+        raise implementacion.ErrorImpl("sin_permiso", "El plan lo edita el equipo.")
+
+
+@app.post(API_IMPL + "/plan/hitos")
+def api_impl_hito_nuevo(request: Request, pid: IdImpl, datos: dict = Body(...)):
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        _impl_exigir_equipo_api(actor)
+        h = db.impl_agregar_hito(s, pid, _impl_int(datos.get("etapa_id"), "etapa") or 0,
+                                 str(datos.get("texto") or ""), actor)
+        if h is None:
+            raise HTTPException(404, "No existe.")
+        return {"ok": True, "etapas": db.impl_plan(s, pid)}
+
+
+@app.post(API_IMPL + "/plan/hitos/{hid}")
+def api_impl_hito(request: Request, pid: IdImpl, hid: IdImpl, datos: dict = Body(...)):
+    """Tildar lo pueden los dos lados; texto, orden y borrar, solo el equipo.
+    Se valida TODO antes de escribir y se escribe en una sola transacción
+    (QA-26): un texto inválido no deja el tildado a medias."""
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        if any(k in datos for k in ("texto", "orden", "borrar")):
+            _impl_exigir_equipo_api(actor)
+        if db._impl_hito(s, pid, hid, bloquear=False) is None:
+            raise HTTPException(404, "No existe.")
+        orden = _impl_int(datos.get("orden"), "orden") if "orden" in datos else None
+        texto = None
+        if "texto" in datos and datos.get("borrar") is not True:
+            texto = implementacion.limpiar_texto(datos["texto"])
+            if not texto:
+                raise implementacion.ErrorImpl("texto", "El hito necesita un texto.")
+            implementacion.exigir_largo(texto, implementacion.TOPE_HITO, "El hito")
+        borrar = datos.get("borrar") is True
+        editar = not borrar and ("texto" in datos or "orden" in datos)
+        if "hecho" in datos:
+            db.impl_tildar_hito(s, pid, hid, actor, _impl_bool(datos["hecho"]), commit=False)
+        if editar:
+            db.impl_editar_hito(s, pid, hid, actor, texto=texto, orden=orden, commit=False)
+        if borrar:
+            if not db.impl_borrar_hito(s, pid, hid, actor):      # commitea todo lo anterior
+                raise HTTPException(404, "No existe.")
+        else:
+            s.commit()
+        return {"ok": True, "etapas": db.impl_plan(s, pid)}
+
+
+@app.post(API_IMPL + "/plan/etapas/{eid}")
+def api_impl_etapa(request: Request, pid: IdImpl, eid: IdImpl, datos: dict = Body(...)):
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        _impl_exigir_equipo_api(actor)
+        if db.impl_renombrar_etapa(s, pid, eid, actor, str(datos.get("nombre") or "")) is None:
+            raise HTTPException(404, "No existe.")
+        return {"ok": True, "etapas": db.impl_plan(s, pid)}
+
+
+@app.post(API_IMPL + "/plan/fechas")
+def api_impl_plan_fechas(request: Request, pid: IdImpl, datos: dict = Body(...)):
+    """Fechas tentativas (o acordadas) de las fases. Solo equipo; todo o nada."""
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        _impl_exigir_equipo_api(actor)
+        acordadas = datos.get("acordadas")   # bool o None; otra cosa la rechaza db
+        if not db.impl_fechar_plan(s, pid, actor, datos.get("etapas"), acordadas):
+            raise HTTPException(404, "No existe.")
+        return {"ok": True, **_impl_cuerpo_plan(s, pid)}
+
+
+# ----- Exportación (I3): solo el equipo -----
+def _impl_fila(obj, excluir=("datos",)) -> dict:
+    return {c.name: getattr(obj, c.name) for c in obj.__table__.columns if c.name not in excluir}
+
+
+def _impl_armar_zip(s, pid: int, datos: dict, con_archivos: bool = True):
+    """El ZIP en un archivo temporal (se desborda a disco pasados 16 MB). Sin
+    `con_archivos` lleva todo menos los bytes de los archivos (la lista sigue)."""
+    import csv as _csv
+    import json as _json
+    bajados = [a for a in datos["archivos"] if not a.borrado_en] if con_archivos else []
+    peso = sum(a.tamano for a in bajados)
+    if peso > IMPL_TOPE_EXPORTACION:
+        raise implementacion.ErrorImpl(
+            "archivo_grande",
+            f"Los archivos vigentes del proyecto pesan {peso // (1024 * 1024)} MB y un ZIP admite hasta "
+            f"{IMPL_TOPE_EXPORTACION // (1024 * 1024)} MB. Bajá la exportación sin archivos "
+            f"(agregá ?sin_archivos=1) y los archivos de a uno desde la mesa.")
+    numero_de = {t.id: t.numero for t in datos["tarjetas"]}
+    sal = _tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+    with _zipfile.ZipFile(sal, "w", _zipfile.ZIP_DEFLATED) as z:
+        def json_(nombre, contenido):
+            z.writestr(nombre, _json.dumps(contenido, ensure_ascii=False, indent=2, default=str))
+        json_("proyecto.json", _impl_fila(datos["proyecto"]))
+        json_("etapas.json", [_impl_fila(x) for x in datos["etapas"]])
+        json_("hitos.json", [_impl_fila(x) for x in datos["hitos"]])
+        mensajes = {}
+        for m in datos["mensajes"]:
+            mensajes.setdefault(m.tarjeta_id, []).append(_impl_fila(m))
+        archivos_de = {}
+        for a in datos["archivos"]:
+            archivos_de.setdefault(a.tarjeta_id, []).append(_impl_fila(a))
+        json_("tarjetas.json", [{**_impl_fila(t), "mensajes": mensajes.get(t.id, []),
+                                 "archivos": archivos_de.get(t.id, [])} for t in datos["tarjetas"]])
+        json_("eventos.json", [_impl_fila(x) for x in datos["eventos"]])
+        json_("descargas.json", [_impl_fila(x) for x in datos["descargas"]])
+        json_("lecturas_aviso.json", [_impl_fila(x) for x in datos["lecturas"]])
+        json_("relaciones.json", [_impl_fila(x) for x in datos["relaciones"]])
+        json_("contadores.json", [_impl_fila(x) for x in datos["contadores"]])
+        json_("usuarios.json", [_impl_fila(x, excluir=("clave_hash",)) for x in datos["usuarios"]])
+        json_("aprobaciones.json", datos["aprobaciones"])
+        z.writestr("aprobaciones.csv", implementacion.aprobaciones_csv(datos["aprobaciones"]))
+        tabla = _io.StringIO()
+        w = _csv.writer(tabla, delimiter=";", lineterminator="\r\n")
+        w.writerow(["Número", "Tipo", "Título", "Estado", "Espera", "Autor", "Responsable", "Fecha límite", "Creada",
+                    "Código"])
+        for t in datos["tarjetas"]:
+            w.writerow([t.numero, t.tipo, implementacion._celda(t.titulo),
+                        implementacion.NOMBRES_ESTADO.get(t.estado, t.estado), t.lado_que_espera,
+                        implementacion._celda(t.autor_nombre), implementacion._celda(t.responsable),
+                        t.fecha_limite, t.creada, t.codigo])
+        z.writestr("tarjetas.csv", "﻿" + tabla.getvalue())
+        # Los códigos de todo: tarjetas, archivos, hitos y las relaciones entre ellos, legibles.
+        codigo_de = {("tarjeta", t.id): t.codigo for t in datos["tarjetas"]}
+        codigo_de.update({("archivo", a.id): a.codigo for a in datos["archivos"]})
+        codigo_de.update({("hito", h.id): h.codigo for h in datos["hitos"]})
+        tarj = {t.id: t.codigo for t in datos["tarjetas"]}
+        for m in datos["mensajes"]:
+            if m.orden and m.tarjeta_id in tarj:
+                codigo_de[("mensaje", m.id)] = implementacion.codigo_mensaje(tarj[m.tarjeta_id], m.orden,
+                                                                             bool(m.solo_equipo))
+        rel = _io.StringIO()
+        w = _csv.writer(rel, delimiter=";", lineterminator="\r\n")
+        w.writerow(["Origen", "Clase", "Destino", "Solo equipo", "Creada", "Por"])
+        for r in datos["relaciones"]:
+            w.writerow([codigo_de.get((r.origen_tipo, r.origen_id), f"{r.origen_tipo}:{r.origen_id}"), r.clase,
+                        codigo_de.get((r.destino_tipo, r.destino_id), f"{r.destino_tipo}:{r.destino_id}"),
+                        "sí" if r.solo_equipo else "no", r.creada_en, implementacion._celda(r.creada_por_nombre)])
+        z.writestr("relaciones.csv", "﻿" + rel.getvalue())
+        arch = _io.StringIO()
+        w = _csv.writer(arch, delimiter=";", lineterminator="\r\n")
+        w.writerow(["Código", "Tarjeta", "Nombre", "Tamaño", "Subido por", "Subido", "Borrado"])
+        for a in datos["archivos"]:
+            w.writerow([a.codigo, tarj.get(a.tarjeta_id, ""), implementacion._celda(a.nombre), a.tamano,
+                        implementacion._celda(a.subido_por_nombre), a.subido_en, a.borrado_en])
+        z.writestr("archivos.csv", "﻿" + arch.getvalue())
+        for a in bajados:
+            z.writestr(f"archivos/{numero_de.get(a.tarjeta_id, 0):04d}/{a.id}-{implementacion.nombre_seguro(a.nombre)}",
+                       db.impl_bytes_archivo(s, pid, a.id))
+    sal.seek(0)
+    return sal
+
+
+@app.get(API_IMPL + "/exportar.zip")
+def api_impl_exportar(request: Request, pid: IdImpl, sin_archivos: bool = False):
+    """GET que deja un evento (QA-21): ver `api_impl_archivo`."""
+    _impl_rechazar_otro_sitio(request)
+    with db.get_session() as s:
+        actor = _impl_actor_de(request, pid, s)
+        _impl_exigir_equipo_api(actor)
+        datos = db.impl_exportacion(s, pid, actor)
+        if datos is None:
+            raise HTTPException(404, "No existe.")
+        sal = _impl_armar_zip(s, pid, datos, con_archivos=not sin_archivos)
+
+    def _trozos():
+        try:
+            while True:
+                bloque = sal.read(256 * 1024)
+                if not bloque:
+                    break
+                yield bloque
+        finally:
+            sal.close()
+    return StreamingResponse(_trozos(), media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="implementacion-{pid}-{fechas.hoy_texto()}.zip"',
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
+
+
+# ----- Equipo: semilla del plan operativo (I7) -----
+@app.post(API_IMPL_EQUIPO + "/proyectos/{proyecto_id}/hitos-semilla")
+def api_impl_hitos_semilla(request: Request, proyecto_id: IdImpl):
+    """Carga los hitos de La Bancaria (data/implementacion/hitos_bancaria.json)
+    en un proyecto que todavía no tiene hitos."""
+    actor = _impl_equipo_api(request)
+    with db.get_session() as s:
+        n = db.impl_cargar_hitos_semilla(s, proyecto_id, actor, implementacion.cargar_hitos_semilla())
+        if n is None:
+            raise HTTPException(404, "No existe.")
+        return {"ok": True, "cargados": n}
+
+
+# =====================================================================
+# Fiesta de Fin de Año: entradas con pago por MercadoPago (PLAN_FIESTA.md)
+# =====================================================================
+# Subproducto aparte de Colm3na, en Herramientas de /entornos: existe donde
+# existe la landing (local y Pruebas, 404 en Demo). Dos apps -- la del afiliado
+# (/fiesta) y la del sindicato (/fiesta/sindicato) -- con login propio cada una
+# y sus cookies (sesion_fiesta / sesion_fiesta_op). Las del afiliado y el
+# webhook son públicas (sin PIN): ni el afiliado ni MercadoPago tienen el pase.
+# Reglas puras en fiesta.py, MercadoPago en mercadopago.py, datos en db.py.
+# El sindicato nunca maneja dinero: la plata va de MercadoPago a su cuenta.
+_intentos_fiesta: dict[str, list] = {}       # freno por IP del login del afiliado
+_intentos_fiesta_op: dict[str, list] = {}    # ... y del personal del sindicato
+API_FIESTA = "/api/fiesta"
+API_FIESTA_SIND = "/api/fiesta/sindicato"
+CLAVE_MINIMA_FIESTA = 8
+CLAVE_INICIAL_MINIMA_FIESTA = 6
+FIESTA_TOPE_CSV_BYTES = 2 * 1024 * 1024
+from sqlalchemy import func as _sa_func
+_HASH_RELLENO_FIESTA = auth.hashear_clave(secrets.token_hex(8))
+_RE_USUARIO_FIESTA = re.compile(r"^[a-z0-9._-]{3,30}$")
+
+
+def _base_url(request: Request) -> str:
+    """El origen público de la app: el configurado en URL_PUBLICA si existe; si
+    no, el del pedido (https en Pruebas, detrás del proxy)."""
+    return os.getenv("URL_PUBLICA", "").strip().rstrip("/") or str(request.base_url).rstrip("/")
+
+
+def _fiesta_cookie(request: Request, rol: str) -> None:
+    """401 apenas se ve que no hay una sesión vigente de ese rol, ANTES de mirar
+    si hay evento o qué se mandó: sin sesión no se responde nada más."""
+    if not sesion_actual(request, rol):
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar.")
+
+
+def _fiesta_evento_o_404(s):
+    ev = db.fiesta_evento_activo(s)
+    if not ev:
+        raise HTTPException(404, "Todavía no hay una fiesta activa.")
+    return ev
+
+
+def _fiesta_afiliado(request: Request, s, ev):
+    """El padrón del afiliado con sesión vigente, o None."""
+    ses = sesion_actual(request, "fiesta")
+    if not ses or not ev:
+        return None
+    try:
+        padron_id = int(ses.get("ident") or 0)
+    except ValueError:
+        return None
+    p = s.get(db.FiestaPadron, padron_id) if padron_id else None
+    return p if p and p.evento_id == ev.id and p.activo else None
+
+
+def _fiesta_exigir_afiliado(request: Request, s, ev):
+    p = _fiesta_afiliado(request, s, ev)
+    if not p:
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar con tu legajo y DNI.")
+    return p
+
+
+def _fiesta_operador(request: Request, s, ev, admin: bool = False, pendiente_ok: bool = False):
+    """El operador del sindicato con sesión vigente. 401 sin sesión; 403 si la
+    ruta es solo del rol admin o si todavía tiene que elegir su clave."""
+    ses = sesion_actual(request, "fiesta_op")
+    op = s.get(db.FiestaOperador, int(ses.get("uid") or 0)) if ses else None
+    if not op or not op.activo or op.evento_id != ev.id:
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar.")
+    if op.debe_cambiar_clave and not pendiente_ok:
+        raise HTTPException(403, "Elegí tu clave antes de seguir.")
+    if admin and op.rol != "admin":
+        raise HTTPException(403, "Esta acción es del administrador de la fiesta.")
+    return op
+
+
+def _fiesta_autorizar_admin(request: Request) -> None:
+    """Para las rutas async que leen un archivo: se autoriza ANTES de leerlo."""
+    with db.get_session() as s:
+        _fiesta_operador(request, s, _fiesta_evento_o_404(s), admin=True)
+
+
+def _fiesta_url_pago(r) -> str:
+    """A dónde vuelve «Pagar ahora» de una reserva pendiente."""
+    if r.estado != "pendiente":
+        return ""
+    if mercadopago.modo() == "mock":
+        return f"/fiesta/mp-simulado/{r.id}"
+    if r.mp_init_point:
+        return r.mp_init_point
+    # Sin el checkout guardado (reservas de antes): se reconstruye con el id.
+    return (f"https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id={r.mp_preference_id}"
+            if r.mp_preference_id else "")
+
+
+def _fiesta_reserva_publica(r, ev) -> dict:
+    d = db.fiesta_reserva_dict(r, ev)
+    d["vence_en"] = fiesta.segundos_restantes(r.vence) if r.estado == "pendiente" else 0
+    d["url_entrada"] = f"/fiesta/entrada/{r.id}" if r.estado == "pagada" else ""
+    d["url_pago"] = _fiesta_url_pago(r)
+    d["init_point"] = d["url_pago"]          # el JS acepta los dos nombres
+    d.pop("emitida_por", None)
+    d.pop("sobrecupo", None)
+    d.pop("nota", None)
+    return d
+
+
+def _fiesta_procesar_pago(s, pago: dict) -> dict:
+    """UN solo camino para el webhook y para el checkout simulado: ubica la
+    reserva por `external_reference` y la manda a db.fiesta_aplicar_pago."""
+    try:
+        reserva_id = int(pago.get("external_reference") or 0)
+    except ValueError:
+        reserva_id = 0
+    r = s.get(db.FiestaReserva, reserva_id) if reserva_id else None
+    if not r:
+        return {"resultado": "reserva inexistente", "estado": None}
+    ev = s.get(db.FiestaEvento, r.evento_id)
+    return db.fiesta_aplicar_pago(s, ev, reserva_id, pago)
+
+
+# ---------- Afiliado: páginas ----------
+@app.get("/fiesta", response_class=HTMLResponse)
+def fiesta_afiliado_pagina(request: Request):
+    _exigir_landing()
+    with db.get_session() as s:
+        ev = db.fiesta_evento_activo(s)
+        evento = db.fiesta_evento_dict(s, ev) if ev else None
+        p = _fiesta_afiliado(request, s, ev)
+        sesion = {"nombre": p.nombre, "legajo": p.legajo, "padron_id": p.id} if p else None
+    return templates.TemplateResponse("fiesta_afiliado.html", {
+        "request": request, "hay_evento": bool(ev), "evento": evento, "sesion": sesion,
+        "mp_modo": mercadopago.modo()})
+
+
+@app.get("/fiesta/pago/vuelta")
+def fiesta_pago_vuelta(reserva: int = 0, estado: str = ""):
+    """back_url de MercadoPago: la pantalla del afiliado confirma por polling."""
+    _exigir_landing()
+    return RedirectResponse(f"/fiesta#reserva-{int(reserva)}" if reserva > 0 else "/fiesta",
+                            status_code=303)
+
+
+@app.get("/fiesta/foto/{evento_id}")
+def fiesta_foto(evento_id: int):
+    _exigir_landing()
+    with db.get_session() as s:
+        if not db.fiesta_tiene_foto(s, evento_id):
+            raise HTTPException(404, "Sin foto")
+        e = s.get(db.FiestaEvento, evento_id)
+        return BinResponse(content=e.foto_datos, media_type=e.foto_mime or "image/webp",
+                           headers={"Cache-Control": "private, max-age=60"})
+
+
+def _fiesta_entrada_de(request: Request, s, reserva_id: int, t: str = ""):
+    """(evento, reserva) si quien pide puede ver esa entrada: el afiliado dueño
+    con su sesión, o quien trae el token de la reserva (las cortesías, que
+    llegan por enlace). 404 si no."""
+    r = s.get(db.FiestaReserva, reserva_id)
+    ev = s.get(db.FiestaEvento, r.evento_id) if r else None
+    if not r or not ev:
+        raise HTTPException(404, "No existe esa entrada.")
+    con_token = bool(t) and secrets.compare_digest(t.encode("utf-8"), r.token.encode("utf-8"))
+    if not con_token:
+        p = _fiesta_afiliado(request, s, ev)
+        if not p or r.padron_id != p.id:
+            raise HTTPException(404, "No existe esa entrada.")
+    return ev, r
+
+
+@app.get("/fiesta/entrada/{reserva_id}", response_class=HTMLResponse)
+def fiesta_entrada_pagina(reserva_id: int, request: Request, t: str = ""):
+    _exigir_landing()
+    with db.get_session() as s:
+        try:
+            ev, r = _fiesta_entrada_de(request, s, reserva_id, t)
+        except HTTPException:
+            if not t and not sesion_actual(request, "fiesta"):
+                return RedirectResponse("/fiesta", status_code=303)
+            raise
+        db.fiesta_vencer_pendientes(s, ev.id)
+        s.refresh(r)
+        if r.estado == "pendiente":
+            return RedirectResponse(f"/fiesta#reserva-{r.id}", status_code=303)
+        if r.estado != "pagada":
+            raise HTTPException(404, "Esta entrada ya no está disponible.")
+        evento = db.fiesta_evento_dict(s, ev)
+        reserva = db.fiesta_reserva_dict(r, ev)
+        habilitada, desde = fiesta.ventana_entrada(ev.fecha_hora, ev.horas_antes)
+        ev_horas_antes = ev.horas_antes
+        token = r.token
+    base = _base_url(request)
+    qr_texto, vence_en = "", 0
+    if habilitada:
+        codigo, vence_en = codigo_efimero(token)
+        qr_texto = fiesta.contenido_qr(base, token, codigo)
+    return templates.TemplateResponse("fiesta_entrada.html", {
+        "request": request, "evento": evento, "reserva": reserva, "habilitada": habilitada,
+        "entrada_desde": fiesta.fecha_texto(desde),
+        "horas_antes": ev_horas_antes, "horas_texto": fiesta.horas_texto(ev_horas_antes), "qr_svg": qr_svg(qr_texto) if qr_texto else "",
+        "qr_vence_en": vence_en, "filigrana": filigrana_svg("SUPARA", "#9a7d3e", "#efdfb4"),
+        "url_renovar": f"{API_FIESTA}/entrada/{reserva_id}/qr" + (f"?t={t}" if t else ""),
+        "url_verificar": qr_texto})
+
+
+@app.get(API_FIESTA + "/entrada/{reserva_id}/qr")
+def api_fiesta_entrada_qr(reserva_id: int, request: Request, t: str = ""):
+    """Renovación del QR efímero (10 min): la pantalla lo pide antes de que venza."""
+    _exigir_landing()
+    with db.get_session() as s:
+        ev, r = _fiesta_entrada_de(request, s, reserva_id, t)
+        if r.estado != "pagada":
+            raise ErrorApp("E-FIESTA-09")
+        if not fiesta.ventana_entrada(ev.fecha_hora, ev.horas_antes)[0]:
+            raise ErrorApp("E-FIESTA-06")
+        token = r.token
+    codigo, vence_en = codigo_efimero(token)
+    texto = fiesta.contenido_qr(_base_url(request), token, codigo)
+    return JSONResponse({"svg": qr_svg(texto), "vence_en": vence_en, "url_verificar": texto},
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.get("/fiesta/e/{token}", response_class=HTMLResponse)
+def fiesta_verificar(token: str, request: Request, k: str = ""):
+    """Lo que abre cualquier lector de QR. Sin código, o con uno vencido o
+    falso, no muestra a quién pertenece la entrada."""
+    _exigir_landing()
+    motivo, reserva = "", None
+    with db.get_session() as s:
+        ev = db.fiesta_evento_activo(s)
+        r = s.exec(select(db.FiestaReserva).where(db.FiestaReserva.token == token)).first()
+        if ev is None and r is not None:
+            ev = s.get(db.FiestaEvento, r.evento_id)
+        evento = db.fiesta_evento_dict(s, ev) if ev else None
+        if not k or not r or not verificar_codigo_efimero(token, k):
+            motivo = "El código venció o no es válido: pedile a la persona que renueve su pantalla."
+        elif r.estado != "pagada":
+            motivo = "Esta entrada no está vigente."
+        else:
+            reserva = db.fiesta_reserva_dict(r)
+    return templates.TemplateResponse("fiesta_verificar.html", {
+        "request": request, "valido": reserva is not None, "motivo": motivo,
+        "evento": evento, "reserva": reserva})
+
+
+# ---------- Afiliado: API ----------
+@app.post(API_FIESTA + "/entrar")
+def api_fiesta_entrar(request: Request, datos: dict = Body(...)):
+    """Legajo + DNI: los dos tienen que coincidir con el padrón (D1). El error
+    no dice cuál de los dos está mal."""
+    _exigir_landing()
+    if _login_bloqueado(request, _intentos_fiesta):
+        raise ErrorApp("E-REGISTRO-05")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        p = db.fiesta_padron_por_credenciales(s, ev.id, str(datos.get("legajo", "")),
+                                              str(datos.get("dni", "")))
+        if not p:
+            _login_fallo(request, _intentos_fiesta)
+            raise ErrorApp("E-FIESTA-01")
+        _login_ok(request, _intentos_fiesta)
+        resp = JSONResponse({"ok": True, "nombre": p.nombre})
+        set_cookie_segura(resp, COOKIE_FIESTA, auth.crear_sesion("fiesta", p.id, ev.id, ident=str(p.id)))
+    return resp
+
+
+@app.post(API_FIESTA + "/salir")
+def api_fiesta_salir():
+    _exigir_landing()
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(COOKIE_FIESTA)
+    return resp
+
+
+@app.get(API_FIESTA + "/estado")
+def api_fiesta_estado(request: Request):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        p = _fiesta_exigir_afiliado(request, s, ev)
+        db.fiesta_vencer_pendientes(s, ev.id)
+        generales = db.fiesta_disponibles(s, ev)
+        mias = min(db.fiesta_disponibles(s, ev, p.id), generales)
+        reservas = [_fiesta_reserva_publica(r, ev)
+                    for r in db.fiesta_reservas_del_padron(s, ev.id, p.id)]
+        return JSONResponse({"evento": db.fiesta_evento_dict(s, ev),
+                             "afiliado": {"nombre": p.nombre, "legajo": p.legajo},
+                             "disponibles_generales": generales, "disponibles_mias": mias,
+                             "reservas": reservas, "mp_modo": mercadopago.modo()},
+                            headers={"Cache-Control": "no-store"})
+
+
+@app.post(API_FIESTA + "/reservar")
+def api_fiesta_reservar(request: Request, datos: dict = Body(...)):
+    """Crea la reserva pendiente (descuenta cupo con el evento bloqueado) y el
+    checkout de MercadoPago. Si MercadoPago no responde, la reserva se anula."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        p = _fiesta_exigir_afiliado(request, s, ev)
+        if not mercadopago.habilitado():
+            raise ErrorApp("E-FIESTA-05")
+        r = db.fiesta_crear_reserva(s, ev, p, datos.get("cantidad"))
+        pref = mercadopago.crear_preferencia(
+            r.id, f"{ev.nombre} ×{r.cantidad}", r.importe, _base_url(request),
+            fiesta.vence_iso_con_zona(r.vence))
+        if not pref:
+            db.fiesta_anular_reserva(s, r)
+            raise ErrorApp("E-FIESTA-04")
+        r.mp_preference_id = pref["id"]
+        r.mp_init_point = pref["init_point"]
+        s.add(r)
+        s.commit()
+        return {"reserva_id": r.id, "init_point": pref["init_point"]}
+
+
+def _fiesta_reserva_del_afiliado(request: Request, s, reserva_id: int):
+    ev = _fiesta_evento_o_404(s)
+    p = _fiesta_exigir_afiliado(request, s, ev)
+    db.fiesta_vencer_pendientes(s, ev.id)
+    r = s.get(db.FiestaReserva, reserva_id)
+    if not r or r.padron_id != p.id:
+        raise HTTPException(404, "No existe esa reserva.")
+    return ev, r
+
+
+@app.get(API_FIESTA + "/reserva/{reserva_id}")
+def api_fiesta_reserva(reserva_id: int, request: Request):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta")
+    with db.get_session() as s:
+        ev, r = _fiesta_reserva_del_afiliado(request, s, reserva_id)
+        return JSONResponse(_fiesta_reserva_publica(r, ev), headers={"Cache-Control": "no-store"})
+
+
+@app.post(API_FIESTA + "/reserva/{reserva_id}/anular")
+def api_fiesta_reserva_anular(reserva_id: int, request: Request):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta")
+    with db.get_session() as s:
+        ev, r = _fiesta_reserva_del_afiliado(request, s, reserva_id)
+        if r.estado != "pendiente":
+            raise HTTPException(409, "Solo se puede anular una reserva pendiente de pago.")
+        db.fiesta_anular_reserva(s, r)
+        return {"ok": True}
+
+
+# ---------- MercadoPago: checkout simulado y webhook ----------
+def _fiesta_exigir_mock():
+    if mercadopago.modo() != "mock":
+        raise HTTPException(404, "No existe")
+
+
+@app.get("/fiesta/mp-simulado/{reserva_id}", response_class=HTMLResponse)
+def fiesta_mp_simulado_pagina(reserva_id: int, request: Request):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta")
+    _fiesta_exigir_mock()
+    with db.get_session() as s:
+        ev, r = _fiesta_reserva_del_afiliado(request, s, reserva_id)
+        evento = db.fiesta_evento_dict(s, ev)
+        reserva = {"id": r.id, "numero": fiesta.numero_reserva(r.id), "nombre": r.nombre,
+                   "cantidad": r.cantidad, "importe": r.importe}
+    return templates.TemplateResponse("fiesta_mp_simulado.html", {
+        "request": request, "evento": evento, "reserva": reserva,
+        "importe_texto": formato_ar.pesos(reserva["importe"])})
+
+
+_MOCK_RESULTADOS = {"approved": "approved", "rejected": "rejected", "pending": "in_process",
+                    "aprobar": "approved", "rechazar": "rejected", "pendiente": "in_process"}
+
+
+@app.post(API_FIESTA + "/mp-simulado/{reserva_id}")
+def api_fiesta_mp_simulado(reserva_id: int, request: Request, datos: dict = Body(...)):
+    """El resultado que 'eligió' la persona en la página simulada, aplicado por
+    el MISMO camino que el webhook. Solo con MP_MOCK=1."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta")
+    _fiesta_exigir_mock()
+    status = _MOCK_RESULTADOS.get(str(datos.get("resultado", "")))
+    if not status:
+        raise HTTPException(400, "Elegí aprobar, rechazar o dejar pendiente.")
+    with db.get_session() as s:
+        ev, r = _fiesta_reserva_del_afiliado(request, s, reserva_id)
+        n = s.exec(select(db.FiestaAvisoPago).where(
+            db.FiestaAvisoPago.mp_payment_id.like(f"MOCK-{r.id}-%"))).all()
+        pago = mercadopago.registrar_pago_mock(f"MOCK-{r.id}-{len(n) + 1}", status, r.id, r.importe)
+        res = _fiesta_procesar_pago(s, pago)
+    return {"ok": True, "estado": res.get("estado"), "resultado": res.get("resultado"),
+            "vuelta": f"/fiesta#reserva-{reserva_id}"}
+
+
+@app.post(API_FIESTA + "/mp/webhook")
+async def api_fiesta_mp_webhook(request: Request):
+    """Aviso de MercadoPago. Firma inválida (o sin clave configurada) -> 401:
+    falla cerrado. Otro tipo de aviso -> 200 y nada. Se confirma el pago
+    consultando a MercadoPago (nunca se le cree al cuerpo del aviso)."""
+    _exigir_landing()
+    q = request.query_params
+    data_id = q.get("data.id") or q.get("id") or ""
+    if not data_id:
+        try:
+            data_id = str(((await request.json()).get("data") or {}).get("id") or "")
+        except Exception:
+            data_id = ""
+    firma_ok = mercadopago.validar_firma(request.headers.get("x-signature", ""),
+                                         request.headers.get("x-request-id", ""),
+                                         data_id, os.getenv("MP_WEBHOOK_SECRET", "").strip())
+    if not firma_ok:
+        raise HTTPException(401, "Firma inválida.")
+    if (q.get("type") or q.get("topic") or "") != "payment":
+        return {"ok": True, "ignorado": True}
+
+    def _trabajo():
+        pago = mercadopago.obtener_pago(data_id)
+        if pago is None:
+            return None
+        with db.get_session() as s:
+            return _fiesta_procesar_pago(s, pago)
+    res = await run_in_threadpool(_trabajo)
+    if res is None:
+        # No se pudo confirmar con MercadoPago: un 503 hace que reintente.
+        return JSONResponse({"ok": False, "detail": "No se pudo consultar el pago."}, status_code=503)
+    return {"ok": True, "resultado": res.get("resultado")}
+
+
+# ---------- Sindicato: páginas y sesión ----------
+@app.get("/fiesta/sindicato", response_class=HTMLResponse)
+def fiesta_sindicato_pagina(request: Request):
+    _exigir_landing()
+    with db.get_session() as s:
+        ev = db.fiesta_evento_activo(s)
+        evento = db.fiesta_evento_dict(s, ev) if ev else None
+        operador = None
+        ses = sesion_actual(request, "fiesta_op")
+        op = s.get(db.FiestaOperador, int(ses.get("uid") or 0)) if ses and ev else None
+        if op and op.activo and op.evento_id == ev.id:
+            operador = {"usuario": op.usuario, "nombre": op.nombre, "rol": op.rol,
+                        "debe_cambiar_clave": op.debe_cambiar_clave}
+    return templates.TemplateResponse("fiesta_sindicato.html", {
+        "request": request, "evento": evento, "operador": operador, "mp_modo": mercadopago.modo()})
+
+
+@app.post(API_FIESTA_SIND + "/entrar")
+def api_fiesta_sind_entrar(request: Request, datos: dict = Body(...)):
+    _exigir_landing()
+    if _login_bloqueado(request, _intentos_fiesta_op):
+        raise ErrorApp("E-REGISTRO-05")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        op = db.fiesta_operador_por_usuario(s, ev.id, str(datos.get("usuario", "")))
+        # Con usuario inexistente se verifica igual contra un hash de relleno: el
+        # tiempo de respuesta no revela si el usuario existe.
+        hash_a_probar = op.clave_hash if op else _HASH_RELLENO_FIESTA
+        clave_ok = auth.verificar_clave(str(datos.get("clave", "")).strip(), hash_a_probar)
+        if not op or not op.activo or not clave_ok:
+            _login_fallo(request, _intentos_fiesta_op)
+            raise ErrorApp("E-FIESTA-10")
+        _login_ok(request, _intentos_fiesta_op)
+        resp = JSONResponse({"ok": True, "rol": op.rol, "nombre": op.nombre,
+                             "debe_cambiar_clave": op.debe_cambiar_clave})
+        set_cookie_segura(resp, COOKIE_FIESTA_OP,
+                          auth.crear_sesion("fiesta_op", op.id, ev.id, ident=op.usuario))
+    return resp
+
+
+@app.post(API_FIESTA_SIND + "/salir")
+def api_fiesta_sind_salir():
+    _exigir_landing()
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(COOKIE_FIESTA_OP)
+    return resp
+
+
+@app.post(API_FIESTA_SIND + "/clave")
+def api_fiesta_sind_clave(request: Request, datos: dict = Body(...)):
+    """Cambio de clave propio (también el primer ingreso con la transitoria)."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    actual, nueva, repetir = (str(datos.get(k, "")).strip() for k in ("actual", "nueva", "repetir"))
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        op = _fiesta_operador(request, s, ev, pendiente_ok=True)
+        if not auth.verificar_clave(actual, op.clave_hash):
+            raise HTTPException(400, "La clave actual no es correcta.")
+        if len(nueva) < CLAVE_MINIMA_FIESTA:
+            raise HTTPException(400, f"La clave nueva tiene que tener al menos {CLAVE_MINIMA_FIESTA} caracteres.")
+        if nueva != repetir:
+            raise HTTPException(400, "Las dos claves nuevas no coinciden.")
+        if nueva == actual:
+            raise HTTPException(400, "La clave nueva tiene que ser distinta de la actual.")
+        op.clave_hash, op.debe_cambiar_clave = auth.hashear_clave(nueva), False
+        s.add(op)
+        s.commit()
+    return {"ok": True}
+
+
+# ---------- Sindicato: panel ----------
+@app.get(API_FIESTA_SIND + "/resumen")
+def api_fiesta_sind_resumen(request: Request):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        op = _fiesta_operador(request, s, ev)
+        return JSONResponse({"evento": db.fiesta_evento_dict(s, ev),
+                             "contadores": db.fiesta_contadores(s, ev),
+                             "mp_modo": mercadopago.modo(), "rol": op.rol},
+                            headers={"Cache-Control": "no-store"})
+
+
+def _fiesta_reserva_sindicato(r, base: str = "") -> dict:
+    d = db.fiesta_reserva_dict(r)
+    d["url_entrada"] = f"{base}/fiesta/entrada/{r.id}?t={r.token}" if r.estado == "pagada" else ""
+    return d
+
+
+@app.get(API_FIESTA_SIND + "/reservas")
+def api_fiesta_sind_reservas(request: Request, estado: str = "", tipo: str = "", q: str = "",
+                             ingreso: str = "todas"):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        filas = db.fiesta_listar_reservas(s, ev.id, estado, tipo, q, ingreso)
+        return JSONResponse({"reservas": [_fiesta_reserva_sindicato(r) for r in filas[:1000]],
+                             "total": len(filas)}, headers={"Cache-Control": "no-store"})
+
+
+@app.post(API_FIESTA_SIND + "/reserva/{reserva_id}/anular")
+def api_fiesta_sind_reserva_anular(reserva_id: int, request: Request):
+    """Anula una pendiente o una cortesía (devuelven el cupo). Una pagada por
+    MercadoPago no se anula acá: se devuelve en MercadoPago."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        r = s.get(db.FiestaReserva, reserva_id)
+        if not r or r.evento_id != ev.id:
+            raise HTTPException(404, "No existe esa reserva.")
+        if not (r.estado == "pendiente" or (r.tipo == "cortesia" and r.estado == "pagada")):
+            raise HTTPException(409, "Solo se anula una reserva pendiente o una cortesía. "
+                                     "Un pago hecho se devuelve desde MercadoPago.")
+        db.fiesta_anular_reserva(s, r)
+        return {"ok": True}
+
+
+@app.post(API_FIESTA_SIND + "/reserva/{reserva_id}/nota")
+def api_fiesta_sind_reserva_nota(reserva_id: int, request: Request, datos: dict = Body(...)):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        r = s.get(db.FiestaReserva, reserva_id)
+        if not r or r.evento_id != ev.id:
+            raise HTTPException(404, "No existe esa reserva.")
+        r.nota = str(datos.get("nota", "")).strip()[:500]
+        s.add(r)
+        s.commit()
+        return {"ok": True}
+
+
+def _csv_seguro(valor) -> str:
+    """Una celda que Excel no pueda tomar por fórmula (=, +, -, @)."""
+    txt = str(valor if valor is not None else "")
+    return "'" + txt if txt[:1] in ("=", "+", "-", "@") else txt
+
+
+@app.get("/fiesta/sindicato/reservas.csv")
+def fiesta_sind_reservas_csv(request: Request, estado: str = "", tipo: str = "", q: str = "",
+                             ingreso: str = "todas"):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    import csv as _csv
+    import io as _io
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        filas = db.fiesta_listar_reservas(s, ev.id, estado, tipo, q, ingreso)
+        buf = _io.StringIO()
+        w = _csv.writer(buf, delimiter=";")
+        w.writerow(["Reserva", "Tipo", "Nombre", "Legajo", "DNI", "Cantidad", "Importe", "Estado",
+                    "Creada", "Pagada", "Ingresados", "Ultimo ingreso", "Sobrecupo", "Nota"])
+        for r in filas:
+            w.writerow([fiesta.numero_reserva(r.id), r.tipo, _csv_seguro(r.nombre), _csv_seguro(r.legajo),
+                        r.dni, r.cantidad, r.importe, r.estado, r.creada, r.pagada_en, r.ingresados,
+                        r.ultimo_ingreso, "si" if r.sobrecupo else "", _csv_seguro(r.nota)])
+    return BinResponse(content=("﻿" + buf.getvalue()).encode("utf-8"),
+                       media_type="text/csv; charset=utf-8",
+                       headers={"Content-Disposition": 'attachment; filename="reservas-fiesta.csv"'})
+
+
+# ---------- Sindicato: padrón ----------
+def _fiesta_padron_dict(p) -> dict:
+    return {"id": p.id, "legajo": p.legajo, "dni": p.dni, "nombre": p.nombre, "mail": p.mail,
+            "activo": p.activo}
+
+
+@app.get(API_FIESTA_SIND + "/padron")
+def api_fiesta_sind_padron(request: Request, q: str = ""):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        cond = [db.FiestaPadron.evento_id == ev.id]
+        q = q.strip()
+        if q:
+            patron = f"%{q}%"
+            cond.append(db.or_(db.FiestaPadron.nombre.ilike(patron), db.FiestaPadron.legajo.ilike(patron),
+                               db.FiestaPadron.dni.like(f"%{fiesta.normalizar_dni(q) or q}%")))
+        filas = s.exec(select(db.FiestaPadron).where(*cond).order_by(db.FiestaPadron.nombre)
+                       .limit(300)).all()
+        total = s.exec(select(_sa_func.count()).select_from(db.FiestaPadron)
+                       .where(db.FiestaPadron.evento_id == ev.id)).one()
+        return JSONResponse({"padron": [_fiesta_padron_dict(p) for p in filas], "total": total})
+
+
+@app.post(API_FIESTA_SIND + "/padron")
+def api_fiesta_sind_padron_alta(request: Request, datos: dict = Body(...)):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
+    legajo = fiesta.normalizar_legajo(datos.get("legajo"))
+    dni, nombre = fiesta.normalizar_dni(datos.get("dni")), str(datos.get("nombre", "")).strip()
+    mail = str(datos.get("mail", "")).strip()
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        motivo = fiesta.validar_fila(legajo, dni, nombre, mail)
+        if motivo:
+            raise ErrorApp("E-FIESTA-11", motivo)
+        r = db.fiesta_cargar_padron(s, ev.id, [{"legajo": legajo, "dni": dni, "nombre": nombre, "mail": mail}])
+        return {"ok": True, **r}
+
+
+def _fiesta_decodificar_csv(datos: bytes) -> str:
+    try:
+        return datos.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return datos.decode("latin-1")
+
+
+@app.post(API_FIESTA_SIND + "/padron/csv")
+async def api_fiesta_sind_padron_csv(request: Request, archivo: UploadFile = File(...),
+                                     confirmar: str = Form("")):
+    """Ensayo por defecto (muestra qué se cargaría y las filas con error);
+    con confirmar=1 escribe. Las filas buenas entran aunque otras fallen."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    await run_in_threadpool(_fiesta_autorizar_admin, request)
+    datos = await archivo.read(FIESTA_TOPE_CSV_BYTES + 1)
+    if len(datos) > FIESTA_TOPE_CSV_BYTES:
+        raise HTTPException(413, "El archivo pesa más de 2 MB.")
+    parseo = fiesta.parsear_padron(_fiesta_decodificar_csv(datos))
+
+    def _trabajo():
+        with db.get_session() as s:
+            ev = _fiesta_evento_o_404(s)
+            _fiesta_operador(request, s, ev, admin=True)
+            existentes = set(s.exec(select(db.FiestaPadron.legajo).where(
+                db.FiestaPadron.evento_id == ev.id)).all())
+            nuevos = sum(1 for f in parseo["filas"] if f["legajo"] not in existentes)
+            salida = {"ensayo": confirmar != "1", "filas": len(parseo["filas"]), "nuevos": nuevos,
+                      "actualizados": len(parseo["filas"]) - nuevos, "errores": parseo["errores"],
+                      "muestra": parseo["filas"][:20]}
+            if confirmar == "1":
+                db.fiesta_cargar_padron(s, ev.id, parseo["filas"])
+            return salida
+    return await run_in_threadpool(_trabajo)
+
+
+@app.post(API_FIESTA_SIND + "/padron/{padron_id}/activo")
+def api_fiesta_sind_padron_activo(padron_id: int, request: Request, datos: dict = Body(...)):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        p = s.get(db.FiestaPadron, padron_id)
+        if not p or p.evento_id != ev.id:
+            raise HTTPException(404, "No existe esa persona en el padrón.")
+        p.activo = bool(datos.get("activo"))
+        s.add(p)
+        s.commit()
+        return {"ok": True, "activo": p.activo}
+
+
+# ---------- Sindicato: cortesías ----------
+@app.post(API_FIESTA_SIND + "/cortesia")
+def api_fiesta_sind_cortesia(request: Request, datos: dict = Body(...)):
+    """Entrada a nombre de una persona (D7): sin pago, descuenta del tope general.
+    Si se da un mail y el canal está prendido, se le manda el enlace."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
+    nombre = str(datos.get("nombre", "")).strip()
+    dni = fiesta.normalizar_dni(datos.get("dni"))
+    mail = str(datos.get("mail", "")).strip()
+    if not nombre:
+        raise HTTPException(400, "Falta el nombre.")
+    if not fiesta.dni_valido(dni):
+        raise HTTPException(400, "El DNI tiene que tener 7 u 8 dígitos.")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        op = _fiesta_operador(request, s, ev, admin=True)
+        r = db.fiesta_crear_cortesia(s, ev, nombre, dni, datos.get("cantidad") or 1,
+                                     str(datos.get("leyenda", "")).strip()[:100], op.usuario)
+        url = f"{_base_url(request)}/fiesta/entrada/{r.id}?t={r.token}"
+        enviado = False
+        if mail and correo.habilitado():
+            enviado = correo.enviar(
+                mail, f"Tu entrada: {ev.nombre}",
+                f"Hola {nombre}, esta es tu entrada para {ev.nombre} ({fiesta.fecha_texto(ev.fecha_hora)}"
+                f", {ev.lugar}), para {r.cantidad} persona(s).\n\n{url}\n\n"
+                f"Se habilita {ev.horas_antes} horas antes del evento. Mostrá el código QR en la puerta.")
+        return {"reserva_id": r.id, "url_entrada": url, "mail_enviado": enviado}
+
+
+# ---------- Sindicato: configuración ----------
+@app.get(API_FIESTA_SIND + "/configuracion")
+def api_fiesta_sind_config(request: Request):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        return {"evento": db.fiesta_evento_dict(s, ev), "mp_modo": mercadopago.modo(),
+                "mp_faltantes": mercadopago.faltantes()}
+
+
+def _fiesta_entero(datos: dict, clave: str, minimo: int, maximo: int, que: str) -> int:
+    try:
+        n = int(datos.get(clave))
+    except (TypeError, ValueError):
+        raise HTTPException(400, f"{que}: poné un número.")
+    if not minimo <= n <= maximo:
+        raise HTTPException(400, f"{que}: tiene que estar entre {minimo} y {maximo}.")
+    return n
+
+
+@app.post(API_FIESTA_SIND + "/configuracion")
+def api_fiesta_sind_config_guardar(request: Request, datos: dict = Body(...)):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
+    nombre, lugar = str(datos.get("nombre", "")).strip(), str(datos.get("lugar", "")).strip()
+    if not nombre:
+        raise HTTPException(400, "Falta el nombre de la fiesta.")
+    fecha_hora = str(datos.get("fecha_hora", "")).strip().replace(" ", "T")
+    if not fiesta.parsear(fecha_hora):
+        raise HTTPException(400, "La fecha y hora no se entienden (AAAA-MM-DDTHH:MM).")
+    valores = {
+        "precio": _fiesta_entero(datos, "precio", 1, 100_000_000, "El precio"),
+        "tope_por_afiliado": _fiesta_entero(datos, "tope_por_afiliado", 1, 100, "El tope por afiliado"),
+        "tope_general": _fiesta_entero(datos, "tope_general", 1, 100_000, "El tope general"),
+        "horas_antes": _fiesta_entero(datos, "horas_antes", 0, 720, "Las horas antes"),
+        "minutos_vencimiento": _fiesta_entero(datos, "minutos_vencimiento", 1, 1440, "El vencimiento"),
+    }
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        ev.nombre, ev.lugar, ev.fecha_hora = nombre[:200], lugar[:200], fecha_hora
+        ev.direccion = str(datos.get("direccion", "")).strip()[:200]
+        ev.leyenda_ticket = str(datos.get("leyenda_ticket", "")).strip()[:500]
+        ev.leyenda_cortesia = (str(datos.get("leyenda_cortesia", "")).strip()[:100]
+                               or fiesta.LEYENDA_CORTESIA)
+        for k, v in valores.items():
+            setattr(ev, k, v)
+        s.add(ev)
+        s.commit()
+        return {"ok": True, "evento": db.fiesta_evento_dict(s, ev)}
+
+
+@app.post(API_FIESTA_SIND + "/foto")
+async def api_fiesta_sind_foto(request: Request, archivo: UploadFile = File(None),
+                               quitar: str = Form("")):
+    """Foto de fondo del evento: se achica como cualquier imagen publicada."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    await run_in_threadpool(_fiesta_autorizar_admin, request)
+    datos = await archivo.read(imagenes.TOPE_ENTRADA + 1) if archivo is not None and archivo.filename else b""
+    achicada = _achicar_o_error(datos, "publicacion", archivo.filename) if datos and quitar != "1" else None
+
+    def _trabajo():
+        with db.get_session() as s:
+            ev = _fiesta_evento_o_404(s)
+            _fiesta_operador(request, s, ev, admin=True)
+            if quitar == "1":
+                ev.foto_datos, ev.foto_mime = None, ""
+            elif achicada:
+                ev.foto_datos, ev.foto_mime = achicada["datos"], achicada["mime"]
+            else:
+                raise HTTPException(400, "Elegí una imagen.")
+            s.add(ev)
+            s.commit()
+            return {"ok": True, "foto": db.fiesta_tiene_foto(s, ev.id)}
+    return await run_in_threadpool(_trabajo)
+
+
+# ---------- Sindicato: operadores ----------
+def _fiesta_operador_dict(o) -> dict:
+    return {"id": o.id, "usuario": o.usuario, "nombre": o.nombre, "rol": o.rol, "activo": o.activo,
+            "debe_cambiar_clave": o.debe_cambiar_clave}
+
+
+@app.get(API_FIESTA_SIND + "/operadores")
+def api_fiesta_sind_operadores(request: Request):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        filas = s.exec(select(db.FiestaOperador).where(db.FiestaOperador.evento_id == ev.id)
+                       .order_by(db.FiestaOperador.usuario)).all()
+        return {"operadores": [_fiesta_operador_dict(o) for o in filas]}
+
+
+@app.post(API_FIESTA_SIND + "/operador")
+def api_fiesta_sind_operador_alta(request: Request, datos: dict = Body(...)):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
+    usuario = str(datos.get("usuario", "")).strip().lower()
+    rol, clave = str(datos.get("rol", "")), str(datos.get("clave_inicial", ""))
+    if not _RE_USUARIO_FIESTA.match(usuario):
+        raise HTTPException(400, "El usuario: 3 a 30 letras minúsculas, números, punto, guion o guion bajo.")
+    if rol not in fiesta.ROLES:
+        raise HTTPException(400, "El rol es admin o puerta.")
+    if len(clave) < CLAVE_INICIAL_MINIMA_FIESTA:
+        raise HTTPException(400, f"La clave inicial tiene que tener al menos {CLAVE_INICIAL_MINIMA_FIESTA} caracteres.")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev, admin=True)
+        if db.fiesta_operador_por_usuario(s, ev.id, usuario):
+            raise HTTPException(409, "Ese usuario ya existe.")
+        o = db.FiestaOperador(evento_id=ev.id, usuario=usuario, rol=rol,
+                              nombre=str(datos.get("nombre", "")).strip()[:100] or usuario,
+                              clave_hash=auth.hashear_clave(clave), debe_cambiar_clave=True)
+        s.add(o)
+        s.commit()
+        return {"ok": True, "operador": _fiesta_operador_dict(o)}
+
+
+@app.post(API_FIESTA_SIND + "/operador/{operador_id}/activo")
+def api_fiesta_sind_operador_activo(operador_id: int, request: Request, datos: dict = Body(...)):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        yo = _fiesta_operador(request, s, ev, admin=True)
+        o = s.get(db.FiestaOperador, operador_id)
+        if not o or o.evento_id != ev.id:
+            raise HTTPException(404, "No existe ese usuario.")
+        activo = bool(datos.get("activo"))
+        if o.id == yo.id and not activo:
+            raise HTTPException(409, "No podés desactivarte a vos mismo.")
+        o.activo = activo
+        s.add(o)
+        s.commit()
+        return {"ok": True, "activo": o.activo}
+
+
+@app.post(API_FIESTA_SIND + "/operador/{operador_id}/restablecer")
+def api_fiesta_sind_operador_restablecer(operador_id: int, request: Request):
+    """Clave transitoria al azar, que se muestra UNA vez y obliga a elegir otra."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        yo = _fiesta_operador(request, s, ev, admin=True)
+        o = s.get(db.FiestaOperador, operador_id)
+        if not o or o.evento_id != ev.id:
+            raise HTTPException(404, "No existe ese usuario.")
+        if o.id == yo.id:
+            raise HTTPException(409, "Tu clave se cambia desde «Cambiar mi clave».")
+        clave = secrets.token_urlsafe(8)
+        o.clave_hash, o.debe_cambiar_clave = auth.hashear_clave(clave), True
+        s.add(o)
+        s.commit()
+        return JSONResponse({"ok": True, "clave": clave}, headers={"Cache-Control": "no-store"})
+
+
+# ---------- Sindicato: puerta ----------
+@app.post(API_FIESTA_SIND + "/ingreso/qr")
+def api_fiesta_sind_ingreso_qr(request: Request, datos: dict = Body(...)):
+    """Lo que leyó el escáner. `token` y `k` (o `texto`, la URL entera del QR).
+    Sin `cantidad` registra a todos los que faltan; con `cantidad`, solo esas
+    personas. Con `solo_verificar` no registra nada: devuelve cómo está."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    token, k = str(datos.get("token", "")).strip(), str(datos.get("k", "")).strip()
+    if not token and datos.get("texto"):
+        token, k = fiesta.leer_qr(str(datos["texto"]))
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        op = _fiesta_operador(request, s, ev)
+        r = s.exec(select(db.FiestaReserva).where(
+            db.FiestaReserva.token == token, db.FiestaReserva.evento_id == ev.id)).first() if token else None
+        if not r:
+            raise HTTPException(404, "Esa entrada no existe.")
+        if not verificar_codigo_efimero(token, k):
+            raise ErrorApp("E-FIESTA-07")
+        if r.estado != "pagada":
+            raise ErrorApp("E-FIESTA-09")
+        if datos.get("solo_verificar"):
+            return {"ok": True, "registrado": False, "reserva": db.fiesta_reserva_dict(r),
+                    "ya_ingresados": r.ingresados, "faltan": r.cantidad - r.ingresados}
+        res = db.fiesta_registrar_ingreso(s, r.id, datos.get("cantidad"), "qr", op.usuario)
+        return {"ok": True, "registrado": True, **res}
+
+
+@app.post(API_FIESTA_SIND + "/ingreso/documento")
+def api_fiesta_sind_ingreso_documento(request: Request, datos: dict = Body(...)):
+    """Ingreso alternativo (D8): se busca a la persona, se confirma con su
+    documento y se anota el motivo, quién lo hizo y cuándo."""
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    motivo = str(datos.get("motivo", "")).strip()
+    if not motivo:
+        raise HTTPException(400, "Escribí el motivo del ingreso (por ejemplo: perdió el teléfono).")
+    try:
+        reserva_id = int(datos.get("reserva_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Falta la reserva.")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        op = _fiesta_operador(request, s, ev)
+        r = s.get(db.FiestaReserva, reserva_id)
+        if not r or r.evento_id != ev.id:
+            raise HTTPException(404, "No existe esa reserva.")
+        res = db.fiesta_registrar_ingreso(s, r.id, datos.get("cantidad"), "documento", op.usuario, motivo[:300])
+        return {"ok": True, **res}
+
+
+@app.get(API_FIESTA_SIND + "/buscar")
+def api_fiesta_sind_buscar(request: Request, q: str = ""):
+    _exigir_landing()
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        _fiesta_operador(request, s, ev)
+        filas = db.fiesta_buscar_para_puerta(s, ev.id, q)
+        return JSONResponse({"reservas": [db.fiesta_reserva_dict(r) for r in filas]},
+                            headers={"Cache-Control": "no-store"})
+
+
+# ---------- Arranque (Herramientas de /entornos, con pase) ----------
+API_FIESTA_ARRANQUE = "/api/entornos/herramientas/fiesta"
+
+
+@app.get(API_FIESTA_ARRANQUE + "/estado")
+def api_fiesta_arranque_estado(request: Request):
+    _exigir_herramientas(request)
+    with db.get_session() as s:
+        ev = db.fiesta_evento_activo(s)
+        return {"hay_evento": bool(ev),
+                "hay_admin": bool(ev) and db.fiesta_hay_admin(s, ev.id),
+                "administradores": db.fiesta_usuarios_admin(s, ev.id) if ev else [],
+                "evento": db.fiesta_evento_dict(s, ev) if ev else None,
+                "mp_modo": mercadopago.modo(), "mp_faltantes": mercadopago.faltantes(),
+                "contadores": db.fiesta_contadores(s, ev) if ev else None}
+
+
+@app.post(API_FIESTA_ARRANQUE + "/restablecer-admin")
+def api_fiesta_restablecer_admin(request: Request, datos: dict = Body(...)):
+    """La salida para el primer administrador que no puede entrar (clave mal
+    tipeada en el arranque, olvidada): quien tiene el pase de /entornos le pone
+    una clave transitoria nueva, que obliga a elegir una propia al entrar. Si el
+    usuario no existe, se crea como admin. Nunca toca a un operador `puerta`
+    existente: esos los restablece el admin desde la app."""
+    quien = _exigir_herramientas(request)
+    usuario = str(datos.get("usuario", "")).strip().lower()
+    clave = str(datos.get("clave_inicial", "")).strip()
+    if not _RE_USUARIO_FIESTA.match(usuario):
+        raise HTTPException(400, "El usuario: 3 a 30 letras minúsculas, números, punto, guion o guion bajo.")
+    if len(clave) < CLAVE_INICIAL_MINIMA_FIESTA:
+        raise HTTPException(400, f"La clave tiene que tener al menos {CLAVE_INICIAL_MINIMA_FIESTA} caracteres.")
+    with db.get_session() as s:
+        ev = _fiesta_evento_o_404(s)
+        op = db.fiesta_operador_por_usuario(s, ev.id, usuario)
+        if op and op.rol != "admin":
+            raise HTTPException(409, "Ese usuario no es administrador: lo restablece el admin desde la app.")
+        if not op:
+            op = db.FiestaOperador(evento_id=ev.id, usuario=usuario, rol="admin", nombre=usuario)
+        op.clave_hash, op.debe_cambiar_clave, op.activo = auth.hashear_clave(clave), True, True
+        s.add(op)
+        s.commit()
+        log.info("fiesta: clave del admin %s restablecida desde /entornos por %s", usuario, quien)
+    return {"ok": True, "usuario": usuario}
+
+
+@app.post(API_FIESTA_ARRANQUE + "/arranque")
+def api_fiesta_arranque(request: Request, datos: dict = Body(...)):
+    """Crea el evento y el primer administrador cuando todavía no hay ninguno.
+    Con evento y admin ya creados no hace nada (409): se cambia desde la app."""
+    _exigir_herramientas(request)
+    usuario = str(datos.get("usuario", "")).strip().lower()
+    # Sin espacios en las puntas, como la recorta el login: el teclado del
+    # celular suele pegar un espacio al aceptar una sugerencia.
+    clave = str(datos.get("clave_inicial", "")).strip()
+    if not _RE_USUARIO_FIESTA.match(usuario):
+        raise HTTPException(400, "El usuario: 3 a 30 letras minúsculas, números, punto, guion o guion bajo.")
+    if len(clave) < CLAVE_INICIAL_MINIMA_FIESTA:
+        raise HTTPException(400, f"La clave inicial tiene que tener al menos {CLAVE_INICIAL_MINIMA_FIESTA} caracteres.")
+    with db.get_session() as s:
+        ev = db.fiesta_evento_activo(s)
+        if ev and db.fiesta_hay_admin(s, ev.id):
+            raise HTTPException(409, "La fiesta ya está armada: se configura desde la app del sindicato.")
+        if not ev:
+            fecha_hora = str(datos.get("fecha_hora", "")).strip().replace(" ", "T")
+            if not str(datos.get("nombre", "")).strip() or not fiesta.parsear(fecha_hora):
+                raise HTTPException(400, "Falta el nombre o la fecha y hora (AAAA-MM-DDTHH:MM).")
+            ev = db.FiestaEvento(
+                nombre=str(datos["nombre"]).strip()[:200], fecha_hora=fecha_hora,
+                lugar=str(datos.get("lugar", "")).strip()[:200],
+                direccion=str(datos.get("direccion", "")).strip()[:200],
+                precio=_fiesta_entero(datos, "precio", 1, 100_000_000, "El precio"),
+                tope_por_afiliado=_fiesta_entero(datos, "tope_por_afiliado", 1, 100, "El tope por afiliado"),
+                tope_general=_fiesta_entero(datos, "tope_general", 1, 100_000, "El tope general"))
+            s.add(ev)
+            s.commit()
+            s.refresh(ev)
+        s.add(db.FiestaOperador(evento_id=ev.id, usuario=usuario, rol="admin",
+                                nombre=str(datos.get("nombre_op", "")).strip()[:100] or usuario,
+                                clave_hash=auth.hashear_clave(clave), debe_cambiar_clave=True))
+        s.commit()
+        return {"ok": True, "evento": db.fiesta_evento_dict(s, ev)}

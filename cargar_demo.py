@@ -25,10 +25,11 @@ except Exception:
 import db
 import geo
 import demo_encuestas
+import implementacion
 from db import (Sindicato, UsuarioSindicato, Concepto, Formula, Trabajador, Empleador,
                 Seccional, Area)
 from sqlmodel import SQLModel, select
-from sqlalchemy import delete as sa_delete, or_ as sa_or, select as sa_select
+from sqlalchemy import delete as sa_delete, select as sa_select
 import auth
 from modulos import MODULOS_INICIALES
 
@@ -63,7 +64,7 @@ SINDICATOS = [
         ],
         "formulas": [
             ("JUB", "Jubilación = 11% del remunerativo", "0.11 * base_remunerativa", 1.0),
-            ("SINDMET", "Cuota UOM = 2.5% del remunerativo", "0.025 * base_remunerativa", 1.0),
+            ("SINDMET", "Cuota UOM = 2,5% del remunerativo", "0.025 * base_remunerativa", 1.0),
         ],
         # (nombre, ve_todas, domicilio). Sede Central es la única con
         # ve_todas: sus usuarios alcanzan a todo el país, los de una
@@ -258,27 +259,41 @@ def borrar_sindicato_completo(s, sindicato_id: int) -> None:
     la pasada inversa lo borra de hijo a padre. Una tabla nueva con su FK
     entra sola.
     """
-    tablas = list(SQLModel.metadata.sorted_tables)
+    # La Mesa de implementación (`impl*`) son datos reales de Pruebas y no
+    # cuelgan de ningún sindicato por clave foránea: se las deja afuera de
+    # todos modos (PLAN_IMPLEMENTACION.md I3, test_implementacion_db.py).
+    tablas = [t for t in SQLModel.metadata.sorted_tables
+              if not t.name.startswith((implementacion.PREFIJO_TABLAS, "xsii"))]
     condenados = {"sindicato": {sindicato_id}}
     for tabla in tablas:
         if tabla.name == "sindicato":
             continue
         # Una fila cae si CUALQUIERA de sus FK apunta a algo ya condenado.
-        condiciones = [fk.parent.in_(condenados[fk.column.table.name])
-                       for fk in tabla.foreign_keys
-                       if condenados.get(fk.column.table.name)]
-        if not condiciones:
-            continue
         pk = list(tabla.primary_key.columns)[0]
-        filas = s.connection().execute(sa_select(pk).where(sa_or(*condiciones))).scalars().all()
+        filas = set()
+        for fk in tabla.foreign_keys:
+            padres = condenados.get(fk.column.table.name)
+            for tanda in _tandas(padres or ()):
+                filas.update(s.connection().execute(
+                    sa_select(pk).where(fk.parent.in_(tanda))).scalars().all())
         if filas:
-            condenados[tabla.name] = set(filas)
+            condenados[tabla.name] = filas
     for tabla in reversed(tablas):
         ids = condenados.get(tabla.name)
         if ids:
             pk = list(tabla.primary_key.columns)[0]
-            s.connection().execute(sa_delete(tabla).where(pk.in_(ids)))
+            for tanda in _tandas(ids):
+                s.connection().execute(sa_delete(tabla).where(pk.in_(tanda)))
     s.commit()
+
+
+def _tandas(ids, tamano=20000):
+    """De a `tamano`: un IN con más de 65.535 valores lo rechaza el protocolo
+    de Postgres. Pasó el 2026-10-23 al recargar la demo sobre la UOM de
+    Pruebas, con más de 65.535 filas en `accesolog`."""
+    ids = sorted(ids)
+    for i in range(0, len(ids), tamano):
+        yield ids[i:i + tamano]
 
 
 with db.get_session() as s:

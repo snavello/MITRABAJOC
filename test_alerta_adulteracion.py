@@ -6,6 +6,8 @@ el archivo original en ReciboSospechoso para que la plataforma lo revise.
 Correr con: .venv/Scripts/python.exe -m pytest test_alerta_adulteracion.py -q
 """
 import os
+import documentos_muestra
+CONTENIDO = documentos_muestra.png_marcado('contenido-del-recibo')
 
 os.environ["PLATAFORMA_PASSWORD"] = "test-plataforma"
 
@@ -52,7 +54,7 @@ def test_sin_alerta_no_guarda_nada():
     original = main.extraer
     main.extraer = _mockear_extraer({"detectada": False, "motivo": None})
     try:
-        r = trab_client.post("/api/leer", files={"archivo": ("recibo.png", b"fake", "image/png")})
+        r = trab_client.post("/api/leer", files={"archivo": ("recibo.png", documentos_muestra.png(), "image/png")})
     finally:
         main.extraer = original
     assert r.status_code == 200, r.text
@@ -69,7 +71,7 @@ def test_con_alerta_no_bloquea_y_guarda_el_archivo():
         "detectada": True, "motivo": "el neto tiene un dígito con trazo distinto al resto",
     })
     try:
-        r = trab_client.post("/api/leer", files={"archivo": ("recibo.png", b"contenido-fake-del-recibo", "image/png")})
+        r = trab_client.post("/api/leer", files={"archivo": ("recibo.png", CONTENIDO, "image/png")})
     finally:
         main.extraer = original
     assert r.status_code == 200, r.text
@@ -84,7 +86,7 @@ def test_con_alerta_no_bloquea_y_guarda_el_archivo():
         assert rs.cuil == "20111111119"
         assert rs.periodo == "2026-07"
         assert "trazo distinto" in rs.motivo
-        assert rs.archivo_datos == b"contenido-fake-del-recibo"
+        assert rs.archivo_datos == CONTENIDO
         assert rs.archivo_mime == "image/png"
         assert rs.sindicato_id == SID
         global RECIBO_ID
@@ -103,7 +105,7 @@ def test_solo_plataforma_puede_ver_el_archivo():
     plat_client.post("/plataforma/login", data={"cuit": "20000000000", "clave": "test-plataforma"})
     r_plat = plat_client.get(f"/plataforma/recibos-sospechosos/{RECIBO_ID}/archivo")
     assert r_plat.status_code == 200
-    assert r_plat.content == b"contenido-fake-del-recibo"
+    assert r_plat.content == CONTENIDO
     assert r_plat.headers["content-type"] == "image/png"
     print("OK  test_solo_plataforma_puede_ver_el_archivo")
 

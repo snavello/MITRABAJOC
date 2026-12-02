@@ -1,0 +1,235 @@
+<section class="capitulo" id="cap-1">
+  <header class="cap-cab">
+    <span class="cap-num">01</span>
+    <h2>El ecosistema</h2>
+    <p class="cap-bajada">Qué es Colm3na, qué problema resuelve y cómo da una vuelta completa entre el trabajador, su sindicato y la empresa.</p>
+  </header>
+  <p class="lead">Colm3na es una plataforma web que le permite a un trabajador sindicalizado argentino saber, desde el teléfono y en segundos, si su recibo de sueldo está bien liquidado, y a su sindicato tener en un solo lugar la relación digital con sus afiliados. Una misma aplicación sirve a muchos gremios; cada uno la ve con su logo, sus colores y sus datos.</p>
+
+  <h3 id="cap-1-que-es"><span class="n">1.1</span>Qué es Colm3na</h3>
+  <p>El trabajador sube la foto o el PDF de su recibo. Una inteligencia artificial lo lee, un motor de reglas lo compara con el convenio colectivo de <em>su</em> gremio y la app devuelve un veredicto: aportes bien calculados o con diferencias. Alrededor de ese núcleo está lo que un sindicato necesita para hablar con su gente: credencial digital con QR, trámites con expediente y chat, notificaciones, noticias, beneficios, encuestas y un tablero de gestión.</p>
+  <p>Hay cuatro actores, cada uno con su aplicación: el <strong>afiliado</strong> (en el teléfono), el <strong>sindicato</strong> (panel de escritorio), la <strong>empresa</strong> (el empleador) y la <strong>plataforma</strong> (Colm3na como operador, que da de alta a los sindicatos). El capítulo <a href="#cap-2">2</a> los presenta y el <a href="#cap-4">4</a> recorre sus pantallas.</p>
+  <figure class="fig captura" data-captura="t-portada-escritorio"><figcaption>La portada del afiliado en escritorio, lo primero que ve al entrar. Arriba, el nombre del sindicato (con su logo, si lo tiene cargado), el saludo y la franja «Tu día»; a la izquierda, las novedades; a la derecha, los accesos con globos de pendientes.</figcaption></figure>
+
+  <h3 id="cap-1-problema"><span class="n">1.2</span>El problema que resuelve</h3>
+  <p>Un recibo argentino es denso: haberes remunerativos y no remunerativos, jubilación, obra social, PAMI, cuota sindical, topes, adicionales de convenio. Casi nadie lo controla. Si un aporte está mal calculado, el trabajador no se entera, y el sindicato tampoco. Los sindicatos, además, suelen gestionar buena parte de sus servicios en papel, por teléfono o en la sede, y ninguno ofrece esa verificación a sus afiliados.</p>
+  <p>La <strong>Reforma Laboral</strong> (Ley 27.802 y Decreto 407/2026, vigente desde el 1 de junio de 2026) lo agravó y le dio a Colm3na cuatro tareas concretas:</p>
+  <ul>
+    <li><strong>Recibo nuevo (Anexo III).</strong> Conviven dos formatos; el nuevo informa contribuciones patronales y costo laboral total. Confundir una contribución con un aporte del trabajador daría falsos errores. Colm3na lee los dos.</li>
+    <li><strong>Tope sindical del 2 %.</strong> Las cargas de convenio a favor de asociaciones de trabajadores tienen un límite global; la cuota de afiliación queda afuera. La app lo controla y solo plataforma lo configura.</li>
+    <li><strong>Afiliado cotizante (art. 21 bis).</strong> Enviar el recibo al sindicato, con un aviso previo de qué se comparte, acredita esa condición.</li>
+    <li><strong>Último depósito.</strong> La fecha que informa el recibo alimenta una alerta temprana en el semáforo de aportes.</li>
+  </ul>
+  <div class="nota ejemplo"><span class="rot">Ejemplo</span><p>Una trabajadora bancaria sube su recibo de agosto y la app le marca que la obra social está calculada sobre una base menor, con el importe de la diferencia. Si decide enviarlo, el sindicato suma el caso a sus estadísticas sobre empresas con liquidaciones dudosas, sin exponer a nadie que no lo haya autorizado.</p></div>
+
+  <h3 id="cap-1-vuelta"><span class="n">1.3</span>Una vuelta completa</h3>
+  <p>La figura sigue un recibo de punta a punta. Los pasos 1 a 4 los hace el afiliado en un minuto; el 5 es siempre voluntario; el 6 es el trabajo cotidiano del sindicato. Antes de salir hacia la IA, el servidor tapa lo que identifica a la persona (en la medida de lo posible), y si el recibo leído no es del CUIL logueado, se corta de inmediato.</p>
+  <figure class="fig diagrama">
+<svg viewBox="0 0 860 296" role="img" aria-label="La vuelta completa de un recibo: el afiliado lo sube, la IA lo lee, el motor lo valida contra las reglas del convenio, la persona ve el resultado y, si quiere, lo envía al sindicato, que lo gestiona" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c1a-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker><marker id="c1aa-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#e0951a"/></marker></defs>
+<rect x="16" y="16" width="268" height="176" rx="12" fill="#eef2f6"/><text x="32" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">TELÉFONO DEL AFILIADO</text>
+<rect x="300" y="16" width="544" height="176" rx="12" fill="#eef2f6"/><text x="316" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">SERVIDOR DE COLM3NA</text>
+<rect x="32" y="56" width="236" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><circle cx="52" cy="72" r="11" fill="#0a1421"/><text x="52" y="76" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text><text x="150" y="83" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Sube el recibo</text><text x="150" y="101" text-anchor="middle" font-size="12" fill="#5b6778">foto o PDF</text>
+<rect x="316" y="56" width="160" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><circle cx="336" cy="72" r="11" fill="#0a1421"/><text x="336" y="76" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text><text x="396" y="83" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">La IA lee</text><text x="396" y="101" text-anchor="middle" font-size="12" fill="#5b6778">líneas y totales</text>
+<rect x="500" y="56" width="160" height="64" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/><circle cx="520" cy="72" r="11" fill="#0a1421"/><text x="520" y="76" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text><text x="580" y="83" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">El motor valida</text><text x="580" y="101" text-anchor="middle" font-size="12" fill="#5b6778">reglas del convenio</text>
+<rect x="684" y="56" width="144" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><circle cx="704" cy="72" r="11" fill="#0a1421"/><text x="704" y="76" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">4</text><text x="756" y="83" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Resultado</text><text x="756" y="101" text-anchor="middle" font-size="12" fill="#5b6778">OK o diferencias</text>
+<path d="M270,96 L314,96" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1a-fl)"/>
+<path d="M478,96 L498,96" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1a-fl)"/>
+<path d="M662,96 L682,96" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1a-fl)"/>
+<text x="292" y="88" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">envía</text>
+<path d="M756,122 L756,156 L200,156 L200,122" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1a-fl)"/>
+<text x="478" y="150" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">la persona ve el resultado</text>
+<rect x="580" y="216" width="248" height="64" rx="8" fill="#0a1421"/><text x="704" y="243" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#ffffff">El sindicato gestiona</text><text x="704" y="261" text-anchor="middle" font-size="12" fill="#aeb9c8">agregados, trámites y avisos</text>
+<circle cx="600" cy="232" r="11" fill="#ffffff"/><text x="600" y="236" font-size="12" font-weight="700" fill="#0a1421" text-anchor="middle">6</text><path d="M96,122 L96,248 L578,248" fill="none" stroke="#e0951a" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#c1aa-fl)"/>
+<text x="340" y="242" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">5 · solo si la persona lo envía</text>
+</svg>
+    <figcaption>La vuelta completa de un recibo. Los pasos 1 a 4 los hace el afiliado; el 5, siempre voluntario, se marca con la línea punteada; el 6 es el trabajo cotidiano del sindicato. El detalle de cada paso está en el capítulo <a href="#cap-5">5</a>.</figcaption>
+  </figure>
+  <div class="nota tecnico"><span class="rot">Para técnicos</span><p>La cadena es <code>extractor.py</code> (lectura con IA) → <code>validador.py</code> (reglas; fórmulas con <code>ast</code>, sin <code>eval</code>) → <code>semaforo.py</code>. Cada lectura queda registrada en <code>UsoIA</code> (modelo, tokens y duración). El default del código es <code>claude-sonnet-4-6</code>, pero plataforma elige el modelo de cada uso: desde el 5 de noviembre de 2026 el de recibos es Sonnet 5.5, decidido midiendo 600 recibos de prueba del lote de La Bancaria.</p></div>
+
+  <h3 id="cap-1-plataforma"><span class="n">1.4</span>Una plataforma, muchos sindicatos</h3>
+  <p>Colm3na es <strong>una sola aplicación</strong> que atiende a varios gremios. Cada uno tiene su marca (logo y cuatro colores), sus conceptos y fórmulas, su padrón y sus seccionales, en <strong>aislamiento total</strong>. Como el código es el mismo, una mejora llega a todos a la vez, y dar de alta un gremio es configuración, no desarrollo.</p>
+  <figure class="fig diagrama">
+<svg viewBox="0 0 860 334" role="img" aria-label="Una sola aplicación atiende a tres sindicatos; cada uno tiene su marca y sus datos por separado" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c1b-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker></defs>
+<rect x="16" y="16" width="828" height="64" rx="8" fill="#0a1421"/><text x="430" y="43" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#ffffff">Colm3na: una sola aplicación</text><text x="430" y="61" text-anchor="middle" font-size="12" fill="#aeb9c8">un solo código, una sola base, motor de lectura, validador, módulos y permisos</text>
+<rect x="16" y="124" width="268" height="194" rx="12" fill="#eef2f6"/><text x="32" y="146" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">UOM</text>
+<rect x="32" y="162" width="236" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="150" y="189" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Marca propia</text><text x="150" y="207" text-anchor="middle" font-size="12" fill="#5b6778">logo y cuatro colores</text>
+<rect x="32" y="238" width="236" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="150" y="265" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Datos propios</text><text x="150" y="283" text-anchor="middle" font-size="12" fill="#5b6778">padrón, reglas, trámites, noticias</text>
+<path d="M150,84 L150,122" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1b-fl)"/>
+<rect x="296" y="124" width="268" height="194" rx="12" fill="#eef2f6"/><text x="312" y="146" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">LA BANCARIA</text>
+<rect x="312" y="162" width="236" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="430" y="189" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Marca propia</text><text x="430" y="207" text-anchor="middle" font-size="12" fill="#5b6778">logo y cuatro colores</text>
+<rect x="312" y="238" width="236" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="430" y="265" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Datos propios</text><text x="430" y="283" text-anchor="middle" font-size="12" fill="#5b6778">padrón, reglas, trámites, noticias</text>
+<path d="M430,84 L430,122" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1b-fl)"/>
+<rect x="576" y="124" width="268" height="194" rx="12" fill="#eef2f6"/><text x="592" y="146" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">FEDERACIÓN GASTRONÓMICA</text>
+<rect x="592" y="162" width="236" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="710" y="189" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Marca propia</text><text x="710" y="207" text-anchor="middle" font-size="12" fill="#5b6778">logo y cuatro colores</text>
+<rect x="592" y="238" width="236" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="710" y="265" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Datos propios</text><text x="710" y="283" text-anchor="middle" font-size="12" fill="#5b6778">padrón, reglas, trámites, noticias</text>
+<path d="M710,84 L710,122" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1b-fl)"/>
+<text x="166" y="106" text-anchor="start" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">mismo código</text>
+</svg>
+    <figcaption>Una plataforma, muchos sindicatos: el mismo código para todos, y la marca y los datos de cada gremio en compartimientos cerrados. Ningún sindicato ve datos de otro (aislamiento total).</figcaption>
+  </figure>
+  <div class="nota regla"><span class="rot">Regla vigente</span><p>El gremio manda en cada pantalla: el encabezado lleva el logo y los colores del sindicato, y Colm3na firma con discreción. Los colores de estado (verde, ámbar, rojo) nunca toman la marca.</p></div>
+  <div class="nota tecnico"><span class="rot">Para técnicos</span><p>Toda tabla de negocio lleva <code>sindicato_id</code> y toda consulta lo filtra en el <code>WHERE</code>, tomándolo de la sesión y nunca de un parámetro. Logos, firmas y fotos viven como bytes en la base (no hay disco persistente en Render).</p></div>
+
+  <h3 id="cap-1-estado"><span class="n">1.5</span>Dónde estamos hoy</h3>
+  <div class="cifras">
+    <div class="cifra"><b>3</b><span>sindicatos en la demo: UOM, Federación Gastronómica y La Bancaria</span></div>
+    <div class="cifra"><b>0.62 · 0.80 · 0.68</b><span>versiones de Trabajador, Admin y Plataforma al 12 de noviembre de 2026</span></div>
+  </div>
+  <ul>
+    <li><span class="chip verde">Construido</span> Las cuatro apps, la lectura de recibos en los dos formatos, el motor de reglas, el semáforo ARCA, el envío consentido, el Panel Sindical con su asistente, trámites con chat, notificaciones, noticias, beneficios, encuestas, credencial, Tu día, listas, seccionales con mapa y registro confirmado por mail.</li>
+    <li><span class="chip ambar">En prueba</span> <strong>Pruebas</strong> sigue la rama principal y se actualiza con cada cambio; <strong>Demo</strong> es una copia estable que solo cambia al promoverla, y es la que se muestra a los sindicatos.</li>
+    <li><span class="chip miel">En implementación</span> <strong>La Bancaria</strong> es el primer sindicato, con la implementación en preparación en el entorno de Pruebas (el plan por fases está en el <a href="#cap-8">capítulo 8</a>). Primero los trámites; los recibos se habilitan por grupos, a medida que la calidad medida lo permita.</li>
+  </ul>
+  <div class="nota pendiente"><span class="rot">Pendiente</span><p>Todavía no hay sindicatos en producción real ni métricas de uso publicables: lo que se muestra es la demo con datos sintéticos.</p></div>
+</section>
+
+<section class="capitulo" id="cap-2">
+  <header class="cap-cab">
+    <span class="cap-num">02</span>
+    <h2>Módulos, actores y relaciones</h2>
+    <p class="cap-bajada">Quién es quién en la plataforma, qué ve cada uno y cómo se reparten el poder y los datos.</p>
+  </header>
+  <p class="lead">Colm3na se entiende como cuatro aplicaciones que comparten una misma base: cada actor entra por su puerta, ve solo lo suyo, y la información viaja entre ellos por canales definidos.</p>
+
+  <h3 id="cap-2-actores"><span class="n">2.1</span>Los cuatro actores</h3>
+  <div class="grilla-3">
+    <div class="tarjeta verde"><h4>Afiliado</h4><p><code>/app</code>, con CUIL y clave, desde el teléfono (se instala como app). Verifica su recibo, ve su semáforo, muestra su credencial, hace trámites y responde encuestas. Si está en dos gremios, elige a cuál entrar.</p></div>
+    <div class="tarjeta azul"><h4>Sindicato</h4><p><code>/admin</code>, con CUIL y clave, desde el escritorio. Administra reglas, padrón, comunicación y trámites de <em>su</em> gremio y lee el Panel Sindical.</p></div>
+    <div class="tarjeta miel"><h4>Plataforma</h4><p>Colm3na como operador: da de alta sindicatos y a su primer administrador, habilita módulos, elige el modelo de IA y controla el uso. Cada operador entra con usuario nominal.</p></div>
+  </div>
+  <div class="grilla-3">
+    <div class="tarjeta violeta"><h4>Empresa</h4><p><code>/empresa</code>, con CUIT y clave, solo si el sindicato habilitó el módulo de empleadores. Recibe notificaciones y hace trámites con el gremio.</p></div>
+  </div>
+  <figure class="fig diagrama">
+<svg viewBox="0 0 860 366" role="img" aria-label="Mapa de actores: afiliado, sindicato y empresa intercambian información; plataforma opera a los sindicatos; los servicios externos leen el recibo y aportan datos" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c1c-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker></defs>
+<rect x="330" y="16" width="200" height="64" rx="8" fill="#0a1421"/><text x="430" y="43" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#ffffff">Colm3na</text><text x="430" y="61" text-anchor="middle" font-size="12" fill="#aeb9c8">opera la plataforma</text>
+<rect x="16" y="128" width="200" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="116" y="155" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Afiliado</text><text x="116" y="173" text-anchor="middle" font-size="12" fill="#5b6778">app del teléfono</text>
+<rect x="330" y="128" width="200" height="64" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/><text x="430" y="155" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Sindicato</text><text x="430" y="173" text-anchor="middle" font-size="12" fill="#5b6778">panel de escritorio</text>
+<rect x="644" y="128" width="200" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="744" y="155" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Empresa</text><text x="744" y="173" text-anchor="middle" font-size="12" fill="#5b6778">si el sindicato lo habilita</text>
+<path d="M430,82 L430,126" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1c-fl)"/>
+<text x="440" y="108" text-anchor="start" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">altas, módulos, marca</text>
+<path d="M218,146 L328,146" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1c-fl)"/>
+<text x="273" y="140" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">recibo, trámites</text>
+<path d="M328,174 L218,174" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1c-fl)"/>
+<text x="273" y="188" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">noticias, avisos</text>
+<path d="M532,146 L642,146" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1c-fl)"/>
+<text x="587" y="140" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">avisos</text>
+<path d="M642,174 L532,174" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1c-fl)"/>
+<text x="587" y="188" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">trámites</text>
+<rect x="16" y="232" width="828" height="118" rx="12" fill="none" stroke="#b8c3d1" stroke-width="1.25" stroke-dasharray="5 4"/><text x="32" y="254" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">SERVICIOS EXTERNOS</text>
+<rect x="32" y="268" width="252" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="158" y="295" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">IA de lectura</text><text x="158" y="313" text-anchor="middle" font-size="12" fill="#5b6778">Anthropic</text>
+<rect x="308" y="268" width="252" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="434" y="295" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">ARCA</text><text x="434" y="313" text-anchor="middle" font-size="12" fill="#5b6778">captura que sube el afiliado</text>
+<rect x="584" y="268" width="252" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="710" y="295" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Correo, mapas y clima</text><text x="710" y="313" text-anchor="middle" font-size="12" fill="#5b6778">servicios de terceros</text>
+<path d="M204,194 L204,266" fill="none" stroke="#e0951a" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#c1ca-fl)"/>
+<text x="214" y="226" text-anchor="start" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">lectura del recibo</text>
+</svg>
+    <figcaption>Mapa de actores. Las flechas grises son información de negocio entre afiliado, sindicato y empresa; la de arriba, la operación de la plataforma; la punteada, la lectura del recibo por un servicio externo.</figcaption>
+  </figure>
+  <div class="tabla-cont"><table class="tabla">
+    <thead><tr><th>De</th><th>A</th><th>Qué viaja</th></tr></thead>
+    <tbody>
+      <tr><td>Afiliado</td><td>Sindicato</td><td>Recibo enviado (con consentimiento), trámites y mensajes del chat, respuestas a encuestas</td></tr>
+      <tr><td>Sindicato</td><td>Afiliado</td><td>Noticias, beneficios, notificaciones dirigidas (por CUIL, empresa, seccional o provincia), respuestas y estados de trámites, encuestas</td></tr>
+      <tr><td>Sindicato ↔ Empresa</td><td></td><td>Notificaciones del gremio; trámites iniciados por el empleador y sus respuestas</td></tr>
+      <tr><td>Plataforma</td><td>Sindicato</td><td>Alta, marca, módulos, primer administrador, tope sindical</td></tr>
+    </tbody>
+  </table></div>
+  <div class="nota regla"><span class="rot">Regla vigente</span><p>Cuando un concepto existe para el trabajador y para la empresa (notificaciones, trámites), las tablas y rutas se <em>duplican</em> en vez de compartirse: se acepta código repetido a cambio de que ningún dato de un actor se filtre al otro.</p></div>
+
+  <h3 id="cap-2-roles"><span class="n">2.2</span>Los tres roles del sindicato y sus dos ejes</h3>
+  <p>El panel no es «todo o nada». El <strong>Super Admin</strong> (administrador de Sede Central) ve todo el sindicato y da de alta usuarios y áreas. El <strong>Admin de Seccional</strong> es lo mismo pero solo sobre su seccional y nunca crea Super Admins. El <strong>usuario de área</strong> ve solo las secciones que le da su área y solo dentro de su alcance.</p>
+  <p>El poder de un usuario sale de dos preguntas independientes: el <strong>área</strong> dice <em>qué</em> hace (Prensa, Trámites, Afiliaciones…) y la <strong>seccional</strong> dice <em>sobre quiénes</em> (Sede Central, Córdoba, Rosario…). Usuario y área tienen que ser de la misma seccional.</p>
+  <figure class="fig diagrama">
+<svg viewBox="0 0 860 302" role="img" aria-label="Los dos ejes del panel: el área define qué secciones puede tocar el usuario y la seccional sobre quiénes; el usuario es la intersección" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c1d-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker></defs>
+<rect x="16" y="16" width="288" height="270" rx="12" fill="#eef2f6"/><text x="32" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">ÁREA · ¿QUÉ HACE?</text>
+<rect x="556" y="16" width="288" height="270" rx="12" fill="#eef2f6"/><text x="572" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">SECCIONAL · ¿SOBRE QUIÉNES?</text>
+<rect x="32" y="48" width="256" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="160" y="75" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Prensa</text><text x="160" y="93" text-anchor="middle" font-size="12" fill="#5b6778">noticias y beneficios</text>
+<rect x="32" y="124" width="256" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="160" y="151" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Trámites</text><text x="160" y="169" text-anchor="middle" font-size="12" fill="#5b6778">bandeja y chat</text>
+<rect x="32" y="200" width="256" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="160" y="227" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Afiliaciones</text><text x="160" y="245" text-anchor="middle" font-size="12" fill="#5b6778">padrón y listas</text>
+<rect x="572" y="48" width="256" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="700" y="75" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Sede Central</text><text x="700" y="93" text-anchor="middle" font-size="12" fill="#5b6778">todo el país</text>
+<rect x="572" y="124" width="256" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="700" y="151" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Córdoba</text><text x="700" y="169" text-anchor="middle" font-size="12" fill="#5b6778">su zona</text>
+<rect x="572" y="200" width="256" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="700" y="227" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Rosario</text><text x="700" y="245" text-anchor="middle" font-size="12" fill="#5b6778">su zona</text>
+<rect x="352" y="120" width="156" height="64" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/><text x="430" y="147" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">El usuario</text><text x="430" y="165" text-anchor="middle" font-size="12" fill="#5b6778">área ∩ seccional</text>
+<path d="M306,152 L350,152" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1d-fl)"/>
+<path d="M554,152 L510,152" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1d-fl)"/>
+</svg>
+    <figcaption>Los dos ejes. El área dice qué secciones del panel toca el usuario; la seccional, el padrón, los trámites y los destinatarios que alcanza. Un usuario de «Prensa de Córdoba» escribe noticias solo para afiliados de Córdoba.</figcaption>
+  </figure>
+  <div class="nota ejemplo"><span class="rot">Ejemplo</span><p>El área «Prensa» de Sede Central alcanza a todo el país; el mismo perfil recortado a Córdoba solo escribe para afiliados cordobeses. El primero puede incluso no estar afiliado: trabaja en el gremio sin estar en el padrón.</p></div>
+
+  <h3 id="cap-2-modulos"><span class="n">2.3</span>Módulos contratados y permisos</h3>
+  <p>Son dos cosas distintas. Los <strong>módulos</strong> dicen qué <em>contrató</em> el sindicato (lo decide plataforma); los <strong>permisos</strong> dicen qué puede <em>tocar</em> cada usuario dentro de lo contratado (lo decide el Super Admin). Los módulos habilitables son trece: siete vienen tildados al dar de alta un sindicato (recibos, aportes, credencial, capacitación, noticias, beneficios y Tu día) y seis se activan a pedido (notificaciones, trámites, empleadores, consultas sobre el convenio, Panel Sindical y encuestas). Trabajadores y Seccionales están siempre disponibles. Sin el módulo, el botón no se dibuja y el servidor responde 403. Cómo se combinan módulos, área y bloqueos individuales está en la sección <a href="#cap-5-perfiles">5.12</a>.</p>
+
+  <h3 id="cap-2-identidad"><span class="n">2.4</span>Una identidad por persona</h3>
+  <p>El CUIL (persona) y el CUIT (empresa) son la llave de todo. Para que una misma persona no tenga cinco nombres según el gremio, los datos personales tienen <strong>un solo dueño</strong>: la persona. Lo que cambia de un gremio a otro (seccional, credencial, empleador) vive en el empadronamiento. Quien tiene dos empleos entra con su única clave, elige a cuál gremio ir y la app se pinta con esa marca; cada sindicato ve solo lo suyo y no sabe en qué otro está la persona.</p>
+  <figure class="fig diagrama">
+<svg viewBox="0 0 860 436" role="img" aria-label="La persona como cuenta única por CUIL y su empadronamiento en cada sindicato; el mismo patrón se repite en el panel y en la empresa" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c1e-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker></defs>
+<rect x="16" y="16" width="280" height="270" rx="12" fill="#eef2f6"/><text x="32" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">LA PERSONA · UNA POR CUIL</text>
+<rect x="420" y="16" width="424" height="270" rx="12" fill="#eef2f6"/><text x="436" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">SU LUGAR EN CADA GREMIO</text>
+<rect x="32" y="132" width="248" height="64" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/><text x="156" y="159" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">CuentaTrabajador</text><text x="156" y="177" text-anchor="middle" font-size="12" fill="#5b6778">datos personales y clave</text>
+<rect x="436" y="56" width="392" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="632" y="83" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Trabajador · UOM</text><text x="632" y="101" text-anchor="middle" font-size="12" fill="#5b6778">seccional, credencial, empleador</text>
+<rect x="436" y="132" width="392" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="632" y="159" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Trabajador · La Bancaria</text><text x="632" y="177" text-anchor="middle" font-size="12" fill="#5b6778">seccional, credencial, empleador</text>
+<rect x="436" y="208" width="392" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="632" y="235" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Otro gremio</text><text x="632" y="253" text-anchor="middle" font-size="12" fill="#5b6778">si la persona tiene pluriempleo</text>
+<path d="M282,164 L340,164" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1e-fl)"/>
+<path d="M340,88 L340,240" fill="none" stroke="#7a8799" stroke-width="1.5"/>
+<path d="M340,88 L434,88" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1e-fl)"/>
+<path d="M340,164 L434,164" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1e-fl)"/>
+<path d="M340,240 L434,240" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c1e-fl)"/>
+<text x="387" y="82" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">uno por gremio</text>
+<rect x="16" y="302" width="828" height="118" rx="12" fill="#eef2f6"/><text x="32" y="324" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">EL MISMO PATRÓN EN EL PANEL Y EN LA EMPRESA</text>
+<rect x="32" y="338" width="386" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="225" y="365" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">CuentaPanel → UsuarioSindicato</text><text x="225" y="383" text-anchor="middle" font-size="12" fill="#5b6778">una clave por persona, un rol por sindicato</text>
+<rect x="442" y="338" width="386" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="635" y="365" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">CuentaEmpleador → Empleador</text><text x="635" y="383" text-anchor="middle" font-size="12" fill="#5b6778">una cuenta por CUIT, un alta por sindicato</text>
+</svg>
+    <figcaption>Persona y empadronamiento. Los datos personales tienen un solo dueño: la cuenta de la persona, creada cuando su CUIL entra al padrón. Lo que cambia de un gremio a otro vive en cada empadronamiento; lo corregido por un gremio lo ven los demás.</figcaption>
+  </figure>
+  <div class="nota tecnico"><span class="rot">Para técnicos</span><p>Tablas: <code>CuentaTrabajador</code> / <code>Trabajador</code>, <code>CuentaPanel</code> / <code>UsuarioSindicato</code>, <code>CuentaEmpleador</code> / <code>Empleador</code>. El CUIL/CUIT se valida con módulo 11 (<code>cuit.py</code>) donde nace y se une entre tablas por texto, sin claves foráneas. Cada rol tiene su cookie de sesión firmada, para que dos pestañas con roles distintos no se pisen. El registro y los niveles de fiabilidad están en <a href="#cap-5-cuentas">5.13</a>.</p></div>
+</section>
+
+<section class="capitulo" id="cap-3">
+  <header class="cap-cab">
+    <span class="cap-num">03</span>
+    <h2>Ventajas</h2>
+    <p class="cap-bajada">Qué cambia en el día a día del afiliado, del sindicato y de la empresa; lo hecho se distingue de lo que es futuro.</p>
+  </header>
+  <p class="lead">Lo que sigue describe lo que la aplicación hace hoy. Lo que todavía es proyecto está marcado como tal.</p>
+
+  <h3 id="cap-3-afiliado"><span class="n">3.1</span>Para el afiliado</h3>
+  <div class="tabla-cont"><table class="tabla">
+    <thead><tr><th>Situación</th><th>Antes</th><th>Con Colm3na</th></tr></thead>
+    <tbody>
+      <tr><td>Saber si el recibo está bien</td><td>Casi nadie lo controla; se descubre meses después o nunca.</td><td>Sube la foto y en segundos ve cada aporte con su veredicto y la diferencia en pesos.</td></tr>
+      <tr><td>Verificar el depósito de aportes</td><td>Entrar a ARCA, resolver el captcha y descifrar la constancia.</td><td>Sube la captura; el semáforo dice pagado, parcial o impago por concepto.</td></tr>
+      <tr><td>Credencial</td><td>Carnet que se olvida o vence.</td><td>Credencial digital con QR verificable en una página pública.</td></tr>
+      <tr><td>Un trámite</td><td>Ir a la sede, llenar un papel, volver a preguntar.</td><td>Formulario con validaciones, número de expediente y chat con el área que lo atiende.</td></tr>
+      <tr><td>Enterarse de novedades</td><td>Cartel, grupo de mensajería o boca en boca.</td><td>Noticias, beneficios y notificaciones en la misma app; las novedades de un trámite pueden avisar al teléfono (Web Push, si está configurado).</td></tr>
+      <tr><td>Opinar</td><td>Asamblea o nada.</td><td>Encuestas anónimas o nominales, con el compromiso de anonimato dicho en pantalla.</td></tr>
+      <tr><td>Ubicar su seccional</td><td>Buscar el domicilio.</td><td>«Seccionales cerca de mí», con mapa; la ubicación nunca sale del teléfono.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Además, el afiliado conserva el control: decide si envía el recibo, ve qué se comparte antes de enviarlo y un recibo ajeno se rechaza.</p>
+
+  <h3 id="cap-3-sindicato"><span class="n">3.2</span>Para el sindicato</h3>
+  <div class="tabla-cont"><table class="tabla">
+    <thead><tr><th>Necesidad</th><th>Antes</th><th>Con Colm3na</th></tr></thead>
+    <tbody>
+      <tr><td>Saber dónde se liquida mal</td><td>Reclamos sueltos, caso por caso.</td><td>Panel Sindical: recibos con diferencias por empresa, seccional y mes, con gráficos que se filtran entre sí y mapa por seccional.</td></tr>
+      <tr><td>Demostrar afiliado cotizante</td><td>Documentación manual.</td><td>El envío consentido del recibo lo acredita (art. 21 bis).</td></tr>
+      <tr><td>Controlar el tope del 2 %</td><td>Cálculo manual, si se hace.</td><td>Se valida en cada recibo; solo plataforma lo configura.</td></tr>
+      <tr><td>Atender trámites</td><td>Papel y mostrador, sin seguimiento.</td><td>Bandeja filtrable, ruteo al área, pase entre áreas, chat y exportación a CSV de lo filtrado.</td></tr>
+      <tr><td>Comunicar con constancia</td><td>Mails masivos sin registro.</td><td>Notificaciones dirigidas por CUIL, empresa, seccional o provincia, con seguimiento de quiénes las leyeron.</td></tr>
+      <tr><td>Armar un formulario</td><td>Pedir desarrollo.</td><td>Constructor visual con ingreso y validación por campo, sin programar.</td></tr>
+      <tr><td>Conocer la opinión de la base</td><td>Impresiones.</td><td>Encuestas con padrón fijado, recordatorios solo a quienes faltan y resultados con umbral de anonimato.</td></tr>
+      <tr><td>Acotar a cada equipo</td><td>Todos ven todo o nada.</td><td>Roles, áreas y alcance por seccional.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="nota regla"><span class="rot">Regla vigente</span><p>Los recibos que el afiliado no envió llegan al sindicato <strong>anonimizados</strong> (sin nombre, CUIL ni empresa), y solo si plataforma registró la cláusula de confidencialidad firmada. Los números y gráficos cuentan todo; las filas con nombre, solo lo enviado.</p></div>
+
+  <h3 id="cap-3-empresa"><span class="n">3.3</span>Para la empresa</h3>
+  <p>El módulo de empleadores es opcional y lo decide el sindicato. Activo, la empresa recibe los avisos del gremio en su propia pantalla, inicia o responde trámites con expediente y chat, y usa una sola cuenta por CUIT para todos los sindicatos con los que trabaja.</p>
+  <div class="nota pendiente"><span class="rot">Pendiente</span><p>Están planificados y no construidos: un portal de aportes de empresas, el cruce de la cuota sindical retenida contra lo depositado, la capacitación con catálogo propio de cada gremio, el crédito y anticipo conciliados con el recibo y los pagos desde la app.</p></div>
+</section>

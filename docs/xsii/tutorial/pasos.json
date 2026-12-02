@@ -1,0 +1,775 @@
+{
+ "encabezado": "Suite XSanders · XSII · Tutorial paso a paso",
+ "titulo": "Cómo se sigue una implementación con XSII",
+ "bajada": "Un recorrido completo por las pantallas reales de XSII, con un sindicato de la demo y los pasos hechos de verdad, uno por uno.",
+ "fecha": "29 de noviembre de 2026",
+ "intro": [
+  "XSII es la guía de implementación de Colm3na. Conoce todas las tareas que hay que hacer para dejar un sindicato funcionando, sabe cuáles dependen de cuáles, calcula solo cómo está cada una mirando el sistema y recomienda cuál conviene hacer ahora.",
+  "Este tutorial sigue una implementación desde que arranca. Cada pantalla es una captura real de XSII. Los datos son los de la demo, inventados: el sindicato es la UOM de prueba, el proyecto se llama «UOM · Primera versión» y quien trabaja es «Sofía Demo», un usuario de prueba. Nada de lo que se ve es de un sindicato real ni de personas reales.",
+  "Los círculos naranjas numerados que aparecen en las capturas no son parte de la pantalla: se agregaron para señalar dónde mirar, y el texto de cada paso los explica.",
+  "Una aclaración importante: en este tutorial las respuestas de «Preguntame» y la lectura de los recibos de muestra son SIMULADAS. El entorno donde se sacaron las capturas no llama a la IA, y la pantalla lo avisa con una línea chica. Con la IA activa las respuestas las escribe el modelo y el texto es distinto, con otras palabras. Lo que no cambia es cómo se usa, qué muestra y qué puede hacer.",
+  "No todas las tareas tienen carga asistida. Las que sí la tienen (hoy Seccionales, Padrón y Conceptos) se muestran paso por paso; las demás se hacen en la pantalla de la aplicación que cada ficha indica, y XSII calcula solo si quedaron bien."
+ ],
+ "alcance": "Esta versión recorre XSII completo: la Guía con su paso recomendado, la barra de navegación del pie (Regresar, Continuar y Salir) y el mini mapa «Usted está aquí»; la ficha de cada tarea con el detalle de lo que ve el control; la carga asistida de seccionales, padrón y conceptos desde los recibos de muestra, con ensayo previo, columnas reconocidas por su cabecera y un padrón que alcanza con CUIL y nombre; el uso de los archivos que el sindicato sube a la Mesa; «Preguntame»; el reclamo de un dato en la Mesa; las confirmaciones y decisiones; el Tablero, el Mapa, los hitos de la Mesa y el registro de lo hecho.",
+ "pasos": [
+  {
+   "id": "entrar",
+   "titulo": "Qué es XSII y cómo se entra",
+   "texto": [
+    "XSII es una herramienta del equipo de Colm3na. El sindicato no la ve: lo que se necesita de él se le pide en la Mesa de implementación, creando tarjetas.",
+    "Se entra desde <b>/entornos</b>, en la pestaña <b>Implementación</b>. Cada proyecto de la Mesa tiene su XSII: se toca <b>Abrir XSII</b> (1) en la fila del proyecto. El botón de al lado abre la Mesa, que es donde se conversa con el sindicato; el botón general (2) también lleva a ella.",
+    "XSII solo vive en Pruebas, junto a la Mesa. En la demo no existe."
+   ],
+   "figuras": [
+    {
+     "archivo": "01-entornos-implementacion",
+     "epigrafe": "La pestaña Implementación de /entornos, con el proyecto «UOM · Primera versión».",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "guia",
+   "titulo": "La Guía: el Play, el panorama y el mini mapa",
+   "texto": [
+    "La Guía es la pantalla principal y la que conduce. Arriba (1) se ve cuántas tareas están resueltas y el porcentaje. Las que no aplican a este sindicato no cuentan: se avisa cuántas son.",
+    "Lo que más destaca es el <b>Play</b> (2): el siguiente paso recomendado. Dice el nombre de la tarea, por qué es esa y cómo se hace. El criterio es simple: si hay una tarea empezada, conviene terminarla; si no, se recomienda la que más tareas destraba. Justo bajo el título hay un botón amarillo grande, <b>Preguntame</b>, que se ve más abajo. Después viene <b>Qué tenés que hacer</b>, con los pasos numerados, y, si la tarea espera algo del sindicato, la banda <b>Se espera del sindicato</b>.",
+    "Debajo (3) hay pocas alternativas, por si se prefiere seguir con otra que también se puede hacer ya. A la derecha (4) está el panorama: cuántas tareas hay en cada estado y, más abajo, los últimos movimientos.",
+    "Dentro del panorama está el <b>mini mapa</b> (5): una bolita por tarea, con el color de su estado y sus dependencias como líneas finas. La bolita con aro es la tarea que se está mirando, y la leyenda dice <b>Usted está aquí</b> con su código y su nombre. Sirve para ubicarse en el recorrido sin salir de la pantalla.",
+    "Al pie (6) está la barra de navegación, siempre la misma en toda la pantalla: <b>Regresar</b>, <b>Continuar</b> y <b>Salir</b>. Se explica en el paso siguiente."
+   ],
+   "figuras": [
+    {
+     "archivo": "02-guia",
+     "epigrafe": "La Guía: el avance (1), el Play (2), las alternativas (3), el panorama (4), el mini mapa (5) y la barra de navegación (6).",
+     "ancho": "full"
+    }
+   ],
+   "recuadro": [
+    "Los seis estados",
+    "Hecha, Se puede hacer, En curso, Esperando un dato, Bloqueada y No aplica. Nadie los tilda: el sistema los calcula mirando lo que hay cargado."
+   ]
+  },
+  {
+   "id": "moverse",
+   "titulo": "Moverse entre los pasos: Regresar, Continuar y Salir",
+   "texto": [
+    "Toda la pantalla de XSII tiene una sola navegación: la barra fija del pie, con <b>Regresar</b> (1), <b>Continuar</b> (2) y <b>Salir</b> (3). No hay otros botones de «volver» ni de «siguiente» repartidos por la pantalla.",
+    "En la Guía, <b>Continuar</b> y <b>Regresar</b> recorren todas las tareas en el orden del catálogo, una por una, sin salir de la Guía. <b>Salir</b> vuelve a /entornos. Se apagan al llegar a la primera o a la última tarea.",
+    "<b>Continuar solo navega, nunca guarda.</b> Si el paso siguiente escribe algo en el sistema (por ejemplo, cargar una planilla), el botón queda apagado y una banda ámbar encima de la barra dice qué falta: «Para continuar: …». Se ve más adelante, en la carga de seccionales.",
+    "Cuando se mira un paso que no es el recomendado, el rótulo de arriba deja de decir «Siguiente paso recomendado» y pasa a decir <b>Paso N de M</b> (4), con el estado de la tarea al lado. Ahí aparece el enlace <b>Volver al recomendado</b> (5), que lleva otra vez al paso que XSII sugiere.",
+    "El Play (<b>Empezar</b>) abre la ficha de la tarea que se está viendo, sea o no la recomendada. En este ejemplo se avanzó hasta una tarea que todavía está bloqueada."
+   ],
+   "figuras": [
+    {
+     "archivo": "36-guia-atras-adelante",
+     "epigrafe": "Un paso que no es el recomendado: «Paso 8 de 34» (4), el enlace para volver (5) y la barra con Regresar (1), Continuar (2) y Salir (3).",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "ficha",
+   "titulo": "Abrir una tarea: la ficha",
+   "texto": [
+    "Al tocar una tarea se abre su ficha. Arriba dice qué es, de qué grupo y cómo se hace (asistida, con herramienta, por la aplicación o manual), su estado y, si corresponde, la chapa <b>Falta confirmar</b>. El botón amarillo <b>Preguntame</b> queda bajo el título. Después viene <b>Qué tenés que hacer</b>, con los pasos numerados.",
+    "El recuadro (1) es <b>lo que dice el control</b>. Es lo que el sistema ve en la base: cifras con su explicación en una frase y, cuando corresponde, la lista de quiénes o cuáles son. Está plegado y se abre con un toque en su título (acá se abrió para mostrarlo). «Necesita y destraba», «Decisiones activas» y «Historial de la tarea» también van plegados. En este ejemplo la UOM de la demo ya trae ocho seccionales cargadas de antes y solo falta confirmar que la lista coincide con la del sindicato.",
+    "El botón <b>Ir a la pantalla</b> (2) lleva directo a donde se hace la tarea. En la banda <b>Se espera del sindicato</b>, el aviso (3) dice que hay datos cargados pero nadie marcó que el dato o archivo llegó: se resuelve en los pasos que siguen.",
+    "La barra del pie sigue ahí: en una ficha, <b>Regresar</b> y <b>Continuar</b> pasan a la tarea anterior y a la siguiente del recorrido."
+   ],
+   "figuras": [
+    {
+     "archivo": "03-ficha-est01",
+     "epigrafe": "La ficha de «Seccionales»: el control con sus cifras (1), el acceso a la pantalla (2) y el aviso de la banda (3).",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "detalle",
+   "titulo": "Lo que dice el control: quiénes o cuáles",
+   "texto": [
+    "Una cifra sola no siempre alcanza. Cuando conviene, el control no solo cuenta sino que <b>nombra</b> lo contado. En «Primer administrador con clave propia» (BAS-04), el bloque «Lo que dice el control» muestra las tres cifras (administradores activos, con clave propia y los que todavía no eligieron su clave) y, debajo (1), la lista de los administradores, cada uno con su estado: «clave propia» o «todavía con la clave inicial».",
+    "Pasa lo mismo con las seccionales, las áreas, los módulos contratados, las reglas, los formularios, las listas, las encuestas y otras tareas de estructura. Siempre se muestran nombres del sindicato, nunca datos del padrón de afiliados ni de los recibos.",
+    "<b>«Preguntame» también los nombra.</b> Al preguntar «¿Quiénes son los administradores?» (1), la respuesta repite lo que vio el control: los administradores activos y su estado. En la captura, la respuesta está armada con ese mismo detalle."
+   ],
+   "figuras": [
+    {
+     "archivo": "67-control-detalle",
+     "epigrafe": "«Primer administrador con clave propia»: las cifras del control y, debajo (1), quiénes son los administradores.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "68-pm-quienes",
+     "epigrafe": "«Preguntame» nombrando a los administradores (1), con el detalle del control. La respuesta es simulada.",
+     "ancho": "med"
+    }
+   ],
+   "recuadro": [
+    "Datos inventados",
+    "Los nombres que aparecen en la lista son de ejemplo. De los afiliados y de los recibos no viaja ningún dato al asistente."
+   ]
+  },
+  {
+   "id": "carga-planilla",
+   "titulo": "Cargar las seccionales desde la planilla",
+   "texto": [
+    "La ficha de «Seccionales» (EST-01) tiene un botón: <b>Cargar desde la planilla</b>. Abre, en la misma ficha, un panel con cuatro momentos que se ven de a uno: <b>Qué voy a hacer</b>, <b>Ensayo</b>, <b>Carga</b> y <b>Control</b>. Los números de arriba (1) dicen en cuál se está. «Ir a la pantalla» sigue ahí, por si se prefiere cargar a mano.",
+    "<b>Momento 1: qué voy a hacer.</b> El panel explica qué hace y qué columnas lleva la planilla, cuáles son obligatorias y un ejemplo de cada una. Solo el nombre es obligatorio, y <b>no hace falta que las columnas se llamen igual ni vengan en este orden</b>: el ensayo las reconoce por la cabecera. <b>Descargar el modelo</b> (2) baja un archivo con las columnas listas. Después se elige el archivo de la planilla (3) o se pega el texto (4). Se acepta CSV: si la planilla es de Excel, se guarda como «CSV». Las opciones (5) dicen qué hacer con las seccionales que ya existen (por defecto, nada) y si una fila llamada «Sede Central» se marca sola como tal.",
+    "<b>Momento 2: ensayo.</b> Al tocar <b>Ensayar</b> se lee la planilla y se muestra qué pasaría, pero <b>no se guarda nada</b>: el cartel naranja (1) lo repite. Cuatro cifras (2): <b>válidas</b> (entran), <b>dudosas</b> (entran, pero con algo para mirar), <b>rechazadas</b> (no entran) y <b>ya existen</b> (el sistema reconoce el nombre, sin mirar mayúsculas ni acentos, y no las toca). Cada cifra es un filtro. La tabla (3) muestra, por fila, el nombre, el domicilio, si tiene ubicación y qué se haría con ella.",
+    "<b>Las columnas de la planilla.</b> En este ejemplo la planilla trae las cabeceras «a su manera»: «Delegación» en lugar de «Nombre», «Sede», «Altura», «CP», «Secretario»… El ensayo reconoce cada una por su cabecera y lo muestra en <b>Columnas de la planilla</b>: arriba un resumen (1) de cuántas reconoció y cuántas quedan sin usar; en cada fila, la cabecera, tres valores de muestra y el campo al que se asignó (4). La columna «Fuente» no corresponde a ningún campo: queda en «No usar» (2) y se lista aparte (3). Si algo está mal asignado, se cambia el selector y se toca «Volver a ensayar con estas columnas». El «Responsable» de cada seccional también viaja en la planilla.",
+    "En el ejemplo, la UOM de la demo ya tenía ocho seccionales de antes, así que la planilla repite dos: Sede Central y Seccional Rosario ya existen y no se tocan. Seccional San Luis se rechaza: la latitud viene sin el signo menos y cae fuera de la Argentina. Al tocar «Rechazadas» (1) se ve solo esa fila con su motivo y su línea de la planilla (2), para ir a corregirla.",
+    "Las <b>dudosas</b> entran salvo que se dejen afuera. Acá hay tres. Seccional Bahía Blanca trae la ubicación marcada como <b>aproximada</b>: entra, pero el ensayo avisa que hay que confirmarla en el mapa. Seccional Neuquén y Seccional Río Gallegos no traen coordenadas, y eso no impide cargarlas: quedan «sin ubicar» hasta que alguien las ubique en el mapa. Se dejó afuera a Seccional Neuquén tildando «Dejar afuera» (2) y se dejó a las otras dos (3). Para cambiar algo de la planilla, <b>Regresar</b> conserva el archivo y las opciones, y se vuelve a ensayar.",
+    "<b>Pasar al momento 3: la banda ámbar.</b> Con el ensayo hecho, <b>Continuar</b> lleva a la carga, pero el momento 3 es el que escribe en el sistema, y <b>Continuar</b> nunca guarda. Por eso, en este paso el botón <b>Continuar</b> (3) queda apagado y la banda (2) dice «Para continuar: Primero tocá «Cargar»: es lo que escribe en el sistema». El botón <b>Cargar 3</b> (1) está en el panel.",
+    "<b>Momento 3: carga.</b> Antes de escribir, el panel repite las cuentas (1): cuántas se crean, cuántas ya existen, cuántas quedan afuera y cuántas se rechazan. La carga pide <b>dos toques</b>: el primero cambia el botón a «Confirmar la carga» (2) y el segundo la hace. Con «No cargar» (3) se echa marcha atrás. Mientras corre, el botón se bloquea para que no se envíe dos veces. Si el archivo cambió desde el ensayo, la carga se frena y pide ensayar de nuevo.",
+    "<b>Momento 4: control.</b> La carga es de una sola vez: o se escribe todo o no se escribe nada. Al terminar, el panel dice que se hizo y que el control ya corrió (1), con las cifras de lo creado, actualizado, sin tocar y afuera, y lo que ve el control hoy (2): acá hay 11 seccionales y una con alcance total, que es Sede Central. Después viene <b>qué sigue</b> (3): la carga <b>no confirma la tarea</b>, eso lo hace una persona. Y avisa cuántas de las cargadas quedaron sin ubicar: de ubicarlas en el mapa se ocupa la tarea «Seccionales ubicadas en el mapa» (EST-02). <b>Regresar</b> vuelve a la ficha.",
+    "De vuelta en la ficha, el dato «Lista de seccionales» pasó solo a <b>Recibido</b> (1), con la nota «Cargado desde la planilla en XSII», y el aviso de antes desapareció. Aparece el botón <b>Confirmar</b> (2), y el historial (3) deja dos movimientos: la carga, con sus cantidades, y el registro del dato recibido, los dos a nombre de quien los hizo."
+   ],
+   "figuras": [
+    {
+     "archivo": "37-as-paso1",
+     "epigrafe": "Momento 1: el recorrido de los momentos (1), el modelo (2), el archivo (3), el texto pegado (4) y las opciones (5).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "38-as-ensayo",
+     "epigrafe": "Momento 2: el ensayo, con «Nada se guardó todavía» (1), las cuatro cifras (2) y la tabla de filas (3).",
+     "ancho": "full"
+    },
+    {
+     "archivo": "44-as-columnas",
+     "epigrafe": "Las columnas de la planilla: el resumen (1), la columna sin usar (2 y 3) y el selector de campo de cada una (4).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "39-as-rechazada",
+     "epigrafe": "Filtrado por «Rechazadas»: la fila con su motivo.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "40-as-dudosas",
+     "epigrafe": "Las dudosas: una con ubicación aproximada, una que se deja afuera y otra que se carga sin ubicar.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "66-nav-nota",
+     "epigrafe": "Para pasar a la carga, «Continuar» queda apagado (3) y la banda ámbar (2) dice qué falta; el botón «Cargar» (1) está en el panel.",
+     "ancho": "full"
+    },
+    {
+     "archivo": "41-as-confirmar",
+     "epigrafe": "Momento 3: las cuentas y la confirmación en dos toques.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "42-as-control",
+     "epigrafe": "Momento 4: lo que se hizo, lo que dice el control y qué sigue.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "43-as-ficha-despues",
+     "epigrafe": "La ficha después de cargar: dato recibido (1), Confirmar a mano (2) y el historial (3).",
+     "ancho": "full"
+    }
+   ],
+   "recuadro": [
+    "Nunca se borra nada",
+    "La carga solo crea, y actualiza las que ya existen únicamente si se tilda esa opción. No borra seccionales ni les saca el alcance total. Si algo sale mal, la tarea no se da por hecha: el control lo ve y avisa."
+   ]
+  },
+  {
+   "id": "archivo-mesa",
+   "titulo": "El sindicato sube la planilla en la Mesa y XSII la usa",
+   "texto": [
+    "La planilla no hace falta subirla desde la computadora propia: si el sindicato ya subió el archivo a la tarjeta de la Mesa donde se lo pidió, XSII lo ve y lo ofrece. Acá el pedido es el de «Lista de seccionales», con su tarjeta PE0001, y quien sube el archivo es «Carla Demo», una usuaria de prueba del sindicato.",
+    "<b>XSII avisa.</b> En la Guía, dentro de «Se espera del sindicato», aparece <b>Llegó un archivo en PE0001</b> (1) con el botón <b>Ver</b>. Es solo un aviso: no marca nada como recibido por su cuenta.",
+    "<b>La lista de archivos.</b> En la ficha de la tarea, el mismo aviso (1) abre la lista de lo que el sindicato subió a esa tarjeta, con el nombre, el código del archivo (AR000001), quién lo subió y cuándo. Si es el que corresponde, se toca <b>Usar este archivo</b> (2).",
+    "<b>Queda fijado.</b> El archivo pasa a decir <b>En uso</b> y el dato se marca como recibido, a nombre de quien lo eligió. Si el sindicato sube uno corregido más adelante, se puede elegir el nuevo del mismo modo.",
+    "<b>La carga ya lo trae.</b> Al abrir <b>Cargar desde la planilla</b>, el momento 1 muestra la planilla de la Mesa (1) y el botón principal pasa a decir <b>Ensayar con el archivo de la Mesa</b> (2), con el código y el nombre. Subir otro archivo sigue disponible, como alternativa. Desde ahí todo es igual: ensayo sin guardar, carga, control. Cada vez que XSII lee el archivo de la Mesa queda anotada la descarga, a nombre de quien la hizo, como cualquier descarga de la Mesa.",
+    "Esto funciona con las planillas de Seccionales y de Padrón. Los recibos de muestra, que son muchos archivos, se siguen subiendo desde XSII."
+   ],
+   "figuras": [
+    {
+     "archivo": "57-mesa-guia-llego",
+     "epigrafe": "En la Guía: «Llegó un archivo en PE0001».",
+     "ancho": "med"
+    },
+    {
+     "archivo": "58-mesa-ficha-archivos",
+     "epigrafe": "En la ficha, la lista de archivos de la tarjeta con «Usar este archivo».",
+     "ancho": "med"
+    },
+    {
+     "archivo": "59-mesa-en-uso",
+     "epigrafe": "El archivo elegido queda «En uso» y el dato, recibido.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "60-mesa-usar-archivo",
+     "epigrafe": "La carga asistida con la planilla de la Mesa (1) y el botón para ensayar con ella (2).",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "pedir",
+   "titulo": "Pedir un dato al sindicato, a mano",
+   "texto": [
+    "Algunas tareas necesitan algo que solo el sindicato tiene. Acá, «Recibos de muestra» necesita los recibos que va a entregar el sindicato. Mientras faltan, la tarea queda <b>Esperando un dato</b> y la ficha muestra una banda amarilla titulada <b>Se espera del sindicato</b> (1), con el dato o archivo y la leyenda «Todavía no se pidió». Cuando ya llegó todo, la misma banda pasa a llamarse «Lo que llegó del sindicato».",
+    "La banda ofrece tres botones: <b>Ya llegó</b> (el dato o archivo ya está), <b>Ya lo pedí</b> (2) (se lo pidió al sindicato por otro medio) y <b>Pedirlo en la Mesa</b> (crea el pedido desde XSII, se ve más adelante). Una línea de ayuda debajo recuerda qué hace cada uno.",
+    "Con <b>Ya lo pedí</b>, XSII permite enlazar el pedido con la tarjeta de la Mesa donde se pidió (el campo marcado en la segunda captura) y escribir una nota.",
+    "Al guardar, el dato queda como <b>pedido</b> («Pedido hoy»), con la tarjeta enlazada, quién lo pidió y cuándo. Así no hay que acordarse de a quién se le reclamó. Desde ahí se puede <b>Ya llegó</b>, <b>Borrar la marca</b> (vuelve a «Todavía no se pidió») o <b>Reclamar en la Mesa</b>."
+   ],
+   "figuras": [
+    {
+     "archivo": "04-rec01-falta",
+     "epigrafe": "«Recibos de muestra» espera un dato: figura como «Todavía no se pidió» (1) y ofrece «Ya lo pedí» (2).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "06-rec01-form-pedido",
+     "epigrafe": "Se registra el pedido y se enlaza con la tarjeta PE0003 de la Mesa.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "07-rec01-pedido",
+     "epigrafe": "Después de guardar, el dato queda pedido y enlazado (1).",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "preguntame",
+   "titulo": "«Preguntame»: una pregunta sobre lo que se está mirando",
+   "texto": [
+    "«Preguntame» es un asistente que responde dudas sobre el punto donde se está parado. Es un botón amarillo grande que está siempre arriba y a la vista. Aparece en tres lugares: bajo el título del paso en la Guía (1), en la cabecera de la ficha de cada tarea y en el Mapa.",
+    "<b>No es un chat.</b> Se hace una pregunta por vez, sobre ese punto, y no recuerda las anteriores. Si se hace otra, la respuesta nueva reemplaza a la vieja.",
+    "<b>Solo lee y no cambia nada.</b> Mira el tablero (tareas, estados, qué frena qué, el registro y el detalle de los controles) y contesta con eso. No ve datos de afiliados ni recibos. Los números que dice salen del tablero, y si una respuesta trae una cifra que no está ahí, el sistema la descarta y muestra un texto fijo en su lugar.",
+    "Para empezar, se toca <b>Preguntame</b> (1). Se despliegan unas preguntas sugeridas (2) y un campo para escribir la propia (3). Tocar una sugerida la manda enseguida."
+   ],
+   "figuras": [
+    {
+     "archivo": "23-pm-guia-abierto",
+     "epigrafe": "«Preguntame» abierto en la Guía: botón, preguntas sugeridas y campo para escribir.",
+     "ancho": "full"
+    },
+    {
+     "archivo": "24-pm-guia-respuesta",
+     "epigrafe": "La respuesta (1) nombra a las tareas con su código, y cada código es un enlace a su ficha (2). La línea chica (3) avisa que esta respuesta es simulada.",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "pm-ficha",
+   "titulo": "«Preguntame» en una ficha, con una pregunta escrita a mano",
+   "texto": [
+    "En la ficha de una tarea, «Preguntame» queda en la cabecera, bajo el título, y habla de esa tarea. Las sugeridas cambian: «¿Qué falta para terminarla?», «¿Qué la frena?», «¿Qué se destraba cuando esté hecha?».",
+    "También se puede escribir una pregunta propia. Acá se le preguntó a «Padrón cargado» (PAD-02) «¿Qué la frena hoy?» (1). La respuesta (2) dice que la frenan Seccionales y Padrón recibido, en ese orden, con los códigos como enlaces."
+   ],
+   "figuras": [
+    {
+     "archivo": "26-pm-ficha-escrita",
+     "epigrafe": "Una pregunta escrita a mano en la ficha de «Padrón cargado».",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "pm-mapa",
+   "titulo": "«Preguntame» en el Mapa",
+   "texto": [
+    "En el Mapa, «Preguntame» aparece en el cuadro de la tarea elegida (1) y contesta sobre su camino. Las sugeridas son «¿Qué falta para destrabarla?» y «¿Cuál es el camino más corto hasta acá?».",
+    "Acá se tocó la segunda sobre «Padrón cargado» y la respuesta (2) recorre las tareas que hay que resolver antes, en orden."
+   ],
+   "figuras": [
+    {
+     "archivo": "27-pm-mapa",
+     "epigrafe": "«Preguntame» en el Mapa, con la respuesta sobre el camino hasta «Padrón cargado».",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "pm-reclamo",
+   "titulo": "Cuando el asistente propone un reclamo",
+   "texto": [
+    "Hay un caso donde «Preguntame» hace algo más que explicar. En la ficha de «Padrón recibido» (PAD-01), la planilla del padrón todavía falta y la banda <b>Se espera del sindicato</b> (1) muestra el dato con un botón <b>Pedirlo en la Mesa</b> (2). Si se pregunta «¿Qué falta para terminarla?», el asistente contesta y además <b>propone</b> un reclamo para pedírselo al sindicato.",
+    "La propuesta aparece como una tarjeta armada, con título y texto (2). <b>No se crea nada todavía.</b> Es lo único que el asistente puede hacer, y siempre lo revisa una persona. Hay dos botones: <b>Crear en la Mesa</b> (3) o <b>Descartar</b> (4).",
+    "El texto se puede corregir antes de confirmar. Acá se le sumó una frase al pedido.",
+    "Al tocar <b>Crear en la Mesa</b>, XSII crea una tarjeta de tipo Pedido en la Mesa, dirigida al sindicato, deja el dato como <b>pedido</b> con esa tarjeta enlazada y anota el movimiento en el registro. Arriba aparece un aviso (1) con el enlace a la tarjeta nueva, y la banda del dato (2) ya figura como «Pedido hoy», con su tarjeta PE0004.",
+    "Del otro lado, el sindicato ve la tarjeta en la Mesa como cualquier pedido del equipo, con el texto que se confirmó."
+   ],
+   "figuras": [
+    {
+     "archivo": "04-pad01-falta",
+     "epigrafe": "«Padrón recibido» espera la planilla. La banda (1) ofrece «Pedirlo en la Mesa» (2).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "28-pm-propuesta",
+     "epigrafe": "La respuesta (1) viene con una propuesta de reclamo (2) que se confirma (3) o se descarta (4).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "29-pm-propuesta-editada",
+     "epigrafe": "El texto se puede corregir antes de crearlo.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "30-reclamo-creado",
+     "epigrafe": "El aviso con el enlace a la tarjeta (1) y el dato ya pedido y enlazado (2).",
+     "ancho": "full"
+    },
+    {
+     "archivo": "31-mesa-tarjeta-nueva",
+     "epigrafe": "La tarjeta PE0004 vista en la Mesa de implementación, con el texto del reclamo.",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "pm-limites",
+   "titulo": "Cuando «Preguntame» no puede responder",
+   "texto": [
+    "<b>Una pregunta demasiado corta.</b> Hace falta escribir entre 3 y 300 caracteres. Con menos, la pantalla avisa en rojo (2) y no consulta nada.",
+    "<b>Demasiadas preguntas seguidas.</b> Cada persona del equipo puede hacer un número limitado de preguntas por hora. Pasado ese tope, XSII no responde y avisa cuánto falta para volver a preguntar. Todo lo demás de la pantalla sigue funcionando.",
+    "<b>Respuesta que no se puede dar.</b> Si la respuesta no pasa los controles (por ejemplo, trae una cifra que no figura en el tablero), en su lugar aparece un texto fijo: «No pude responder eso con los datos del tablero. Probá con otra pregunta o mirá la ficha de la tarea.»",
+    "<b>Sin IA configurada.</b> Si el entorno no tiene la clave de la IA, el botón «Preguntame» queda apagado y dice por qué. La Guía, el Tablero, el Mapa, los controles y el reclamo manual siguen andando igual."
+   ],
+   "figuras": [
+    {
+     "archivo": "25-pm-pregunta-corta",
+     "epigrafe": "Con una pregunta de dos letras, la pantalla pide escribir un poco más (2).",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "demorado",
+   "titulo": "Cuando el pedido se demora",
+   "texto": [
+    "Si un dato está pedido hace dos días o más, la Guía lo marca como <b>demorado</b> en el panorama (1) y dice cuántas tareas frena. Debajo hay un botón <b>Reclamar en la Mesa</b> (2).",
+    "Aviso: en el tutorial la demora está simulada. Se atrasó a mano la fecha del pedido para que figure con tres días."
+   ],
+   "figuras": [
+    {
+     "archivo": "08-guia-demorado",
+     "epigrafe": "El aviso de dato demorado en la Guía, con su botón para reclamar. La demora está simulada.",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "reclamar-aviso",
+   "titulo": "Reclamar sin el asistente",
+   "texto": [
+    "No hace falta preguntarle al asistente para reclamar. «Reclamar en la Mesa» abre el mismo formulario, con un borrador que arma el sistema (sin IA). Se puede usar desde el aviso de demorados o desde la ficha de la tarea, en el dato que falta o está pedido.",
+    "Como este dato ya tiene una tarjeta abierta en la Mesa (PE0004), el reclamo no crea una tarjeta nueva: <b>va como respuesta en esa misma tarjeta</b> (2). El formulario lo dice y no pide título. Se revisa el texto (1) y se toca <b>Responder en la tarjeta</b> (3). Mientras el formulario está abierto, la banda ámbar del pie avisa que primero hay que crear el pedido o volver con Regresar para descartarlo.",
+    "Para que no se manden dos reclamos por error, el mismo dato no se puede reclamar dos veces en menos de un minuto. Si se intenta, el formulario avisa en rojo (captura de abajo). Pasado el minuto, se envía.",
+    "Al terminar, el aviso verde confirma que se agregó el reclamo a la tarjeta, y en el registro queda «Volvió a reclamar el dato». En la Mesa, la tarjeta suma un segundo mensaje."
+   ],
+   "figuras": [
+    {
+     "archivo": "32-reclamo-respuesta-form",
+     "epigrafe": "El formulario en modo respuesta: borrador (1), tarjeta donde va (2) y botón (3); abajo, la banda ámbar de la barra.",
+     "ancho": "full"
+    },
+    {
+     "archivo": "33-reclamo-muy-seguido",
+     "epigrafe": "Dos reclamos seguidos: el sistema pide esperar un minuto (1).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "35-reclamo-respuesta-hecho",
+     "epigrafe": "Después del minuto, el reclamo se envía y el aviso lo confirma (1).",
+     "ancho": "full"
+    },
+    {
+     "archivo": "34-mesa-tarjeta-respondida",
+     "epigrafe": "En la Mesa, la tarjeta PE0004 con el reclamo agregado como segundo mensaje.",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "recibido",
+   "titulo": "Llegó el dato: «Ya llegó»",
+   "texto": [
+    "Cuando el sindicato entrega la planilla, se toca <b>Ya llegó</b>. El dato pasa a «Recibido» (2), la banda deja de llamarse «Se espera del sindicato» para llamarse «Lo que llegó del sindicato» y la tarea deja de estar <b>Esperando un dato</b>: ahora la chapa dice <b>«Lista: falta que alguien la confirme»</b> (1), porque alguien tiene que mirar la planilla y afirmar que coincide con el total declarado.",
+    "Todo queda anotado en el historial de la tarea, con el nombre de quien lo hizo y la hora."
+   ],
+   "figuras": [
+    {
+     "archivo": "09-pad01-recibido",
+     "epigrafe": "El dato figura como recibido (2) y la tarea ya no espera un dato: falta que alguien la confirme (1).",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "confirmar",
+   "titulo": "Confirmar una tarea",
+   "texto": [
+    "Algunas tareas no se pueden calcular del todo: una persona tiene que afirmar algo, como «llegó la planilla con su total declarado». Esas llevan el botón <b>Confirmar</b>. Al tocarlo queda registrado quién confirmó y cuándo, y la tarea pasa a Hecha (1) con la decisión a la vista (2), en el bloque plegado «Decisiones activas» (acá abierto).",
+    "Si alguien se adelanta, XSII no deja confirmar y explica por qué. Mientras el dato no esté registrado como recibido, la ficha dice <b>«Primero marcá que llegó el dato o archivo del sindicato.»</b> (1) y el botón Confirmar no aparece. Si la tarea tiene observaciones (por ejemplo, un total que no coincide), confirmar pide un segundo toque."
+   ],
+   "figuras": [
+    {
+     "archivo": "05-pad01-confirmar-error",
+     "epigrafe": "Si falta el dato, XSII avisa qué hay que hacer antes de confirmar.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "10-pad01-confirmada",
+     "epigrafe": "La tarea confirmada: queda Hecha y con su constancia.",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "carga-padron",
+   "titulo": "Cargar el padrón desde la planilla",
+   "texto": [
+    "La tarea «Padrón cargado» (PAD-02) usa el mismo panel de los cuatro momentos, con otras columnas. Una diferencia: <b>la carga exige que las tareas previas estén resueltas</b> («Seccionales» y «Padrón recibido»). Si todavía no lo están, el panel lo avisa ya en el momento 1, para no hacer todo el ensayo y enterarse al final. El ensayo, en cambio, se puede hacer igual. Acá se confirmó primero «Seccionales» y recién después se abrió la carga del padrón.",
+    "<b>Alcanza con el CUIL y el nombre.</b> Es la regla de XSII: si falta la provincia o la localidad, la persona entra igual, <b>sin domicilio</b>, y queda marcada «Falta domicilio»; si falta el mail, entra igual y queda marcada «Falta mail». Esos datos se completan después, desde el panel del sindicato. (La «Alta masiva» del panel del sindicato sigue exigiendo provincia y localidad: es otra puerta, con otra regla.)",
+    "<b>Momento 1.</b> Se elige la planilla (2) y, si se quiere, se escribe el <b>total declarado</b> por el sindicato (4): cuántos afiliados dice tener. La opción «Dejar afuera las de seccional desconocida» (3) decide qué pasa con quien nombra una seccional que no existe: por defecto entra sin seccional y queda dudosa. La tabla de arriba (1) lista los campos que se reconocen; sin el CUIL ni el nombre no hay carga. Un DNI de 7 u 8 dígitos no sirve como identificación. El tope es de 20.000 filas y 5 MB por planilla: un padrón más grande se parte en varias.",
+    "<b>Columnas «como vienen».</b> La planilla del ejemplo trae «Apellido y Nombre», «CUIL», «Delegación», «Fecha de ingreso», «CP»… y una columna «Contacto». El ensayo reconoce casi todo solo, pero «Contacto» no le dice nada y queda en «No usar» (2). En «Columnas de la planilla» (1) se cambia el selector de esa columna (3) a «Mail» y se toca <b>Volver a ensayar con estas columnas</b> (4). Si se quita una columna obligatoria, la pantalla dice cuál falta y no deja seguir hasta elegirla.",
+    "<b>Momento 2: el ensayo.</b> Se leyeron 13 filas (1): 9 válidas, 3 dudosas y 1 rechazada. Un aviso (2) cuenta cómo quedaría el padrón comparado con el total declarado. Debajo, <b>por qué quedaron así</b> (3): cada motivo con su cantidad y las primeras líneas. Las dos primeras dudosas nombran una seccional que no existe, «Seccional Bariloche»; la tercera es una persona a la que le falta la localidad: <b>ya no se rechaza</b>, entra sin domicilio, marcada «Falta domicilio». La rechazada es un CUIL cuyo dígito verificador no cierra. Tocar un motivo filtra la tabla (4). Con planillas grandes, la tabla muestra solo las primeras 300 filas con problema, pero las cifras de arriba cuentan todas.",
+    "Al tocar «Rechazadas» (1) se ve la fila con su motivo y su línea. Esa no entra: hay que corregirla en la planilla y volver a ensayar. Las dudosas entran, con lo que les falte, salvo que se dejen afuera.",
+    "<b>Momentos 3 y 4.</b> La carga repite las cuentas y pide dos toques, como en Seccionales; <b>Continuar</b> sigue apagado hasta que se toque «Cargar». Al terminar, además de las cifras y el control, aparece la <b>comparación con el total declarado</b> (1): declarado 220, en el sistema 218, diferencia −2. No coincide, y la pantalla lo dice en «Qué sigue» (3) antes de confirmar. El control (2) suma ahora lo que falta completar: cuántos afiliados quedaron <b>sin seccional</b>, <b>sin domicilio (provincia o localidad)</b> y <b>sin mail</b>, cada uno con su frase en «Falta». Como el sistema ya tenía afiliados de antes, esos conteos incluyen a todo el padrón, no solo a la planilla. Igual que antes, la carga <b>no confirma la tarea</b>: lo hace una persona. Una segunda carga de la misma planilla se frena con «No hay nada para cargar»."
+   ],
+   "figuras": [
+    {
+     "archivo": "45-pad-paso1",
+     "epigrafe": "Momento 1 del padrón: los campos (1), el archivo (2), la opción de seccional desconocida (3) y el total declarado (4).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "46-pad-columnas",
+     "epigrafe": "Columnas como vienen: el resumen (1), «Contacto» sin usar (2), el selector para corregirla (3) y el botón para ensayar de nuevo (4).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "47-pad-ensayo",
+     "epigrafe": "El ensayo del padrón: cifras (1), aviso del total (2), motivos (3) y filas con problema (4), entre ellas la que entra sin domicilio.",
+     "ancho": "full"
+    },
+    {
+     "archivo": "48-pad-rechazadas",
+     "epigrafe": "Filtrado por «Rechazadas»: el CUIL inválido, con su línea.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "49-pad-control",
+     "epigrafe": "Después de cargar: la comparación con lo declarado (1), el control con lo que falta completar (2) y qué sigue (3).",
+     "ancho": "med"
+    }
+   ],
+   "recuadro": [
+    "Los datos de la planilla no quedan en el registro",
+    "El movimiento que queda en el historial dice solo cuántas personas se cargaron, actualizaron o quedaron afuera. Los nombres y los CUIL viven únicamente en el padrón."
+   ]
+  },
+  {
+   "id": "leer-recibos",
+   "titulo": "Leer los recibos de muestra",
+   "texto": [
+    "La tarea «Catálogo de conceptos» (REC-04) arma el catálogo de conceptos del sindicato a partir de recibos reales. Necesita que «Recibos de muestra» (REC-01) ya esté confirmada: si no lo está, el panel lo avisa en el primer momento, y se puede leer igual pero no cargar. Acá se confirmó antes.",
+    "<b>Momento 1.</b> En el aviso (1) se ve que esta corrida es de prueba: la lectura es simulada y no usa la IA de verdad. Se eligen o se sueltan los recibos (2): PDF o fotos, hasta 8 MB cada uno; conviene sumar entre 30 y 60 de varios empleadores. Abajo queda la lista (3) y se puede quitar cualquiera. Con <b>Leer</b> (4) empieza la lectura. Para este ejemplo se usaron cinco recibos de empresas inventadas.",
+    "<b>Momento 2.</b> Los recibos se leen de a uno, dos a la vez. Un cartel (1) repite que todavía no se guardó nada. Arriba (2) se ve el avance, «2 de 5», con un botón para <b>Detener</b> (3), y en la lista (4) qué pasó con cada recibo: leído y cuántos conceptos nuevos trajo, leyéndose o en cola. Los conceptos van apareciendo debajo a medida que se leen.",
+    "Cuando termina, la lista dice cuántos recibos no se pudieron leer (2): ese se puede probar de nuevo o dejar. Los demás conceptos quedan agrupados por empresa (4). Arriba hay filtros (3) para ver solo las dudosas, las rechazadas o las descartadas. Las dudosas van primero (5): se parecen a un concepto que ya está, o los recibos no coinciden en el rubro. No se carga ningún recibo ni dato de personas: solo se proponen conceptos."
+   ],
+   "figuras": [
+    {
+     "archivo": "50-rb-paso1",
+     "epigrafe": "Momento 1: aviso de prueba (1), los recibos elegidos (2 y 3) y el botón para leerlos (4).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "51-rb-lectura",
+     "epigrafe": "La lectura en marcha: el aviso de que nada se guardó (1), el avance (2), Detener (3) y el estado de cada recibo (4).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "52-rb-propuestas",
+     "epigrafe": "Terminada la lectura: el recibo que no se pudo leer (2), los filtros (3), los conceptos por empresa (4) y una dudosa arriba (5).",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "revisar-recibos",
+   "titulo": "Revisar y cargar los conceptos",
+   "texto": [
+    "Nada entra al catálogo sin que una persona lo haya mirado. Cada concepto se puede corregir o descartar antes de cargar.",
+    "<b>Corregir.</b> El presentismo (105) se parece a uno que el sindicato ya tiene, «PRESENT» (1), y además la lectura lo tomó como haber no remunerativo porque así lo vio en uno de los recibos. Se cambia el rubro a «Haber remunerativo» (2). Con «Corresponde a» (3) se dice a qué concepto genérico del sindicato equivale, así no queda duplicado. También se puede cambiar la descripción, y en los descuentos, la categoría sindical.",
+    "<b>Descartar.</b> La cuota de un préstamo mutual (1) no es un concepto que le interese al sindicato. Con «Descartar» (2) queda afuera y se puede volver a incluir hasta el momento de cargar. Los rechazados (por ejemplo, un CUIT del empleador que no cierra) se ven pero no se pueden incluir.",
+    "<b>Momento 3.</b> Al avanzar se resume qué se va a cargar: 11 conceptos, uno descartado (1), repartidos por rubro (2). Igual que en las otras tareas, la carga pide dos toques (3): el segundo confirma, y «No cargar» (4) echa marcha atrás. Los conceptos entran ya revisados: no quedan pendientes.",
+    "<b>Momento 4.</b> El panel dice que la carga se hizo (1), cuántos conceptos entraron, cuántos ya estaban y cuántos recibos se leyeron (2), y qué dice el control (3): «Ningún concepto está pendiente de revisión». Como en las demás tareas, la carga <b>no confirma la tarea</b>; en este caso «Qué sigue» (4) dice que la tarea quedó resuelta. Si más adelante se leen otros recibos, los conceptos que ya están no se vuelven a proponer."
+   ],
+   "figuras": [
+    {
+     "archivo": "53-rb-corregir",
+     "epigrafe": "Un concepto dudoso: el aviso de parecido (1), el rubro corregido (2) y «Corresponde a» (3).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "54-rb-descartar",
+     "epigrafe": "Un concepto descartado (1), con la opción de volver a incluirlo (2).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "55-rb-confirmar",
+     "epigrafe": "Momento 3: el resumen (1) y (2), y los dos toques para cargar (3) y (4).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "56-rb-control",
+     "epigrafe": "Después de cargar: cifras (2), control (3) y qué sigue (4).",
+     "ancho": "med"
+    }
+   ],
+   "recuadro": [
+    "Los recibos no se guardan",
+    "De cada recibo solo se miran los conceptos. No queda el recibo ni nombres, CUIL o importes de personas, y el historial de la tarea dice solamente cuántos conceptos se cargaron y cuántos recibos se leyeron."
+   ]
+  },
+  {
+   "id": "error",
+   "titulo": "Un error: completar a mano sin motivo",
+   "texto": [
+    "A veces hay un imprevisto: el logo del sindicato todavía no llegó, pero no conviene frenar el resto. Para eso existe <b>Completar a mano</b>. Pide un motivo, y es <b>obligatorio</b>.",
+    "Si se toca Guardar con el cuadro vacío, aparece el mensaje en rojo (1): «El motivo es obligatorio (al menos 5 caracteres).» No se guarda nada. Hay que escribir qué pasó y volver a guardar."
+   ],
+   "figuras": [
+    {
+     "archivo": "11-bas02-sin-motivo",
+     "epigrafe": "Sin motivo, XSII no deja completar la tarea a mano.",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "a-mano",
+   "titulo": "Una tarea completada a mano",
+   "texto": [
+    "Con el motivo escrito, la tarea pasa a <b>Hecha</b> y queda marcada <b>A mano</b> (1). Cuenta como resuelta y destraba a las que dependen de ella.",
+    "Lo importante: XSII no esconde lo que calcula el sistema. La ficha muestra las dos cosas, cada una en su bloque plegado (acá abiertos). El control (2) sigue diciendo «Incompleta · Falta cargar el logo», y la decisión (3) dice quién la completó a mano, cuándo y por qué. Cualquier usuario del equipo puede hacerlo, y por eso todo queda a la vista.",
+    "Si el imprevisto se resuelve, <b>Deshacer: completada a mano</b> (4) vuelve la tarea a su estado real. Deshacer tampoco borra nada: queda anotado en el registro quién lo deshizo."
+   ],
+   "figuras": [
+    {
+     "archivo": "12-bas02-a-mano",
+     "epigrafe": "La tarea completada a mano: la marca (1), lo que calcula el control (2), la decisión (3) y el botón para deshacer (4).",
+     "ancho": "med"
+    },
+    {
+     "archivo": "13-tablero-a-mano",
+     "epigrafe": "En el Tablero, el filtro «Completadas a mano» (1) lista todas con su marca (2).",
+     "ancho": "full"
+    },
+    {
+     "archivo": "14-bas02-deshecha",
+     "epigrafe": "Después de deshacer, la tarea vuelve a su estado real y el registro lo anota.",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "no-aplica",
+   "titulo": "Declarar «no aplica» y posponer",
+   "texto": [
+    "Si una tarea no corresponde a este sindicato, se declara <b>No aplica</b>, también con motivo (1). Sale del conteo del avance, y la ficha lo dice. Se puede revertir con <b>Volver a aplicar</b> (2). Las tareas de un módulo que el sindicato no contrató ya vienen como «no aplica» solas.",
+    "Si una tarea sí corresponde pero no es el momento, se <b>pospone</b>. Posponer no cambia su estado: solo la saca del Play y de las alternativas para que XSII no la siga proponiendo. Para volver a verla, se toca <b>Retomar</b>."
+   ],
+   "figuras": [
+    {
+     "archivo": "15-com03-no-aplica-form",
+     "epigrafe": "Declarar que «Beneficios» no aplica, con su motivo.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "16-com03-no-aplica",
+     "epigrafe": "La tarea queda «No aplica» y se puede volver a aplicar.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "17-bas05-pospuesta",
+     "epigrafe": "«Política de registro y canal de mail» pospuesta: marcada (1), y con el botón Retomar (2).",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "tablero",
+   "titulo": "El Tablero",
+   "texto": [
+    "El Tablero es para mirar: todas las tareas, agrupadas (Base, Estructura, Recibos, Padrón, Trámites, Comunicación y Cierre) con su estado y una línea de detalle que dice por qué está así (2).",
+    "Arriba (1) hay filtros por estado, con la cantidad al lado de cada uno. También están los de lo que merece atención: Completadas a mano, Pospuestas, Falta confirmar y Con observaciones. Tocar el nombre de una tarea abre su ficha.",
+    "Encima de los filtros hay una franja plegable, «Panorama del recorrido» (3): el mismo mini mapa de la Guía, con el paso recomendado marcado. Se pliega con un toque. Hitos tiene la misma franja."
+   ],
+   "figuras": [
+    {
+     "archivo": "18-tablero",
+     "epigrafe": "El Tablero con todas las tareas, agrupadas, y la franja del mini mapa (3).",
+     "ancho": "full"
+    },
+    {
+     "archivo": "19-tablero-esperando",
+     "epigrafe": "Filtrado por «Esperando un dato»: lo que depende del sindicato.",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "mapa",
+   "titulo": "El Mapa",
+   "texto": [
+    "El Mapa muestra las dependencias: las tareas en columnas, de las que no necesitan nada a las que dependen de muchas, con flechas en ángulo recto. La flecha va de lo que se necesita a lo que lo necesita.",
+    "Al tocar una tarea se ilumina su camino (2): de qué depende y qué destraba. El resto se atenúa. Una línea roja cortada indica que todavía hay algo que frena. A la derecha (1) está la ficha corta de la tarea elegida, con el botón <b>Abrir la ficha</b>."
+   ],
+   "figuras": [
+    {
+     "archivo": "20-mapa",
+     "epigrafe": "El Mapa con «Padrón cargado» elegido: se ven sus requisitos y lo que destraba.",
+     "ancho": "full"
+    }
+   ]
+  },
+  {
+   "id": "registro",
+   "titulo": "El registro: quién hizo qué",
+   "texto": [
+    "Todo lo que se hace queda registrado: cada pedido, cada recibido, cada confirmación y cada decisión, con quién, cuándo y el motivo. Los registros no se borran ni se editan. Los reclamos hechos en la Mesa también quedan anotados.",
+    "En la Guía, el panorama muestra los <b>últimos movimientos</b> (1). En la ficha de cada tarea, el bloque plegado <b>Historial de la tarea</b> (1; se abre con un toque) junta lo de la tarea y lo de sus datos, del más nuevo al más viejo."
+   ],
+   "figuras": [
+    {
+     "archivo": "21-guia-movimientos",
+     "epigrafe": "Últimos movimientos, en el panorama de la Guía.",
+     "ancho": "chica"
+    },
+    {
+     "archivo": "22-pad01-historial",
+     "epigrafe": "El historial de «Padrón recibido»: pedido, recibido y confirmación.",
+     "ancho": "med"
+    }
+   ]
+  },
+  {
+   "id": "hitos",
+   "titulo": "Los hitos de la Mesa",
+   "texto": [
+    "El plan de la Mesa tiene <b>hitos</b>: los logros que el sindicato ve, como «Recibos de muestra recibidos». XSII los junta con las tareas en una pestaña, <b>Hitos</b>, junto a Guía, Tablero y Mapa. Los hitos de este ejemplo son los del plan de referencia, cargados en el proyecto de prueba.",
+    "<b>La vista.</b> Arriba (1) se lee cuántos hitos están para marcar, cuántos ya están hechos y cuántos tienen tareas asociadas. Debajo, los hitos van agrupados por fase (3): cada fase se abre con un toque. Un hito sin tareas dice «Sin tareas».",
+    "<b>Asociar.</b> Un hito se asocia a una o varias tareas: «Asociar tareas» elige una, y el botón <b>Asociar todas las tareas sugeridas</b> (2) acepta de una vez las que XSII propone según lo que dice el hito (por ejemplo, el de recibos de muestra con la tarea «Recibos de muestra»). Las sugerencias son solo una propuesta: no se asocia nada hasta que se acepta, y cada asociación se puede retirar con la cruz que está al lado de la tarea.",
+    "<b>Para marcar.</b> Cuando todas las tareas de un hito están hechas, XSII lo sube a una lista aparte: <b>hitos listos para marcar como hechos en la Mesa</b> (1). Cada uno muestra la etiqueta «Listo para marcar» (2), el motivo (3: qué tareas están hechas) y el botón <b>Marcar como hecho en la Mesa</b> (4). Una tarea declarada «no aplica» no frena al hito.",
+    "<b>Marcar.</b> XSII propone y <b>una persona del equipo es quien marca el hito</b>: nunca lo hace solo, porque el sindicato ve esos hitos y alguien tiene que responder por cada uno. Por eso el botón pide un segundo toque (1), con «No marcar» al lado para arrepentirse.",
+    "<b>Cómo queda.</b> Aparece el aviso «Quedó hecho en la Mesa» (1), los contadores se actualizan (2) y el hito sale de la lista de los que están para marcar (3). En la Mesa figura hecho a nombre de quien lo marcó y en el registro de XSII queda anotado. Si hubo un error, desmarcarlo se hace en la Mesa, no desde XSII."
+   ],
+   "figuras": [
+    {
+     "archivo": "62-hitos-vista",
+     "epigrafe": "La pestaña Hitos: contadores (1), el botón para asociar las sugeridas (2) y las fases (3).",
+     "ancho": "full"
+    },
+    {
+     "archivo": "63-hitos-para-marcar",
+     "epigrafe": "Tres hitos con todas sus tareas hechas, listos para marcar.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "64-hitos-segundo-toque",
+     "epigrafe": "El primer toque pide confirmar.",
+     "ancho": "med"
+    },
+    {
+     "archivo": "65-hitos-hecho",
+     "epigrafe": "Después de marcar: aviso (1), contadores (2) y los hitos que quedan (3).",
+     "ancho": "med"
+    }
+   ]
+  }
+ ],
+ "preguntas": [
+  [
+   "¿Quién puede completar una tarea a mano?",
+   "Cualquier usuario del equipo de Colm3na que entre con su usuario de plataforma, no solo los administradores. Por eso toda tarea completada a mano se ve en el Tablero con su marca, quién y por qué, y hay un filtro para listarlas."
+  ],
+  [
+   "¿Se puede deshacer?",
+   "Sí. El botón «Deshacer» aparece en la ficha mientras la decisión esté activa. Lo puede usar cualquier usuario del equipo, con un motivo opcional. No se borra nada: el registro conserva la decisión original y quién la deshizo."
+  ],
+  [
+   "¿Por qué una tarea figura bloqueada?",
+   "Porque depende de otra que todavía no está resuelta. La ficha dice cuáles y en qué orden conviene resolverlas. Si no se puede esperar, completarla a mano también destraba a las que vienen detrás."
+  ],
+  [
+   "¿Qué pasa si el sindicato no contrató un módulo?",
+   "Las tareas de ese módulo figuran «No aplica» automáticamente, con la aclaración «Módulo X no contratado», y no cuentan para el avance."
+  ],
+  [
+   "¿Por qué una tarea figura «Esperando un dato» si el dato ya está?",
+   "Porque falta registrarlo. Si el sistema ya ve datos cargados, la ficha avisa que nadie marcó que el dato o archivo llegó; con «Ya llegó» se deja constancia."
+  ],
+  [
+   "¿«Continuar» guarda lo que se hizo?",
+   "No. «Continuar» solo navega. Lo que escribe en el sistema (cargar una planilla, confirmar una tarea) tiene su propio botón con confirmación, y cuando el paso siguiente escribe, «Continuar» queda apagado y una banda ámbar dice qué falta."
+  ],
+  [
+   "¿Todas las tareas tienen carga asistida?",
+   "No. Hoy la tienen Seccionales, Padrón y Conceptos desde los recibos de muestra. Las demás se hacen en la pantalla de la aplicación que la ficha indica, y XSII calcula solo si quedaron bien."
+  ],
+  [
+   "¿Qué es «Preguntame»?",
+   "Es un botón que responde una pregunta por vez sobre el punto que se está mirando: el paso recomendado, una tarea o el Mapa. No es un chat y no recuerda lo anterior. Solo lee el tablero y no cambia nada."
+  ],
+  [
+   "¿Puede equivocarse?",
+   "Puede, como cualquier asistente. Por eso las respuestas llevan los códigos de las tareas como enlaces, para verificar en la ficha, y el sistema descarta las respuestas con cifras que no salen del tablero. Ante la duda, manda lo que dice la ficha."
+  ],
+  [
+   "¿De dónde saca los números y los nombres?",
+   "Del mismo tablero que se ve en pantalla: estados, cifras y detalle de los controles, datos pedidos y registro. No ve datos de afiliados ni recibos, y no inventa cifras: si una cifra no está en lo que leyó, la respuesta no se muestra."
+  ],
+  [
+   "¿Cuántas preguntas se pueden hacer?",
+   "Hay un tope por persona y por hora. Si se alcanza, la pantalla avisa cuánto falta para volver a preguntar. Una pregunta demasiado corta no cuenta."
+  ],
+  [
+   "¿El sindicato ve lo que se pregunta?",
+   "No. XSII es una herramienta del equipo de Colm3na y el sindicato no la ve. Lo único que le llega es un reclamo, y solo si alguien del equipo lo revisa y lo confirma: aparece como una tarjeta de la Mesa."
+  ],
+  [
+   "¿El asistente puede crear cosas solo?",
+   "No. Lo único que puede hacer es proponer un reclamo, y nada se crea hasta que se toca «Crear en la Mesa»."
+  ],
+  [
+   "¿Por qué el reclamo se agregó a una tarjeta en vez de crear otra?",
+   "Porque el dato ya tenía una tarjeta abierta en la Mesa. Así el sindicato tiene todo el pedido en un solo lugar."
+  ],
+  [
+   "¿Qué pasa si se carga dos veces la misma planilla?",
+   "Nada se duplica. La segunda vez todas las filas figuran como «ya existen» y el ensayo dice que no queda ninguna fila para cargar. Si se tilda «Actualizar las que ya existen» y nada cambió, tampoco hay nada para cargar."
+  ],
+  [
+   "¿Qué pasa si la planilla tiene otros nombres de columna?",
+   "No pasa nada: el ensayo reconoce las columnas por su cabecera, sin mirar mayúsculas ni acentos, y las muestra en «Columnas de la planilla» con tres valores de muestra de cada una. Si una está mal asignada, o no se reconoció, se cambia el selector y se vuelve a ensayar. Una columna sin correspondencia queda en «No usar» y se ignora. Si falta una obligatoria, la pantalla dice cuál y no deja seguir. Una columna de DNI no sirve como identificación: hace falta el CUIL de 11 dígitos."
+  ],
+  [
+   "¿Se puede cargar el padrón sin domicilio o sin mail?",
+   "Sí, en XSII alcanza con el CUIL válido y el nombre. La persona entra marcada «Falta domicilio» o «Falta mail» y el control cuenta cuántas quedan así, para completarlas después. La «Alta masiva» del panel del sindicato mantiene su propia regla: exige provincia y localidad."
+  ]
+ ],
+ "viene": [
+  [
+   "Próximas tareas asistidas",
+   "Las demás tareas que se puedan asistir con el mismo método de los cuatro momentos: explicar, ensayar sin guardar, cargar con confirmación y controlar."
+  ],
+  [
+   "Recibos de muestra desde la Mesa",
+   "Poder usar también los recibos de muestra que el sindicato sube a la Mesa, que son muchos archivos, sin volver a subirlos desde XSII."
+  ]
+ ]
+}

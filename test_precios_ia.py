@@ -14,6 +14,7 @@ Lo que se verifica acá, en orden de importancia:
 Correr con: .venv/Scripts/python.exe -m pytest test_precios_ia.py -q
 """
 import json
+import documentos_muestra
 import os
 from types import SimpleNamespace
 
@@ -26,6 +27,8 @@ import precios_ia
 import rag
 import asistente
 import asistente_tramites_ia
+import escalas_lectura
+from xsii.proyectos.colm3na import herramientas as xsii_herramientas
 from db import Sindicato, Trabajador, UsoIA
 from modulos import MODULOS_INICIALES
 import main
@@ -102,6 +105,8 @@ def test_los_defaults_son_las_constantes_de_los_modulos():
     assert precios_ia.USOS["convenio"]["default"] == rag.MODELO_RESPUESTA
     assert precios_ia.USOS["asistente"]["default"] == asistente.MODELO
     assert precios_ia.USOS["asistente_tramites"]["default"] == asistente_tramites_ia.MODELO
+    assert precios_ia.USOS["grilla_salarial"]["default"] == escalas_lectura.MODELO
+    assert precios_ia.USOS["xsii"]["default"] == xsii_herramientas.MODELO
     for uso in precios_ia.USOS:
         assert precios_ia.modelo_valido(precios_ia.default_de(uso)), uso
 
@@ -165,8 +170,9 @@ def test_una_lectura_de_mock_no_aporta_ni_costo_ni_tiempo():
 def test_el_extractor_en_mock_no_inventa_una_duracion(monkeypatch):
     monkeypatch.setenv("MOCK_EXTRACTOR", "1")
     monkeypatch.setenv("MOCK_EXTRACTOR_LATENCIA", "0")
-    _, uso = extractor.extraer(b"x", "image/png")
-    assert uso == {"modelo": "mock", "tokens_entrada": 0, "tokens_salida": 0, "duracion_ms": 0}
+    _, uso = extractor.extraer(documentos_muestra.png(), "image/png")
+    assert uso == {"modelo": "mock", "tokens_entrada": 0, "tokens_salida": 0, "tokens_cache_lectura": 0,
+                   "tokens_cache_escritura": 0, "duracion_ms": 0}
 
 
 # ---------------- 3. el modelo que elige plataforma es el que corre ----------------
@@ -189,7 +195,7 @@ def test_api_leer_usa_el_modelo_que_eligio_plataforma():
     extractor.client.messages.create = lambda **kw: (pedidos.append(kw["model"]),
                                                      _mock_msg(RECIBO, 3333, 111))[1]
     try:
-        r = trab_client.post("/api/leer", files={"archivo": ("r.png", b"fake", "image/png")})
+        r = trab_client.post("/api/leer", files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
         db.set_modelos_ia({"recibos": extractor.MODELO})
@@ -205,11 +211,13 @@ def test_api_leer_usa_el_modelo_que_eligio_plataforma():
 def test_guardar_los_modelos_desde_el_panel():
     r = plataforma_client.post("/plataforma/modelos-ia", data={
         "modelo_recibos": "claude-sonnet-5", "modelo_convenio": "claude-opus-5",
-        "modelo_asistente": "claude-haiku-4-5", "modelo_asistente_tramites": "claude-opus-5"},
+        "modelo_asistente": "claude-haiku-4-5", "modelo_asistente_tramites": "claude-opus-5",
+        "modelo_grilla_salarial": "claude-opus-5-5", "modelo_xsii": "claude-opus-5-5"},
         follow_redirects=False)
     assert r.status_code == 303
     assert db.modelos_ia() == {"recibos": "claude-sonnet-5", "convenio": "claude-opus-5",
-                               "asistente": "claude-haiku-4-5", "asistente_tramites": "claude-opus-5"}
+                               "asistente": "claude-haiku-4-5", "asistente_tramites": "claude-opus-5",
+                               "grilla_salarial": "claude-opus-5-5", "xsii": "claude-opus-5-5"}
     # Dejarlo como estaba para no contaminar los tests de abajo.
     db.set_modelos_ia({uso: precios_ia.default_de(uso) for uso in precios_ia.USOS})
 
@@ -337,7 +345,7 @@ def test_el_banco_de_pruebas_devuelve_la_comparacion_por_linea():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -357,7 +365,7 @@ def test_un_comprobante_de_arca_no_trae_comparacion_por_linea():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "aportes", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("a.png", b"fake", "image/png")})
+            files={"archivo": ("a.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -378,7 +386,7 @@ def test_banco_de_pruebas_compara_dos_modelos_y_registra_el_gasto():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
 
@@ -409,7 +417,7 @@ def test_banco_de_pruebas_no_tumba_la_comparacion_si_un_modelo_falla():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -465,7 +473,7 @@ def test_un_archivo_ilegible_no_gasta_un_credito():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("roto.pdf", b"no-soy-un-pdf", "application/pdf")})
+            files={"archivo": ("roto.pdf", b"%PDF-1.4 roto", "application/pdf")})
     finally:
         extractor._imagen_desde_pdf = original_pdf
         extractor.client.messages.create = original_api
@@ -489,7 +497,7 @@ def test_una_respuesta_cortada_se_explica_y_no_se_pierde_lo_que_costo():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-opus-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
 
@@ -517,7 +525,7 @@ def test_el_esfuerzo_bajo_va_solo_a_los_modelos_que_razonan():
             data={"tipo": "recibo",
                   "modelos": ["claude-opus-5", "claude-sonnet-5",
                               "claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -556,7 +564,7 @@ def test_los_modelos_nuevos_van_con_esfuerzo_bajo():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": nuevos},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -580,7 +588,7 @@ def test_una_lectura_declinada_se_explica_como_tal():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-opus-5-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -594,18 +602,18 @@ def test_una_lectura_declinada_se_explica_como_tal():
 def test_banco_de_pruebas_rechaza_lo_que_no_es_del_catalogo():
     r = plataforma_client.post("/plataforma/probar-modelos",
                                data={"tipo": "recibo", "modelos": ["gpt-lo-que-sea"]},
-                               files={"archivo": ("r.png", b"fake", "image/png")})
+                               files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     assert r.status_code == 422
     r = plataforma_client.post("/plataforma/probar-modelos",
                                data={"tipo": "otra-cosa", "modelos": ["claude-haiku-4-5"]},
-                               files={"archivo": ("r.png", b"fake", "image/png")})
+                               files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     assert r.status_code == 422
 
 
 def test_el_banco_de_pruebas_es_solo_de_plataforma():
     r = anonimo.post("/plataforma/probar-modelos",
                      data={"tipo": "recibo", "modelos": ["claude-haiku-4-5"]},
-                     files={"archivo": ("r.png", b"fake", "image/png")})
+                     files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     assert r.status_code == 403
 
 
@@ -631,3 +639,46 @@ def test_el_signo_solo_no_es_una_diferencia():
     otro = {"lineas": [dict(pos["lineas"][0], importe=-173520.00)]}
     assert extractor.comparar_lineas([("a", pos), ("b", neg)])["distintas"] == 0
     assert extractor.comparar_lineas([("a", pos), ("b", otro)])["distintas"] == 1
+
+
+def test_tercera_pasada_empareja_por_importe_cuando_codigo_y_descripcion_difieren():
+    """Caso real (2026-10-29): la referencia leyó "125-001 TITULO UNIV/TERCER
+    LAUDO(15/91" y los otros cuatro "126-001 TITULO UNIV/TERC.LAUDO15/91".
+    Código Y descripción distintos: ni la primera ni la segunda pasada la
+    emparejaban y salía como dos filas, las dos con "no la leyó". Misma
+    sección y mismo importe, única de cada lado: es la misma línea."""
+    ref = {"lineas": [{"codigo": "125-001", "descripcion": "TITULO UNIV/TERCER LAUDO(15/91 - INCISO A)",
+                       "importe": 563, "tipo": "remuneracion", "seccion": "haberes"},
+                      {"codigo": "100-001", "descripcion": "ADICIONAL POR JEFATURA", "importe": 4590,
+                       "tipo": "remuneracion", "seccion": "haberes"}]}
+    otro = {"lineas": [{"codigo": "126-001", "descripcion": "TITULO UNIV/TERC.LAUDO15/91 - INCISO A)",
+                        "importe": 563, "tipo": "remuneracion", "seccion": "haberes"},
+                       {"codigo": "100-001", "descripcion": "ADICIONAL POR JEFATURA", "importe": 4580,
+                        "tipo": "remuneracion", "seccion": "haberes"}]}
+    c = extractor.comparar_lineas([("haiku", ref), ("sol", otro), ("terra", otro), ("luna", otro)])
+    assert c["total"] == 2, "la línea del título es UNA, no dos"
+    titulo = next(f for f in c["filas"] if f["codigo"] == "125-001")
+    assert titulo["celdas"][1]["valor"] == "remuneracion · haberes · código 126-001"
+    assert not any(cel["falta"] for cel in titulo["celdas"])
+    # Y en las dos filas los otros tres coinciden entre sí: la que se aparta es la referencia.
+    assert all(f["ref_sola"] for f in c["filas"]) and c["contra_referencia"] == 2
+
+
+def test_la_tercera_pasada_no_adivina_si_la_pareja_no_es_unica():
+    """Dos líneas de 563 entre los haberes del mismo lado: no se sabe cuál es
+    cuál, y se dejan como líneas que solo vio cada uno."""
+    ref = {"lineas": [{"codigo": "125-001", "descripcion": "A", "importe": 563, "tipo": "remuneracion", "seccion": "haberes"},
+                      {"codigo": "127-001", "descripcion": "B", "importe": 563, "tipo": "remuneracion", "seccion": "haberes"}]}
+    otro = {"lineas": [{"codigo": "126-001", "descripcion": "C", "importe": 563, "tipo": "remuneracion", "seccion": "haberes"}]}
+    c = extractor.comparar_lineas([("a", ref), ("b", otro)])
+    assert c["total"] == 3
+
+
+def test_ref_sola_exige_dos_que_coincidan_y_no_se_marca_con_dos_modelos():
+    a = {"lineas": [{"codigo": "1", "descripcion": "X", "importe": 10, "tipo": "remuneracion", "seccion": "haberes"}]}
+    b = {"lineas": [{"codigo": "1", "descripcion": "X", "importe": 11, "tipo": "remuneracion", "seccion": "haberes"}]}
+    c = extractor.comparar_lineas([("a", a), ("b", b)])
+    assert c["filas"][0]["difiere"] and not c["filas"][0]["ref_sola"] and c["contra_referencia"] == 0
+    # Con tres, si los dos "otros" no coinciden entre sí, tampoco.
+    c3 = extractor.comparar_lineas([("a", a), ("b", b), ("c", a)])
+    assert not c3["filas"][0]["ref_sola"]

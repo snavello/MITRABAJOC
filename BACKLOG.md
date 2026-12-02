@@ -4,6 +4,57 @@ Anotaciones para no desviar el bloque de trabajo en curso (ver "Backlog
 técnico" en la memoria del proyecto). Cada ítem se tacha o se borra cuando
 se hace.
 
+- [ ] **El ingreso a `/entornos` y `/plataforma` falló desde el celular** (SDN,
+  2026-11-13): desde el 12/11 a las 10:19 los intentos daban «usuario o clave
+  incorrectos» en Pruebas. Diagnóstico de solo lectura (Job de Render): el usuario
+  `snavello` activo, sin vencimiento, sin cambios ni reseteos en `LogPlataforma`, y
+  un ingreso correcto desde la PC el 12/11 a las 21:09. SDN entró escribiendo la
+  mayúscula de la clave a mano e informa que se debió a algo tocado horas antes
+  por un error de ingreso a MercadoPago (Fiesta SUPARA). Pendiente: identificar
+  qué se tocó y si hace falta un cambio (por ejemplo, avisar «revisá mayúsculas»).
+
+- [ ] **Promover a la demo la tanda del 2026-11-06** (SDN, 2026-11-06, guardado
+  para después): en Pruebas quedó verificado por SDN todo lo de ese día
+  (Trabajador 0.59.05, Admin 0.80.02, Plataforma 0.65.13: semáforo con vuelta a
+  ARCA, pantalla que explica los 502, lectura de fotos con pico de 29 MiB y cupo
+  de 2, mapa funcional fuera de memoria, fotos de portada en Apariencia, clave
+  inicial obligatoria con cambio y reseteo, Google para afiliado, empresa y
+  panel con identidad única por CUIL). Antes de `python promover_demo.py`:
+  1. Google Cloud: segundo cliente OAuth «Colm3na Demo» con la URI
+     `https://mitrabajo.onrender.com/ingresar/google/callback`, y cargar
+     `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` en el servicio MITRABAJO-demo
+     (sin eso la demo anda igual, sin el botón de Google).
+  2. Render, MITRABAJO-demo: `MALLOC_ARENA_MAX=2` como en Pruebas.
+  3. Después de promover: correr `achicar_imagenes.py` en la demo (pendiente
+     desde la promoción anterior) y mirar la memoria en reposo a los 5 minutos.
+
+- [ ] **Bitácora de cambios de Reglas** (2026-11-05): en Pruebas las tolerancias
+  de JUBILACION, PAMI y OBRASOCIAL estaban en $ 5.000 y no hay forma de saber
+  quién ni cuándo (`/admin/formula` no deja registro). Registrar quién, cuándo y
+  qué valor anterior en cada alta, edición o borrado de una regla.
+
+- [ ] **Un workspace de Anthropic por entorno** (2026-11-05, tanda de La
+  Bancaria): el lote con IA real se cortó en el recibo 376 por el tope de gasto
+  del workspace («workspace API usage limits», se sube en Console → Settings →
+  Workspaces → Limits). Si Pruebas y producción comparten workspace, el tope de
+  una prueba corta la lectura de recibos de los afiliados reales. Separar la
+  clave de cada entorno en su propio workspace, con su tope.
+
+- [ ] **El lote bancario debería esperar la alerta `cuil_impreso_invalido`**
+  (2026-11-05): `carga/lote_bancaria.py` espera solo el veredicto OK en las filas
+  `CUIL_DV_INVALIDO`; desde Trabajador 0.58.01 la app además emite esa alerta y el
+  lote tendría que verificarla en esa fila (y `test_lote_bancaria.py` cubrirlo).
+
+- [x] **Tope de peso para logos e imágenes al subirlas** (SDN, 2026-11-05,
+  pruebas de rendimiento de La Bancaria): HECHO el mismo día. `imagenes.py` achica
+  toda imagen en el servidor al subirla (PR #216, Trabajador 0.58.09, Admin
+  0.77.07, Plataforma 0.65.07) y `achicar_imagenes.py` regulariza lo ya cargado
+  (PR #215). Se resolvió con un tope de LADO por tipo y webp, no con un tope de
+  bytes como proponía el ítem original (150/300 KB): los 100/150/400 KB son solo el
+  peso objetivo con el que el script decide qué filas tocar. Detalle en
+  HISTORIAL.md, «Toda imagen se achica al subirla: topes por tipo». Falta correr el
+  script en la Demo (con la próxima promoción).
+
 - [ ] **Trámites: seis brechas verificadas contra el código** (2026-10-16,
   Parte 2 del cierre del Asistente de trámites, aprobadas por SDN; las
   mismas seis viven en `BRECHAS` de `asistente_tramites.py` cuando exista,
@@ -27,13 +78,11 @@ se hace.
      equivalente de cada una (jpg↔jpeg, tif↔tiff) al comparar en las dos
      rutas de envío y al armar el `accept` del navegador, sin tocar lo
      guardado; la ayuda del constructor lo dice.
-  4. **Exportar trámites con sus respuestas** (mediano): no hay CSV de
-     trámites; `dashboard.explorador_tramites` devuelve expediente, fecha,
-     seccional, tipo, estado y días, y las respuestas solo se ven de a
-     una en el modal "Ver". Una ruta por tipo con una columna por campo,
-     dentro del alcance de seccional y área del operador, registrando
-     cada descarga como hace Encuestas (nombres y DNI de familiares son
-     dato sensible).
+  4. ~~**Exportar trámites con sus respuestas**~~ **HECHO el 2026-10-28**
+     (Admin 0.75.01): `GET /admin/tramites/listado.csv` desde la bandeja
+     de Trámites, una columna por campo, dentro del alcance de seccional y
+     área del operador, con cada descarga registrada en `DescargaListado`
+     (`test_listado_tramites.py`). Salió de `BRECHAS` del asistente.
   5. **Opciones que dependen de otra respuesta** (mediano, prioridad
      baja): `validaciones_tramite.TIPOS_VALIDABLES = ("numero", "fecha")`
      y `reglas_saneadas` descarta una regla si los dos campos no son del

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-tema="{{ apariencia.tema if apariencia else 'laguna' }}" data-paleta="{{ apariencia.paleta if apariencia else 'colm3na' }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
@@ -19,22 +19,143 @@
 <script src="/static/vendor/leaflet/leaflet.js?v={{ sello_static('vendor/leaflet/leaflet.js') }}"></script>
 <script src="/static/mapa.js?v={{ sello_static('mapa.js') }}"></script>
 <script src="/static/modales.js?v={{ sello_static('modales.js') }}"></script>
+<script defer src="/static/flota.js?v={{ sello_static('flota.js') }}"></script>
+{% from "_paleta_legible.html" import variables_legibles %}
 <style>
   :root {
     --marca-base: {{ marca.color_base }};
     --marca-primario: {{ marca.color_primario }};
     --marca-acento: {{ marca.color_acento }};
     --marca-apoyo: {{ marca.color_secundario }};
+    {#- Los derivados ya corregidos para que se lean (temas.paleta_legible). #}
+    {{ variables_legibles('marca', marca.color_base, marca.color_primario, marca.color_acento, marca.color_secundario) }}
   }
   body { min-height: 100vh; }
   body.oscuro { background: radial-gradient(circle at 30% -10%, color-mix(in srgb, var(--marca-primario) 55%, var(--marca-base)) 0%, var(--marca-base) 46%); }
-  body.claro { background: var(--papel); }
   .pt-aviso { margin-top: 18px; }
   .fila-hola { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .hola { font-family: var(--fuente-display); font-weight: 700; font-size: 30px; letter-spacing: .002em;
     color: var(--sobre-base); margin-top: 6px; }
-  body.claro .hola { color: var(--tinta); }
   .hola em { font-style: normal; color: var(--marca-acento); }
+
+  /* ---------- Estructura común de la portada (PLAN_TEMAS.md, bloque 4) ----------
+     Vale para los dos modelos y es lo que se ve si un modelo todavía no tiene
+     su hoja (static/temas/<modelo>-portada.css). Pautas de SDN: Inicio no va
+     en la portada y Salir va arriba, quieto, con su rótulo; la portada no muestra
+     diferencias ni faltantes; Mis recibos baja de peso; la última noticia va
+     como nota de tapa; los accesos en un orden fijo. */
+  .pt-gremio { position: relative; }
+  .pt-gremio-media { display: none; }
+  .pt-gremio-hola { position: relative; z-index: 1; max-width: 1320px; margin: 0 auto; padding: 22px 15px 0; }
+  @media (min-width: 900px) { .pt-gremio-hola { padding: 26px 26px 0; } }
+  /* La fila del saludo (2026-10-24): la foto de perfil pegada al «Hola» y, en
+     escritorio, la franja «Tu día» a la derecha, alineada abajo; si no entra,
+     baja debajo del saludo. La estructura de la franja vive en marca.css
+     ("Tu día") y la superficie, en la hoja de cada modelo. */
+  @media (min-width: 900px) {
+    .pt-gremio-hola { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+      column-gap: 28px; row-gap: 16px; }
+    .pt-gremio-hola .fila-hola { flex: 1 1 340px; min-width: 0; justify-content: flex-start; }
+    .pt-gremio-hola .fila-hola > .circulo-acento { order: -1; }
+  }
+  /* La cinta de titulares (solo la dibuja Noticiero): sin su hoja, no se ve. */
+  .pt-tick { display: none; }
+  .pad.pt-cuerpo { padding-top: 0; padding-bottom: 0; }
+  .pt-portada > .pt-sec { margin-top: 0; min-width: 0; }
+  h2.pt-riel-tit { margin: 0 0 12px; }
+  /* Escritorio: Novedades (dos notas de tapa) en la columna ancha; Tus cosas
+     y Beneficios, uno debajo del otro, en el riel. Con una sola tapa la
+     columna ancha quedaba corta y Beneficios tenía que bajar debajo de ella. */
+  @media (min-width: 1040px) {
+    .pt-portada { grid-template-areas: "nov tus" "nov ben"; grid-template-rows: auto 1fr; align-items: start; }
+    .pt-portada:not(:has(.pt-sec-nov)) { grid-template-areas: "tus ben"; grid-template-rows: auto; }
+    .pt-sec-nov { grid-area: nov; } .pt-sec-tus { grid-area: tus; } .pt-sec-ben { grid-area: ben; }
+    .pt-sec-tus .pt-filas { grid-template-columns: 1fr; }
+  }
+
+  /* Las notas de tapa: las dos últimas noticias, grandes, con un filete entre una y otra. */
+  .pt-tapas { display: grid; gap: 0; }
+  .pt-tapa + .pt-tapa { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--linea, rgba(127,127,127,.22)); }
+  .pt-tapa { display: block; width: 100%; text-align: left; border: 0; padding: 0; background: none;
+    font: inherit; color: inherit; cursor: pointer; }
+  .pt-tapa-foto { position: relative; display: block; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden;
+    background: linear-gradient(150deg, var(--marca-base), color-mix(in srgb, var(--marca-primario) 70%, var(--marca-base))); }
+  .pt-tapa-foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    transition: transform .9s cubic-bezier(.22,.61,.36,1); }
+  .pt-tapa:hover .pt-tapa-foto img { transform: scale(1.03); }
+  .pt-tapa.sin-foto .pt-tapa-chip { position: static; display: inline-block; }
+  .pt-tapa-chip { position: absolute; left: 12px; top: 12px; z-index: 1; padding: 3px 10px; border-radius: 99px;
+    background: var(--marca-acento); color: var(--marca-base); font-size: 10.5px; font-weight: 800;
+    letter-spacing: 1px; text-transform: uppercase; }
+  .pt-tapa-f { display: block; margin-top: 12px; font-size: 11px; letter-spacing: .06em; color: var(--marca-acento); }
+  .pt-tapa-t { display: block; margin-top: 4px; font-family: var(--fuente-display); font-weight: 700; font-size: 28px;
+    line-height: 1.08; color: var(--sobre-base); }
+  .pt-tapa-b { display: block; margin-top: 6px; font-size: 13.5px; line-height: 1.5; color: var(--sobre-base-mute); }
+  .pt-tapa-leer { display: inline-flex; align-items: center; gap: 4px; margin-top: 9px; font-size: 13px;
+    font-weight: 650; color: var(--marca-acento); }
+  .pt-tapa-leer svg, .pt-rec-cta svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; fill: none;
+    stroke-linecap: round; stroke-linejoin: round; }
+  /* Auditoría G2-01/G2-02: lámina sin foto, contador y flechas del pie. */
+  .car-sl.sin-foto { display: flex; flex-direction: column; aspect-ratio: auto; min-height: 150px; }
+  .car-sl.sin-foto .car-velo { display: none; }
+  .car-sl.sin-foto .car-txt { position: static; flex: 1; display: flex; flex-direction: column; align-items: flex-start; }
+  .car-sl.sin-foto .car-k { margin-bottom: 12px; }
+  .car-sl.sin-foto .car-k + * { margin-top: auto; }
+  .car-sl.sin-foto .car-t { -webkit-line-clamp: 4; text-shadow: none; }
+  .car-cont { display: none; flex: none; font-family: var(--fuente-num); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .car-pie.muchos .car-cont { display: inline; }
+  .car-pf { display: none; flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; padding: 0;
+    align-items: center; justify-content: center; cursor: pointer; font: inherit; }
+  .car-pf svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; fill: none;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .car-pf-izq svg { transform: rotate(180deg); }
+  .car-punto { position: relative; }
+  @media (max-width: 760px) {
+    .car-marco .car-flecha { display: none; }
+    .car-pf { display: inline-flex; }
+    .car-puntos { display: none; }
+    .car-cont { display: inline; order: 0; margin-right: auto; }
+    .car-barra { order: 1; }
+    .car-pf-izq { order: 2; }
+    .car-pf-der { order: 3; }
+    .car-t { -webkit-line-clamp: 3; }
+  }
+
+  /* Mis recibos, chica y neutra: cuántos verificó este año, nada más. */
+  .pt-rec { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+    gap: 3px 14px; padding: 14px 16px; border-radius: 14px; margin-bottom: 10px;
+    color: var(--sobre-base); text-decoration: none; }
+  .pt-rec-ico { position: absolute; right: -12px; top: -12px; opacity: .08; pointer-events: none; }
+  .pt-rec-ico svg { width: 88px; height: 88px; stroke: currentColor; stroke-width: 1; fill: none; }
+  .pt-rec-k { grid-column: 1 / -1; font-size: 10px; letter-spacing: 1.6px; text-transform: uppercase;
+    font-weight: 700; color: var(--sobre-base-mute); }
+  .pt-rec-t { grid-column: 1; font-size: 16px; font-weight: 650; line-height: 1.25; }
+  .pt-rec-e { grid-column: 1; font-size: 12.5px; line-height: 1.4; color: var(--sobre-base-mute); }
+  .pt-rec-e b { font-weight: 700; color: var(--sobre-base); }
+  .pt-rec-cta { grid-column: 2; grid-row: 2 / span 2; display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 14px; border-radius: 99px; font-size: 12.5px; font-weight: 650; white-space: nowrap;
+    color: var(--marca-acento); border: 1px solid color-mix(in srgb, var(--marca-acento) 45%, transparent); }
+  @media (max-width: 380px) {
+    .pt-rec-cta { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin-top: 8px; }
+  }
+
+  /* Salir, arriba y quieto con su rótulo (sin Inicio: ya estás en el inicio).
+     SDN 2026-10-25: no flota. Va debajo del encabezado, alineado a la derecha
+     de la columna, igual en escritorio y en teléfono. */
+  .pt-sesion { position: static; display: flex; justify-content: flex-end; max-width: 1320px; margin: 0 auto; padding: 12px 15px 0; }
+  .pt-salir { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 17px 0 13px;
+    border-radius: 99px; background: var(--marca-base); color: var(--sobre-base); text-decoration: none;
+    font-size: 13.5px; font-weight: 650; letter-spacing: .02em;
+    border: 1px solid rgba(255,255,255,.14); box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+  .pt-salir svg { width: 18px; height: 18px; stroke: var(--marca-acento); stroke-width: 1.8; fill: none;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .pt-salir:hover { opacity: .9; }
+  .pt-pie { position: relative; z-index: 1; text-align: center;
+    padding: 26px 15px calc(84px + env(safe-area-inset-bottom)); }
+  @media (prefers-reduced-motion: reduce) {
+    .pt-tapa-foto img { transition: none; }
+    .pt-tapa:hover .pt-tapa-foto img { transform: none; }
+  }
 
   /* ---------- Vidrio (tarjetas/filas) + tipografía condensada en
      encabezados de sección -- variantes oscura/clara según body.oscuro/
@@ -47,7 +168,6 @@
 
   .btn-acerca { background: none; border: none; opacity: .5; font-size: 11px; cursor: pointer;
     padding: 6px; color: var(--sobre-base-mute); }
-  body.claro .btn-acerca { color: var(--gris); }
 
   /* ---------- Notificaciones ---------- */
   /* El wrap (no la tarjeta .acceso, que tiene overflow:hidden para el brillo
@@ -140,6 +260,62 @@
   .perfil-guardar-msg { text-align: center; font-size: 12px; color: var(--marca-primario); margin-top: 8px;
     min-height: 15px; }
 
+  /* ---- Apariencia (PLAN_TEMAS.md, bloque 3a) ----
+     Dos tarjetas-radio, una por modelo, con una miniatura hecha solo de CSS.
+     La elegida se marca con el color DEL MODELO (tinte de fondo, borde
+     completo y tilde), nunca con una barra o un corchete de color a un
+     costado (regla de SDN). Los colores de cada miniatura son los del
+     modelo, no la marca del sindicato: muestran cómo se ve el modelo. */
+  .ap-sec { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--linea); }
+  .ap-sec h4 { margin: 0 0 4px; font-family: var(--fuente-display); font-size: 17px;
+    letter-spacing: 1px; text-transform: uppercase; color: var(--marca-primario); }
+  .ap-bajada { font-size: 12.5px; color: var(--gris); line-height: 1.5; margin: 0 0 12px; }
+  .ap-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ap-grupo { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .ap-ops { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ap-op { --ap-color: #0f8f8a; --ap-tinte: #e6f6f4;
+    position: relative; display: flex; flex-direction: column; gap: 8px; cursor: pointer;
+    border: 1.5px solid var(--linea); border-radius: 12px; padding: 8px 8px 11px; background: #fff;
+    transition: border-color var(--mov-rapido, 160ms) ease, background-color var(--mov-rapido, 160ms) ease; }
+  .ap-op[data-tema="noticiero"] { --ap-color: #2b2f7a; --ap-tinte: #eeeef8; }
+  .ap-op input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+  .ap-op:has(input:checked) { border-color: var(--ap-color); background: var(--ap-tinte); }
+  .ap-op:has(input:focus-visible) { outline: 2px solid var(--ap-color); outline-offset: 2px; }
+  .ap-tilde { position: absolute; top: 14px; right: 14px; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--ap-color); display: flex; align-items: center; justify-content: center;
+    opacity: 0; transform: scale(.6); z-index: 1;
+    transition: opacity var(--mov-rapido, 160ms) ease, transform var(--mov-rapido, 160ms) ease; }
+  .ap-tilde svg { width: 12px; height: 12px; stroke: #fff; stroke-width: 3; fill: none; }
+  .ap-op:has(input:checked) .ap-tilde { opacity: 1; transform: scale(1); }
+  .ap-mini { height: 78px; border-radius: 8px; overflow: hidden; position: relative; }
+  /* Laguna: degradé azul → turquesa → verde agua, con una tarjeta clara. */
+  .ap-mini.laguna { background: linear-gradient(160deg, #1f5fbf 0%, #13a3b0 55%, #7fd9c4 100%); }
+  .ap-mini.laguna i { position: absolute; display: block; border-radius: 5px; }
+  .ap-mini.laguna .l1 { left: 9px; top: 10px; width: 44%; height: 7px; background: rgba(255,255,255,.85); }
+  .ap-mini.laguna .l2 { left: 9px; top: 21px; width: 28%; height: 5px; background: rgba(255,255,255,.55); }
+  .ap-mini.laguna .l3 { left: 9px; right: 9px; bottom: 9px; height: 32px; background: #fff;
+    box-shadow: 0 3px 8px rgba(10,40,70,.18); }
+  /* Noticiero: papel marfil, titular índigo grueso y una tira coral. */
+  .ap-mini.noticiero { background: #f7f1e3; border: 1px solid #e8dfca; }
+  .ap-mini.noticiero i { position: absolute; display: block; }
+  .ap-mini.noticiero .n1 { left: 0; right: 0; top: 0; height: 6px; background: #e8664a; }
+  .ap-mini.noticiero .n2 { left: 9px; top: 15px; width: 72%; height: 11px; background: #2b2f7a; border-radius: 1px; }
+  .ap-mini.noticiero .n3 { left: 9px; top: 31px; width: 50%; height: 11px; background: #2b2f7a; border-radius: 1px; }
+  .ap-mini.noticiero .n4 { left: 9px; right: 9px; top: 50px; height: 3px; background: #c9bfa8; }
+  .ap-mini.noticiero .n5 { left: 9px; right: 30%; top: 58px; height: 3px; background: #c9bfa8; }
+  .ap-mini.noticiero .n6 { left: 9px; right: 45%; top: 66px; height: 3px; background: #c9bfa8; }
+  .ap-nombre { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 0 3px;
+    font-family: var(--fuente-display); font-weight: 700; font-size: 16px; letter-spacing: .6px;
+    text-transform: uppercase; color: var(--tinta); }
+  .ap-defecto { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 10.5px;
+    font-weight: 700; letter-spacing: .4px; text-transform: none; color: var(--ap-color);
+    background: var(--ap-tinte); border-radius: 20px; padding: 1px 7px; }
+  .ap-op:has(input:checked) .ap-defecto { background: #fff; }
+  .ap-desc { font-size: 12px; color: var(--gris); line-height: 1.45; padding: 0 3px; }
+  .ap-paleta { font-size: 12px; color: var(--gris); background: var(--papel); border: 1px solid var(--linea);
+    border-radius: 10px; padding: 9px 12px; margin-top: 12px; line-height: 1.5; }
+  @media (max-width: 380px) { .ap-ops { grid-template-columns: 1fr; } }
+
   /* ---- Domicilio con mapa y bloque "Mi seccional" ----
      Móvil primero: el mapa chico son 220px de alto, que entra en una
      pantalla de teléfono sin empujar el botón de guardar fuera de vista. */
@@ -197,45 +373,93 @@
   .overlay-foto-grande img { max-width: 25vw; max-height: 25vh; min-width: 140px; min-height: 140px;
     object-fit: cover; border-radius: 14px; border: 3px solid #fff; }
 </style>
+{# Hoja del modelo (PLAN_TEMAS.md, bloque 4): va DESPUÉS de los estilos de la
+   página para poder pisarlos. Solo para los modelos que ya tienen la suya;
+   el resto se ve con la estructura común de arriba. #}
+{% if apariencia and apariencia.tema in ('laguna', 'noticiero') %}
+<link rel="stylesheet" href="/static/temas/{{ apariencia.tema }}-portada.css?v={{ sello_static('temas/' ~ apariencia.tema ~ '-portada.css') }}">
+{% endif %}
 </head>
-<body class="{{ 'claro' if marca.portada_clara else 'oscuro' }} grano {{ 'grano-clara' if marca.portada_clara else 'grano-osc' }}">
+<body class="oscuro grano grano-osc">
 {% include "_entorno.html" %}
-
-{# Encabezado normalizado: el mismo parcial que el resto de la suite.
-   En la app del afiliado es UNA sola línea -- logo del gremio a la
-   izquierda, Colm3na a la derecha -- y sin nombre de pantalla: no hay rol
-   que poner en la cinta, así que la cinta no existe. Ver _encabezado.html. #}
-{% include "_encabezado.html" %}
-
-<a class="btn-flotante btn-home" href="/app/inicio" title="Inicio" aria-label="Inicio">
-  <svg viewBox="0 0 24 24"><use href="#ic-home"/></svg>
-</a>
-<a class="btn-flotante btn-cerrar" href="/trabajador/salir" title="Salir" aria-label="Salir">
-  <svg viewBox="0 0 24 24"><use href="#ic-x"/></svg>
-</a>
 
 <div class="pt-ambiente" aria-hidden="true">
   <span class="pt-blob b1"></span><span class="pt-blob b2"></span><span class="pt-reticula"></span>
 </div>
 
-<div class="pad">
-  <div class="fila-hola">
-    <div>
-      <div class="hola">Hola, <em>{{ primer_nombre }}</em></div>
-      <div class="pt-hola-baj">{% if mi_seccional %}Seccional {{ mi_seccional.nombre }} · {% endif %}{{ sindicato }}</div>
-    </div>
-    <button class="circulo-acento" onclick="abrirPerfil()" aria-label="Tu perfil" title="Tu perfil">
-      {% if tiene_foto_perfil %}
-      <img id="circulo-foto-perfil" src="/perfil-foto/{{ cuil }}?v={{ range(1, 999999) | random }}" alt="">
-      {% else %}
-      <svg id="circulo-foto-perfil-svg" viewBox="0 0 24 24"><use href="#ic-perfil"/></svg>
-      {% endif %}
-    </button>
+{# ---------- El gremio y la persona (PLAN_TEMAS.md, bloque 4) ----------
+   El encabezado normalizado y el saludo van juntos en una sección: cada
+   modelo decide cómo se ven (en Laguna, la laguna con la foto de portada
+   del sindicato detrás; sin foto, el degradé solo). La foto ya viene en
+   gris de la biblioteca: el color lo pone la hoja del modelo. Sin hoja,
+   la foto no se dibuja y la portada queda como siempre. #}
+<section class="pt-gremio{% if foto_portada %} con-foto{% endif %}" aria-label="Tu gremio">
+  <div class="pt-gremio-media" aria-hidden="true">
+    {% if foto_portada %}{% set pos = ((foto_portada.foco_x or 0.5) * 100) | round(1) ~ '% ' ~ ((foto_portada.foco_y or 0.5) * 100) | round(1) ~ '%' %}
+    {# La normalizada (gris, teñida por el modelo) va siempre que el sindicato
+       no pida full color; la de color se funde encima con la opacidad que
+       eligió (fotos_tema.SATURACIONES, 2026-10-29). #}
+    {% if foto_portada.saturacion < 100 %}<img class="pt-gremio-foto" src="{{ foto_portada.url }}" alt=""
+         style="object-position: {{ pos }};">{% endif %}
+    {% if foto_portada.saturacion > 0 and foto_portada.url_color %}<img class="pt-gremio-foto foto-color" src="{{ foto_portada.url_color }}" alt=""
+         style="object-position: {{ pos }}; --foto-sat: {{ foto_portada.saturacion / 100 }};">{% endif %}{% endif %}
   </div>
+  {# Encabezado normalizado: el mismo parcial que el resto de la suite.
+     En la app del afiliado es UNA sola línea -- logo del gremio a la
+     izquierda, Colm3na a la derecha -- y sin nombre de pantalla. #}
+  {% include "_encabezado.html" %}
+  <div class="pt-gremio-hola">
+    <div class="fila-hola">
+      <div>
+        <div class="hola">Hola, <em>{{ primer_nombre }}</em></div>
+        <div class="pt-hola-baj">{% if mi_seccional %}Seccional {{ mi_seccional.nombre }} · {% endif %}{{ sindicato }}</div>
+      </div>
+      <button class="circulo-acento" onclick="abrirPerfil()" aria-label="Tu perfil" title="Tu perfil">
+        {% if tiene_foto_perfil %}
+        <img id="circulo-foto-perfil" src="/perfil-foto/{{ cuil }}?v={{ range(1, 999999) | random }}" alt="">
+        {% else %}
+        <svg id="circulo-foto-perfil-svg" viewBox="0 0 24 24"><use href="#ic-perfil"/></svg>
+        {% endif %}
+      </button>
+    </div>
+    {# «Tu día» (docs/chat/2026-10-24-pedido-tu-dia.md): la franja de una línea.
+       Hay dos: esta, en escritorio, a la derecha del saludo; la del teléfono va
+       debajo de la tapa. Las llena el script de abajo con /api/tu-dia,
+       después de dibujar la portada; arrancan como un esqueleto del mismo
+       alto para que nada se mueva, y si no llega nada se ocultan. #}
+    {% if 'tu_dia' in modulos %}<aside class="pt-dia pt-dia-esc cargando" aria-label="Tu día"></aside>{% endif %}
+  </div>
+</section>
+{% if 'tu_dia' in modulos %}<aside class="pt-dia pt-dia-tel cargando" aria-label="Tu día"></aside>{% endif %}
 
+{# La cinta de titulares (modelo Noticiero, mockup p147 T1): las noticias y
+   los beneficios vigentes corriendo bajo la tapa, como el zócalo de un
+   noticiero. Solo existe en ese modelo; la segunda vuelta va aria-hidden
+   (es la copia que hace continuo el desplazamiento). #}
+{% if apariencia and apariencia.tema == 'noticiero' and 'noticias' in modulos and noticias %}
+<a class="pt-tick" href="/app?tab=novedades" aria-label="Últimas novedades">
+  <span class="pt-tick-l" aria-hidden="true"><i></i>Último</span>
+  <span class="pt-tick-v"><span class="pt-tick-pista">
+    {%- for vuelta in (0, 1) %}
+    {%- for n in noticias %}<span{% if vuelta %} aria-hidden="true"{% endif %}>{{ n.titulo }} <small class="num">{{ n.fecha_hora }}</small></span>{% endfor %}
+    {%- if 'beneficios' in modulos %}{% for b in beneficios %}<span{% if vuelta %} aria-hidden="true"{% endif %}>{{ b.descripcion or b.rubro }}{% if b.fecha_hasta %} <small class="num">Hasta el {{ b.fecha_hasta | dia }}</small>{% endif %}</span>{% endfor %}{% endif %}
+    {%- endfor %}
+  </span></span>
+</a>
+{% endif %}
+
+{# Inicio NO va en la portada (ya estás en el inicio) y Salir va arriba,
+   quieto, con su rótulo a la vista: un ícono de cruz solo se leía como "cerrar
+   este cartel" (pauta de SDN para los dos modelos). #}
+<nav class="pt-sesion" aria-label="Sesión">
+  <a class="pt-salir" href="/trabajador/salir" title="Salir">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-salir"/></svg><span>Salir</span>
+  </a>
+</nav>
+
+<div class="pad pt-cuerpo">
   {% if aviso_mail %}
-  {# Cuenta de nivel 1 (PLAN_REGISTRO.md, D10): invitación, no bloqueo. Reusa la
-     fila de vidrio de la portada, así que sale bien en las dos variantes. #}
+  {# Cuenta de nivel 1 (PLAN_REGISTRO.md, D10): invitación, no bloqueo. #}
   <a class="pt-fila pt-vid pt-aviso" href="/app/confirmar-mail">
     <span class="pt-pastilla"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
     <span class="pt-fila-txt"><span class="pt-fila-t">Confirmá tu mail para proteger tu cuenta</span>
@@ -244,34 +468,79 @@
   </a>
   {% endif %}
 
-  <div class="pt-dos">
-    <div>
+  {# Tres secciones en el orden en que se leen en el teléfono: Novedades
+     (con dos noticias como notas de tapa), Tus cosas y Beneficios. En
+     escritorio, Novedades ocupa la columna ancha y las otras dos el riel. #}
+  <div class="pt-dos pt-portada">
+    {% if 'noticias' in modulos %}
+    <section class="sec pt-sec pt-sec-nov" aria-labelledby="pt-t-nov">
+      <h2 class="pt-riel-tit" id="pt-t-nov"><span>Novedades</span>{% if noticias %}<a href="/app?tab=novedades">Ver todas</a>{% endif %}</h2>
+      {% if noticias %}
+      {# Las dos primeras noticias (las «On top» y después las más nuevas, ver
+         db.noticias_vigentes) van grandes, como notas de tapa: foto, fecha,
+         título y bajada. Dos y no una: con una sola, la columna de noticias
+         quedaba corta al lado de Tus cosas y Beneficios. Las demás, en
+         «Ver todas»; la tercera que llega es solo para la cinta de Noticiero. #}
+      {# Sin foto, la tapa es tipográfica: una caja vacía en el mejor lugar de
+         la portada parece una pantalla sin terminar. #}
+      {# El chip: «Destacada» en las «On top»; «Lo último» en la más nueva de
+         las demás (la primera sin la marca: las marcadas vienen antes). #}
+      {% set n_top = noticias|selectattr('on_top')|list|length %}
+      <div class="pt-tapas">
+      {% for tapa in noticias[:2] %}
+      {% set chip = 'Destacada' if tapa.on_top else ('Lo último' if loop.index0 == n_top else '') %}
+      <button type="button" class="pt-tapa{% if not tapa.tiene_imagen1 %} sin-foto{% endif %}" onclick="abrirNoticia({{ tapa.id }})">
+        {% if tapa.tiene_imagen1 %}
+        <span class="pt-tapa-foto">
+          {# La normalizada (gris, teñida por el modelo) y, si el sindicato
+             pidió color, la original fundida encima con esa opacidad
+             (fotos_tema.SATURACIONES; a full color, la normalizada no se pide). #}
+          {% if sat_publicaciones < 100 %}<img class="pt-mini" src="/noticia-imagen/{{ tapa.id }}/1/normalizada" alt="">{% endif %}
+          {% if sat_publicaciones > 0 %}<img class="pt-mini foto-color" src="/noticia-imagen/{{ tapa.id }}/1" alt="" style="--foto-sat: {{ sat_publicaciones / 100 }};">{% endif %}
+          {% if chip %}<span class="pt-tapa-chip">{{ chip }}</span>{% endif %}
+        </span>
+        {% elif chip %}<span class="pt-tapa-chip">{{ chip }}</span>{% endif %}
+        <span class="pt-tapa-f num">{{ tapa.fecha_hora }}</span>
+        <span class="pt-tapa-t">{{ tapa.titulo }}</span>
+        {% if tapa.bajada %}<span class="pt-tapa-b">{{ tapa.bajada }}</span>{% endif %}
+        <span class="pt-tapa-leer">Leer la nota<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-chevron"/></svg></span>
+      </button>
+      {% endfor %}
+      </div>
+      {% else %}
+      <div class="vacio-sec">Acá vas a ver los mensajes y avisos de tu sindicato. Muy pronto.</div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="sec pt-sec pt-sec-tus" aria-labelledby="pt-t-tus">
+      <h2 class="pt-riel-tit" id="pt-t-tus"><span>Tus cosas</span></h2>
       {% if 'recibos' in modulos %}
-      {# La tarjeta principal dice números reales: cuántos recibos verificó
-         este año y cómo salió el último. "Revisá tus aportes" no le
-         informaba nada al afiliado que él no supiera ya. #}
-      <a class="pt-hero" href="/app">
-        <span class="pt-hero-k">{% if recibos_resumen.ultimo_periodo %}Lo primero{% else %}Empezá por acá{% endif %}</span>
-        <span class="pt-hero-t">Mis recibos</span>
+      {# Mis recibos, chica y neutra: una más entre tus cosas. Dice cuántos
+         recibos verificó este año y NADA de diferencias ni faltantes: eso
+         se ve adentro, en Tu Recibo y en Mis Aportes (pauta de SDN). #}
+      <a class="pt-rec pt-vid" href="/app">
+        <span class="pt-rec-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ic-recibo"/></svg></span>
+        <span class="pt-rec-k">{% if recibos_resumen.ultimo_periodo %}Lo primero{% else %}Empezá por acá{% endif %}</span>
+        <span class="pt-rec-t">Mis recibos</span>
         {% if recibos_resumen.ultimo_periodo %}
-        <span class="pt-hero-n num">{{ recibos_resumen.anio }}<small>{{ 'recibo verificado' if recibos_resumen.anio == 1 else 'recibos verificados' }} este año</small></span>
-        <span class="pt-hero-e">{{ recibos_resumen.ultimo_periodo | periodo }} · {% if recibos_resumen.ultimo_estado == 'OK' %}sin diferencias{% else %}con diferencias para revisar{% endif %}</span>
+        <span class="pt-rec-e"><b class="num">{{ recibos_resumen.anio }}</b> {{ 'recibo verificado' if recibos_resumen.anio == 1 else 'recibos verificados' }} este año</span>
         {% else %}
-        <span class="pt-hero-e">Sacale una foto o subí el PDF y te decimos si los aportes están bien calculados.</span>
+        <span class="pt-rec-e">Sacale una foto o subí el PDF y te decimos si los aportes están bien calculados.</span>
         {% endif %}
-        <span class="pt-hero-cta">{% if recibos_resumen.ultimo_periodo %}Subir un recibo nuevo{% else %}Subí tu primer recibo{% endif %}
-          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-flecha"/></svg></span>
-        <span class="pt-hero-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ic-recibo"/></svg></span>
+        <span class="pt-rec-cta">{% if recibos_resumen.ultimo_periodo %}Subir un recibo nuevo{% else %}Subí tu primer recibo{% endif %}<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-chevron"/></svg></span>
       </a>
       {% endif %}
 
+      {# Orden fijo de los accesos (pauta de SDN): Credencial · Trámites ·
+         Notificaciones · Encuestas · Mis aportes · Capacitación. #}
       <div class="pt-filas">
-        {% if 'aportes' in modulos %}
-        <a class="pt-fila pt-vid" href="/app?tab=aportes">
-          <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-aportes"/></svg></span>
-          <span class="pt-fila-txt"><span class="pt-fila-t">Mis aportes</span>
-            <span class="pt-fila-e">Semáforo de aportes</span></span>
-          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+        {% if grilla_convenio_disponible %}
+        <a class="pt-fila pt-vid" href="/app?tab=grilla">
+          <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-grilla"/></svg></span>
+          <span class="pt-fila-txt"><span class="pt-fila-t">Grilla salarial y convenio</span>
+            <span class="pt-fila-e">Escala vigente y texto del convenio</span></span>
+          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-chevron"/></svg></span>
         </a>
         {% endif %}
         {% if 'credencial' in modulos %}
@@ -279,16 +548,20 @@
           <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-cred"/></svg></span>
           <span class="pt-fila-txt"><span class="pt-fila-t">Credencial</span>
             <span class="pt-fila-e">{{ 'Tu carnet digital' if credencial_generada else 'Todavía no generada' }}</span></span>
-          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-chevron"/></svg></span>
         </a>
         {% endif %}
-        {% if 'capacitacion' in modulos %}
-        <a class="pt-fila pt-vid" href="/app?tab=capacitacion">
-          <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-capac"/></svg></span>
-          <span class="pt-fila-txt"><span class="pt-fila-t">Capacitación</span>
-            <span class="pt-fila-e">Entendé tu nuevo recibo</span></span>
-          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
-        </a>
+        {% if 'tramites' in modulos %}
+        <div class="acceso-badge-wrap">
+          <a class="pt-fila pt-vid" href="/app?tab=tramites">
+            <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-tramites"/></svg></span>
+            <span class="pt-fila-txt"><span class="pt-fila-t">Trámites</span>
+              <span class="pt-fila-e">Formularios y seguimiento</span></span>
+            <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-chevron"/></svg></span>
+          </a>
+          {# Novedades de trámites: reemplazan a las notificaciones de sistema #}
+          <span class="badge-noleidas" id="badge-tramites-portada" style="display:{{ 'flex' if tramites_novedades else 'none' }};">{{ tramites_novedades }}</span>
+        </div>
         {% endif %}
         {% if 'notificaciones' in modulos %}
         <div class="acceso-badge-wrap">
@@ -298,7 +571,7 @@
             <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-notif"/></svg></span>
             <span class="pt-fila-txt"><span class="pt-fila-t">Notificaciones</span>
               <span class="pt-fila-e">Mensajes de tu sindicato</span></span>
-            <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+            <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-chevron"/></svg></span>
           </a>
           <span class="badge-noleidas" id="badge-notif" style="display:{{ 'flex' if notificaciones_no_leidas else 'none' }};">{{ notificaciones_no_leidas }}</span>
         </div>
@@ -311,95 +584,88 @@
             <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-encuestas"/></svg></span>
             <span class="pt-fila-txt"><span class="pt-fila-t">Encuestas</span>
               <span class="pt-fila-e">{% if encuestas_pendientes %}Tenés {{ encuestas_pendientes }} sin responder{% else %}Tu opinión al sindicato{% endif %}</span></span>
-            <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+            <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-chevron"/></svg></span>
           </a>
           <span class="badge-noleidas" id="badge-encuestas-portada" style="display:{{ 'flex' if encuestas_pendientes else 'none' }};">{{ encuestas_pendientes }}</span>
         </div>
         {% endif %}
-        {% if 'tramites' in modulos %}
-        <div class="acceso-badge-wrap">
-          <a class="pt-fila pt-vid" href="/app?tab=tramites">
-            <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-tramites"/></svg></span>
-            <span class="pt-fila-txt"><span class="pt-fila-t">Trámites</span>
-              <span class="pt-fila-e">Formularios y seguimiento</span></span>
-            <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
-          </a>
-          {# Novedades de trámites: reemplazan a las notificaciones de sistema #}
-          <span class="badge-noleidas" id="badge-tramites-portada" style="display:{{ 'flex' if tramites_novedades else 'none' }};">{{ tramites_novedades }}</span>
-        </div>
+        {% if 'aportes' in modulos %}
+        <a class="pt-fila pt-vid" href="/app?tab=aportes">
+          <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-aportes"/></svg></span>
+          <span class="pt-fila-txt"><span class="pt-fila-t">Mis aportes</span>
+            <span class="pt-fila-e">Semáforo de aportes</span></span>
+          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-chevron"/></svg></span>
+        </a>
+        {% endif %}
+        {% if 'capacitacion' in modulos %}
+        <a class="pt-fila pt-vid" href="/app?tab=capacitacion">
+          <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-capac"/></svg></span>
+          <span class="pt-fila-txt"><span class="pt-fila-t">Capacitación</span>
+            <span class="pt-fila-e">Entendé tu nuevo recibo</span></span>
+          <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-chevron"/></svg></span>
+        </a>
         {% endif %}
       </div>
-    </div>
+    </section>
 
-    <aside class="pt-riel">
-      {% if 'noticias' in modulos %}
-      <div class="sec">
-        <div class="pt-riel-tit">Novedades{% if noticias %}<a href="/app?tab=novedades">Ver todas</a>{% endif %}</div>
-        {% if noticias %}
-          {% for n in noticias %}
-          <button class="pt-nov pt-vid{% if loop.first %} fresca{% endif %}" onclick="abrirNoticia({{ n.id }})">
-            {% if n.tiene_imagen1 %}<img class="pt-mini" src="/noticia-imagen/{{ n.id }}/1" alt="">
-            {% else %}<span class="pt-mini pt-mini-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>{% endif %}
-            <span class="pt-txt">
-              <span class="f">{{ n.fecha_hora }}</span>
-              <span class="t">{{ n.titulo }}</span>
-              {% if n.bajada %}<span class="b">{{ n.bajada }}</span>{% endif %}
-            </span>
-          </button>
-          {% endfor %}
-        {% else %}
-        <div class="vacio-sec">Acá vas a ver los mensajes y avisos de tu sindicato. Muy pronto.</div>
-        {% endif %}
-      </div>
-      {% endif %}
-
-      {% if 'beneficios' in modulos %}
-      <div class="sec">
-        <div class="pt-riel-tit">Beneficios</div>
-        {% if beneficios %}
-        <div class="car" id="car-beneficios">
-          <div class="car-marco">
-            <div class="car-pista" id="car-pista">
-              {% for b in beneficios %}
-              <button type="button" class="car-sl" onclick="abrirBeneficio({{ b.id }})">
-                {% if b.tiene_imagen %}<img src="/beneficio-imagen/{{ b.id }}" alt="">{% endif %}
-                <span class="car-velo"></span>
-                <span class="car-txt">
-                  <span class="car-k">{{ b.rubro }}</span>
-                  {% if b.descripcion %}<span class="car-t">{{ b.descripcion }}</span>{% endif %}
-                  {% if b.fecha_hasta %}<span class="car-p">Hasta el {{ b.fecha_hasta | dia }}</span>{% endif %}
-                </span>
-              </button>
-              {% endfor %}
-            </div>
-            {% if beneficios|length > 1 %}
-            <button type="button" class="car-flecha car-izq" onclick="carMover(-1)" aria-label="Anterior"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></button>
-            <button type="button" class="car-flecha car-der" onclick="carMover(1)" aria-label="Siguiente"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></button>
-            {% endif %}
+    {% if 'beneficios' in modulos %}
+    <section class="sec pt-sec pt-sec-ben" aria-labelledby="pt-t-ben">
+      <h2 class="pt-riel-tit" id="pt-t-ben"><span>Beneficios</span></h2>
+      {% if beneficios %}
+      <div class="car" id="car-beneficios" aria-roledescription="carrusel">
+        <div class="car-marco">
+          <div class="car-pista" id="car-pista">
+            {% for b in beneficios %}
+            {# Auditoría G2-01: sin foto, la lámina es tipográfica (el rubro en
+               grande sobre el plano de la marca), como la nota de tapa. #}
+            <button type="button" class="car-sl{% if not b.tiene_imagen %} sin-foto{% endif %}" onclick="abrirBeneficio({{ b.id }})">
+              {% if b.tiene_imagen %}{% if sat_publicaciones < 100 %}<img src="/beneficio-imagen/{{ b.id }}/normalizada" alt="">{% endif %}
+              {% if sat_publicaciones > 0 %}<img class="foto-color" src="/beneficio-imagen/{{ b.id }}" alt="" style="--foto-sat: {{ sat_publicaciones / 100 }};">{% endif %}{% endif %}
+              <span class="car-velo"></span>
+              <span class="car-txt">
+                <span class="car-k">{{ b.rubro }}</span>
+                {% if b.descripcion %}<span class="car-t">{{ b.descripcion }}</span>{% endif %}
+                {% if b.fecha_hasta %}<span class="car-p">Hasta el {{ b.fecha_hasta | dia }}</span>{% endif %}
+              </span>
+            </button>
+            {% endfor %}
           </div>
           {% if beneficios|length > 1 %}
-          <div class="car-pie">
-            <span class="car-barra"><i id="car-barra"></i></span>
-            <span class="car-puntos">
-              {% for b in beneficios %}
-              <button type="button" class="car-punto{% if loop.first %} on{% endif %}" onclick="carIr({{ loop.index0 }})" aria-label="Beneficio {{ loop.index }}"></button>
-              {% endfor %}
-            </span>
-          </div>
+          <button type="button" class="car-flecha car-izq" onclick="carMover(-1)" aria-label="Anterior"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></button>
+          <button type="button" class="car-flecha car-der" onclick="carMover(1)" aria-label="Siguiente"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></button>
           {% endif %}
         </div>
-        {% else %}
-        <div class="vacio-sec">Próximamente vas a tener descuentos y beneficios para afiliados.</div>
+        {% if beneficios|length > 1 %}
+        {# Auditoría G2-02: con más de seis, un contador «3 de 20» en vez de
+           veinte puntos que no se aciertan con el dedo. En el teléfono las
+           flechas bajan acá, al lado del contador (car-pf), y no tapan el
+           rubro. #}
+        <div class="car-pie{% if beneficios|length > 6 %} muchos{% endif %}">
+          <button type="button" class="car-pf car-pf-izq" onclick="carMover(-1)" aria-label="Anterior"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></button>
+          <span class="car-barra"><i id="car-barra"></i></span>
+          {% if beneficios|length <= 6 %}
+          <span class="car-puntos">
+            {% for b in beneficios %}
+            <button type="button" class="car-punto{% if loop.first %} on{% endif %}" onclick="carIr({{ loop.index0 }})" aria-label="Beneficio {{ loop.index }}"></button>
+            {% endfor %}
+          </span>
+          {% endif %}
+          <span class="car-cont num" aria-live="polite"><b id="car-n">1</b> de {{ beneficios|length }}</span>
+          <button type="button" class="car-pf car-pf-der" onclick="carMover(1)" aria-label="Siguiente"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></button>
+        </div>
         {% endif %}
       </div>
+      {% else %}
+      <div class="vacio-sec">Próximamente vas a tener descuentos y beneficios para afiliados.</div>
       {% endif %}
-    </aside>
-  </div>
-
-  <div style="text-align:center; margin-top:26px;">
-    <button class="btn-acerca" onclick="abrirAcerca()">Acerca de</button>
+    </section>
+    {% endif %}
   </div>
 </div>
+
+<footer class="pt-pie">
+  <button class="btn-acerca" onclick="abrirAcerca()">Acerca de</button>
+</footer>
 
 <!-- Overlay: tu perfil (editable, mismo criterio claro+marca que Notificaciones) -->
 <div class="overlay" id="overlay-perfil" onclick="if (event.target === this) cerrarPerfil()">
@@ -497,6 +763,42 @@
         <div class="perfil-guardar-msg" id="perfil-guardar-msg"></div>
       </form>
 
+      {# ---------- Apariencia (PLAN_TEMAS.md, bloque 3a) ----------
+         El modelo se guarda en la CUENTA (POST /api/apariencia), así que se
+         ve igual en cualquier teléfono. Elegir el mismo que el del sindicato
+         manda "" para volver a seguirlo. La paleta la decide el sindicato:
+         acá solo se informa. Los nombres y descripciones son los de
+         temas.TEMAS (test_apariencia_afiliado.py verifica que coincidan). #}
+      {% set ap = apariencia or {"tema": "laguna", "paleta": "colm3na", "elegido": "", "defecto": "laguna"} %}
+      <section class="ap-sec" id="ap-sec" aria-labelledby="ap-titulo">
+        <h4 id="ap-titulo">Apariencia</h4>
+        <p class="ap-bajada">Elegí cómo querés ver la app. Se guarda en tu cuenta: la ves igual en cualquier teléfono.</p>
+        <form id="form-apariencia" onsubmit="return guardarApariencia(event)" data-defecto="{{ ap.defecto }}">
+          <fieldset class="ap-grupo">
+            <legend class="ap-oculto">Modelo de diseño</legend>
+            <div class="ap-ops">
+              <label class="ap-op" data-tema="laguna">
+                <input type="radio" name="tema" value="laguna" {{ 'checked' if ap.tema == 'laguna' else '' }}>
+                <span class="ap-tilde" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+                <span class="ap-mini laguna" aria-hidden="true"><i class="l1"></i><i class="l2"></i><i class="l3"></i></span>
+                <span class="ap-nombre">Laguna <span class="ap-defecto">Por defecto</span></span>
+                <span class="ap-desc">Portada en verde agua, turquesa y azul; el resto liviano y blanco.</span>
+              </label>
+              <label class="ap-op" data-tema="noticiero">
+                <input type="radio" name="tema" value="noticiero" {{ 'checked' if ap.tema == 'noticiero' else '' }}>
+                <span class="ap-tilde" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+                <span class="ap-mini noticiero" aria-hidden="true"><i class="n1"></i><i class="n2"></i><i class="n3"></i><i class="n4"></i><i class="n5"></i><i class="n6"></i></span>
+                <span class="ap-nombre">Noticiero</span>
+                <span class="ap-desc">Papel claro, tinta índigo y un solo color vivo, como un diario.</span>
+              </label>
+            </div>
+          </fieldset>
+          <p class="ap-paleta" id="ap-paleta">{% if ap.paleta == 'sindicato' %}Tu sindicato eligió mostrar la app con sus colores.{% else %}La app se ve con los colores de Colm3na.{% endif %}</p>
+          <button type="submit" class="perfil-guardar-btn" id="ap-guardar-btn">Guardar</button>
+          <div class="perfil-guardar-msg" id="ap-guardar-msg" role="status"></div>
+        </form>
+      </section>
+
       {# ---------- Mi seccional (solo lectura) ----------
          La seccional la asigna ÚNICAMENTE el sindicato: acá no hay botón ni
          enlace para pedir un cambio, y no existe ningún trámite para eso. #}
@@ -506,6 +808,7 @@
         <div class="mi-secc-nombre">{{ mi_seccional.nombre }}</div>
         {% if mi_seccional.direccion_texto %}<div class="mi-secc-dir">{{ mi_seccional.direccion_texto }}</div>{% endif %}
         {% if mi_seccional.horario_atencion %}<div class="mi-secc-dir">{{ mi_seccional.horario_atencion }}</div>{% endif %}
+        {% if mi_seccional.responsable %}<div class="mi-secc-dir">Responsable: {{ mi_seccional.responsable }}</div>{% endif %}
 
         {% if mi_seccional.latitud is not none and mi_seccional.longitud is not none %}
         <div class="mini-mapa" id="secc-mapa"
@@ -588,6 +891,35 @@
   </div>
 </div>
 
+<!-- Overlay: detalle de un ítem de «Tu día» (misma familia que la noticia:
+     modales.js y movimiento.css la cubren solos). Se llena con textContent. -->
+{% if 'tu_dia' in modulos %}
+<div class="overlay overlay-articulo" id="overlay-tudia" onclick="if (event.target === this) cerrarTuDia()">
+  <div class="modal-articulo" role="dialog" aria-modal="true" aria-labelledby="td-det-titulo">
+    <div class="modal-articulo-enc">
+      <div><div class="modal-k" id="td-det-chip"></div><h3 id="td-det-titulo"></h3></div>
+      <button class="modal-cerrar-clara" onclick="cerrarTuDia()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><use href="#ic-x"/></svg></button>
+    </div>
+    <div class="modal-articulo-body">
+      <div class="modal-articulo-texto" id="td-det-texto"></div>
+      <div id="td-det-extra"></div>
+      <div class="pt-dia-fuente" id="td-det-fuente"></div>
+    </div>
+  </div>
+</div>
+
+{# El saludo de cumpleaños: una sola vez, ocho segundos (SDN, 2026-10-24). #}
+<div class="pt-cumple" id="pt-cumple" role="status" aria-live="polite" hidden>
+  <canvas class="pt-cumple-papel" aria-hidden="true"></canvas>
+  <div class="pt-cumple-caja">
+    <div class="pt-cumple-k">Hoy es tu día</div>
+    <div class="pt-cumple-t">¡Feliz cumpleaños, <em id="pt-cumple-nombre"></em>!</div>
+    <div class="pt-cumple-b">Todo el gremio te saluda.</div>
+    <button type="button" class="pt-cumple-x" id="pt-cumple-x" aria-label="Cerrar el saludo"><svg viewBox="0 0 24 24"><use href="#ic-x"/></svg></button>
+  </div>
+</div>
+{% endif %}
+
 <!-- Overlay: detalle de beneficio -->
 <div class="overlay overlay-articulo" id="overlay-beneficio" onclick="if (event.target === this) cerrarBeneficio()">
   <div class="modal-articulo">
@@ -640,13 +972,25 @@
     <g id="ic-aportes"><line x1="5" y1="21" x2="5" y2="12"/><line x1="12" y1="21" x2="12" y2="4"/><line x1="19" y1="21" x2="19" y2="9"/></g>
     <g id="ic-cred"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/><path d="M6 16c.6-1.3 1.7-2 3-2s2.4.7 3 2"/></g>
     <g id="ic-capac"><path d="M12 4 2 9l10 5 10-5z"/><path d="M6 11v5c0 1 3 2.5 6 2.5s6-1.5 6-2.5v-5"/></g>
-    <g id="ic-home"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9a1 1 0 0 0 1 1h3v-6h4v6h3a1 1 0 0 0 1-1v-9"/></g>
     <g id="ic-x"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></g>
     <g id="ic-perfil"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/></g>
     <g id="ic-notif"><path d="M6 10a6 6 0 0 1 12 0c0 4 1.5 5.5 2 6H4c.5-.5 2-2 2-6z"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0"/></g>
     <g id="ic-encuestas"><circle cx="6.5" cy="7" r="2"/><line x1="11" y1="7" x2="20" y2="7"/><circle cx="6.5" cy="12.5" r="2"/><line x1="11" y1="12.5" x2="20" y2="12.5"/><path d="m4.7 17.6 1.4 1.4 2.6-2.8"/><line x1="11" y1="18" x2="20" y2="18"/></g>
     <g id="ic-tramites"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></g>
+    <g id="ic-grilla"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="14.5" x2="21" y2="14.5"/><line x1="9.5" y1="10" x2="9.5" y2="19"/></g>
     <g id="ic-flecha"><path d="M5 12h13"/><path d="m12.5 6 6 6-6 6"/></g>
+    <g id="ic-chevron"><path d="m9 6 6 6-6 6"/></g>
+    <g id="ic-externo"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></g>
+    <g id="ic-clima-sol"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g>
+    <g id="ic-clima-parcial"><circle cx="8" cy="8" r="3"/><path d="M8 2.5v1M2.5 8h1M4.1 4.1l.7.7M12 4.1l-.7.7"/><path d="M9 19a3.5 3.5 0 1 1 .8-6.9 4.5 4.5 0 0 1 8.7.9A3 3 0 0 1 18 19z"/></g>
+    <g id="ic-clima-nublado"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.6 4.2 4.2 0 0 0 7 18z"/></g>
+    <g id="ic-clima-lluvia"><path d="M7 15h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 6.6 4.2 4.2 0 0 0 7 15z"/><path d="M8 18l-1 2.5M12 18l-1 2.5M16 18l-1 2.5"/></g>
+    <g id="ic-clima-tormenta"><path d="M7 15h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 6.6 4.2 4.2 0 0 0 7 15z"/><path d="m12.5 15-2 3.5h3l-2 3.5"/></g>
+    <g id="ic-clima-nieve"><path d="M7 15h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 6.6 4.2 4.2 0 0 0 7 15z"/><path d="M8 19h.01M12 20h.01M16 19h.01"/></g>
+    <g id="ic-clima-niebla"><path d="M4 9h16M3 13h18M5 17h14"/></g>
+    <g id="ic-clima-viento"><path d="M3 9h11a3 3 0 1 0-3-3"/><path d="M3 13h15a3 3 0 1 1-3 3"/><path d="M3 17h7"/></g>
+    <g id="ic-alerta"><path d="M12 5v9M12 19v.1"/></g>
+    <g id="ic-salir"><path d="M14 4.5H6.5v15H14"/><path d="M11 12h9"/><path d="m17 8.5 3.5 3.5-3.5 3.5"/></g>
   </defs>
 </svg>
 
@@ -703,6 +1047,33 @@ async function guardarPerfil(ev) {
     msg.textContent = e.message || 'No se pudo guardar. Probá de nuevo.';
   } finally {
     btn.disabled = false; btn.textContent = 'Guardar cambios';
+  }
+  return false;
+}
+
+// Apariencia: guarda el modelo en la cuenta y recarga para que la página lo
+// tome. Si eligió el mismo que el del sindicato, manda "" para volver a
+// seguirlo (si el sindicato lo cambia después, la persona lo acompaña).
+async function guardarApariencia(ev) {
+  ev.preventDefault();
+  const form = document.getElementById('form-apariencia');
+  const btn = document.getElementById('ap-guardar-btn');
+  const msg = document.getElementById('ap-guardar-msg');
+  const marcado = form.querySelector('input[name="tema"]:checked');
+  if (!marcado) { msg.textContent = 'Elegí un modelo.'; return false; }
+  const fd = new FormData();
+  fd.append('tema', marcado.value === form.dataset.defecto ? '' : marcado.value);
+  btn.disabled = true; btn.textContent = 'Guardando…'; msg.textContent = '';
+  try {
+    const r = await fetch('/api/apariencia', { method: 'POST', body: fd });
+    let data = {};
+    try { data = await r.json(); } catch (_) {}
+    if (!r.ok || !data.ok) throw new Error(data.detail || 'No se pudo guardar.');
+    msg.textContent = 'Guardado ✓';
+    location.reload();
+  } catch (e) {
+    msg.textContent = (e && e.message) || 'No se pudo guardar. Probá de nuevo.';
+    btn.disabled = false; btn.textContent = 'Guardar';
   }
   return false;
 }
@@ -781,6 +1152,7 @@ let carIr = function () {}, carMover = function () {};
   const slides = Array.from(car.querySelectorAll('.car-sl'));
   const puntos = Array.from(car.querySelectorAll('.car-punto'));
   const barra = document.getElementById('car-barra');
+  const contador = document.getElementById('car-n');
   const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const MS = 5400;
   let i = 0, reloj = null;
@@ -790,6 +1162,7 @@ let carIr = function () {}, carMover = function () {};
     pista.style.transform = 'translateX(' + (-i * 100) + '%)';
     slides.forEach((s, k) => s.classList.toggle('on', k === i));
     puntos.forEach((p, k) => p.classList.toggle('on', k === i));
+    if (contador) contador.textContent = i + 1;
     arrancar();
   };
   carMover = function (delta) { carIr(i + delta); };
@@ -1212,17 +1585,23 @@ function cercaPintar(lat, lon, origen) {
         '<div class="mini-mapa" id="cerca-mapa" style="cursor:default; margin-bottom:12px;"></div>'
       : '<p class="cerca-permiso">Sin tu ubicación ni tu domicilio cargado, te mostramos ' +
         'todas las seccionales ordenadas por provincia.</p>';
+    // Todo texto de una seccional (lo escribe el sindicato, o entra por planilla) va escapado: nunca HTML.
+    var escS = function (x) {
+      return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    };
     html += lista.slice(0, hayOrigen ? 5 : lista.length).map(function (s) {
       var propia = d.mi_seccional_id === s.id;
       return '<div class="cerca-item' + (propia ? ' propia' : '') + '">' +
         (s._km != null ? '<span class="cerca-km">' + s._km + ' km</span>' : '') +
-        '<b>' + s.nombre + '</b>' + (propia ? ' <span style="font-size:11px;">· tu seccional</span>' : '') +
-        (s.direccion_texto ? '<div class="mi-secc-dir">' + s.direccion_texto + '</div>' : '') +
-        (s.horario_atencion ? '<div class="mi-secc-dir">' + s.horario_atencion + '</div>' : '') +
+        '<b>' + escS(s.nombre) + '</b>' + (propia ? ' <span style="font-size:11px;">· tu seccional</span>' : '') +
+        (s.direccion_texto ? '<div class="mi-secc-dir">' + escS(s.direccion_texto) + '</div>' : '') +
+        (s.horario_atencion ? '<div class="mi-secc-dir">' + escS(s.horario_atencion) + '</div>' : '') +
+        (s.responsable ? '<div class="mi-secc-dir">Responsable: ' + escS(s.responsable) + '</div>' : '') +
         (s.precision_geo === 'aproximada'
           ? '<div class="mi-secc-aviso">Ubicación aproximada: el punto es el centro de la localidad.</div>' : '') +
         '<div class="mi-secc-botones">' +
-        (s.telefono ? '<a class="mi-secc-btn" href="tel:' + s.telefono + '">Llamar</a>' : '') +
+        (s.telefono ? '<a class="mi-secc-btn" href="tel:' + escS(s.telefono) + '">Llamar</a>' : '') +
         (s.whatsapp ? '<a class="mi-secc-btn" target="_blank" rel="noopener" href="' +
           MapaMT.whatsappUrl(s.whatsapp) + '">WhatsApp</a>' : '') +
         '<a class="mi-secc-btn" target="_blank" rel="noopener" href="' +
@@ -1241,8 +1620,8 @@ function cercaPintar(lat, lon, origen) {
         var puntos = [[lat, lon]];
         lista.slice(0, 5).forEach(function (s) {
           L.marker([s.latitud, s.longitud]).addTo(cercaMapa.mapa)
-            .bindPopup('<b>' + s.nombre + '</b>' +
-                       (s.direccion_texto ? '<br>' + s.direccion_texto : ''));
+            .bindPopup('<b>' + escS(s.nombre) + '</b>' +
+                       (s.direccion_texto ? '<br>' + escS(s.direccion_texto) : ''));
           puntos.push([s.latitud, s.longitud]);
         });
         cercaMapa.refrescar();
@@ -1267,6 +1646,7 @@ document.addEventListener('DOMContentLoaded', function () {
 {# sello ?v= para romper el cache de 1h al sumar funciones nuevas #}
 <script src="/static/pwa.js?v=2"></script>
 <script>registrarSW(); if (window.initPushTramites) initPushTramites();</script>
+{% if 'tu_dia' in modulos %}<script defer src="/static/tu_dia.js?v={{ sello_static('tu_dia.js') }}"></script>{% endif %}
 
 </body>
 </html>

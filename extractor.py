@@ -17,6 +17,7 @@ import json
 import re
 import time
 import base64
+import imagenes
 from anthropic import Anthropic
 from dotenv import load_dotenv
 
@@ -44,7 +45,7 @@ _RECIBO_MOCK = {
     "formato": "clasico",
     "empleado": {"apellido_nombre": "Demo Carga, Trabajador", "cuil": None,
                  "legajo": "0000", "categoria": "Administrativo", "fecha_ingreso": "2020-01-01"},
-    "empleador": {"nombre": "Empleador de Prueba SA", "cuit": "30000000000"},
+    "empleador": {"nombre": "Empleador de Prueba SA", "cuit": "30000000007"},
     "periodo": "2026-08",
     "fecha_pago": "2026-09-01",
     "lineas": [
@@ -103,6 +104,11 @@ SYSTEM = (
     "'contribuciones_patronales'."
 )
 
+# 2026-11-05: regla «Línea no remunerativa» al final de las reglas de "seccion". El A/B de
+# 40 recibos bancarios (Sonnet 5.5) mostró que «Compensación no remunerativa» salía con
+# tipo=otro (15/40), remuneracion+haberes (5-11) o remuneracion+no_remunerativos
+# (19-29) según la corrida, aun sin caché. El resto (totales, importes, veredictos) era
+# idéntico: se fija solo esta clasificación, sin reescribir el prompt.
 ESQUEMA = """Extraé los datos con este esquema exacto:
 {
   "formato": "clasico",
@@ -140,6 +146,12 @@ Reglas para los campos nuevos:
   ajuste de un mes anterior) va con "haberes". Transcribí el importe con el signo
   impreso, sin corregirlo. Si el recibo no separa las secciones o no podés decidirlo,
   null.
+- Línea «no remunerativa»: una línea cuya descripción dice «no remunerativo/a» (o
+  «no rem.»), o que está impresa en la zona de conceptos no remunerativos, es un haber
+  sin aportes: va SIEMPRE con "tipo": "remuneracion" y "seccion": "no_remunerativos",
+  aunque el recibo la imprima en la misma columna que los demás haberes. "otro" se
+  reserva para lo que no es ni haber ni descuento del trabajador (anticipos, embargos,
+  ajustes, algo ambiguo): nunca para un haber.
 - "lineas[].categoria_universal": SOLO para líneas con tipo "aporte_trabajador", que
   además reconozcas con confianza como uno de estos 4 aportes de ley (son casi
   iguales en cualquier recibo argentino en blanco, cambia el nombre/código que le
@@ -185,10 +197,16 @@ Reglas para los campos nuevos:
 
 def _imagen_desde_pdf(contenido: bytes) -> tuple[str, str]:
     from pdf2image import convert_from_bytes
-    paginas = convert_from_bytes(contenido, dpi=150)
+    # Solo la primera página: la IA recibe una sola, y sin `last_page` poppler
+    # dibujaba TODAS a 150 dpi y las dejaba en la lista (un PDF de 30 páginas
+    # eran cientos de MB). Y con el mismo tope de lado que la foto.
+    paginas = convert_from_bytes(contenido, dpi=150, first_page=1, last_page=1)
+    pagina = paginas[0]
+    if max(pagina.size) > imagenes.LADO_MAXIMO_LECTURA:
+        pagina.thumbnail((imagenes.LADO_MAXIMO_LECTURA, imagenes.LADO_MAXIMO_LECTURA))
     buf = io.BytesIO()
-    paginas[0].save(buf, format="PNG")
-    return base64.standard_b64encode(buf.getvalue()).decode(), "image/png"
+    pagina.save(buf, format="PNG")
+    return base64.standard_b64encode(buf.getbuffer()).decode(), "image/png"
 
 
 def preparar_imagen(contenido: bytes, content_type: str) -> tuple[str, str]:
@@ -200,9 +218,13 @@ def preparar_imagen(contenido: bytes, content_type: str) -> tuple[str, str]:
     hacerlo una vez POR MODELO y en paralelo tumba un worker chico -- Pruebas
     corre en Starter, medio núcleo y 512 MB. Preparada una vez, las N
     llamadas comparten la misma cadena y solo esperan en la red."""
-    if content_type == "application/pdf":
+    # El tipo sale del contenido, no de `content_type` (que declara el cliente).
+    # Todo lo que no sea JPG, PNG, WEBP o PDF levanta FormatoNoAdmitido y no
+    # llega a codificarse.
+    tipo = imagenes.tipo_de_documento(contenido)
+    if tipo == "pdf":
         return _imagen_desde_pdf(contenido)
-    return base64.standard_b64encode(contenido).decode(), content_type  # image/jpeg, image/png
+    return base64.standard_b64encode(contenido).decode(), imagenes.MIME_DE_TIPO[tipo]
 
 
 def _uso(msg, modelo: str, ms: int) -> dict:
@@ -213,12 +235,23 @@ def _uso(msg, modelo: str, ms: int) -> dict:
     La duración se mide alrededor de la llamada y de nada más: pasar el PDF a
     imagen tarda lo mismo con cualquier modelo, y meterlo adentro haría que
     comparar dos modelos en el banco de pruebas diga cualquier cosa."""
+    u = msg.usage
     return {
         "modelo": modelo,
-        "tokens_entrada": msg.usage.input_tokens,
-        "tokens_salida": msg.usage.output_tokens,
+        # OJO: input_tokens de la API NO incluye los tokens de caché: son los
+        # que no se leyeron ni se escribieron en caché. La entrada total es
+        # input + cache_read + cache_creation (precios_ia.costo los cobra
+        # cada uno a su multiplicador).
+        "tokens_entrada": u.input_tokens,
+        "tokens_salida": u.output_tokens,
+        "tokens_cache_lectura": _entero(getattr(u, "cache_read_input_tokens", 0)),
+        "tokens_cache_escritura": _entero(getattr(u, "cache_creation_input_tokens", 0)),
         "duracion_ms": ms,
     }
+
+
+def _entero(x) -> int:
+    return x if isinstance(x, int) else 0
 
 
 # Tope de tokens de SALIDA. Estaba en 2.000 y era muy poco: el JSON de un
@@ -259,9 +292,35 @@ AVISO_ENMASCARADO = (
 )
 
 
-def _contenido(b64: str, media: str, esquema: str, aviso_enmascarado: bool) -> list:
-    partes = [{"type": "image", "source": {"type": "base64", "media_type": media, "data": b64}},
-              {"type": "text", "text": esquema}]
+# Caché de prompt (EXTRACTOR_CACHE=1, se lee en CADA llamada; default "0" =
+# el pedido de siempre, byte a byte). Hoy el prefijo idéntico entre lecturas
+# es solo SYSTEM (~440 tokens): la imagen cambia en cada recibo y el ESQUEMA
+# (~1.500 tokens, igual en todas) va DESPUÉS de ella, así que nunca entra en
+# el prefijo cacheable. Además el mínimo cacheable es 512 tokens en los
+# modelos 5.5 (1.024 en Sonnet 4.6): con 440 no se cachea nada. Con la
+# variable en "1" el esquema se muda al system, antes de la imagen, con la
+# marca de caché en el último bloque estable: el prefijo pasa a ~1.950
+# tokens y las lecturas siguientes (dentro de los 5 minutos de la caché) lo
+# pagan a 0,1x. Medido en tokens: ~15 % de ahorro por lectura. No cambia ni
+# una palabra de lo que ve el modelo, solo en qué mensaje va.
+def _cache_activo() -> bool:
+    return os.getenv("EXTRACTOR_CACHE", "0").strip() == "1"
+
+
+def _system_y_contenido(system: str, esquema: str, b64: str, media: str,
+                        aviso_enmascarado: bool) -> tuple:
+    """(system, contenido_del_usuario) del pedido, con o sin caché."""
+    if not _cache_activo():
+        return system, _contenido(b64, media, esquema, aviso_enmascarado)
+    sistema = [{"type": "text", "text": system},
+               {"type": "text", "text": esquema, "cache_control": {"type": "ephemeral"}}]
+    return sistema, _contenido(b64, media, None, aviso_enmascarado)
+
+
+def _contenido(b64: str, media: str, esquema: str | None, aviso_enmascarado: bool) -> list:
+    partes = [{"type": "image", "source": {"type": "base64", "media_type": media, "data": b64}}]
+    if esquema is not None:
+        partes.append({"type": "text", "text": esquema})
     if aviso_enmascarado:
         partes.append({"type": "text", "text": AVISO_ENMASCARADO})
     return partes
@@ -330,7 +389,8 @@ def _uso_mock(inicio: float) -> dict:
     mock prendido en Pruebas (ver carga/README.md), registrarla dejaba todas
     las filas en 15,0 s clavados y el tiempo mediano del panel dejaba de
     querer decir algo."""
-    return {"modelo": MOCK, "tokens_entrada": 0, "tokens_salida": 0, "duracion_ms": 0}
+    return {"modelo": MOCK, "tokens_entrada": 0, "tokens_salida": 0,
+            "tokens_cache_lectura": 0, "tokens_cache_escritura": 0, "duracion_ms": 0}
 
 
 def extraer(contenido: bytes, content_type: str, modelo: str | None = None,
@@ -348,14 +408,14 @@ def extraer(contenido: bytes, content_type: str, modelo: str | None = None,
     modelo = modelo or MODELO
     b64, media = imagen or preparar_imagen(contenido, content_type)
 
+    sistema, contenido_usuario = _system_y_contenido(SYSTEM, ESQUEMA, b64, media, aviso_enmascarado)
     inicio = time.perf_counter()
     msg = client.messages.create(
         model=modelo,
         max_tokens=MAX_TOKENS,
-        system=SYSTEM,
+        system=sistema,
         **_opciones(modelo),
-        messages=[{"role": "user",
-                   "content": _contenido(b64, media, ESQUEMA, aviso_enmascarado)}],
+        messages=[{"role": "user", "content": contenido_usuario}],
     )
     return _parsear(msg, modelo, int((time.perf_counter() - inicio) * 1000))
 
@@ -366,10 +426,16 @@ def extraer(contenido: bytes, content_type: str, modelo: str | None = None,
 # que compara dos lecturas está en la misma pantalla y se actualiza junto.
 def _num(x) -> str:
     """1234.5 -> "1.234,50". Devuelve "—" si no hay número: un campo que el
-    modelo no leyó no es un cero."""
-    try:
-        v = float(x)
-    except (TypeError, ValueError):
+    modelo no leyó no es un cero.
+
+    Se lee con `validador.a_numero`, la MISMA función por la que pasa todo
+    importe antes de entrar al motor: un modelo que transcribe "2.180,00"
+    como texto (Kimi K3, 2026-10-29) es el mismo importe para la app, y el
+    comparador tiene que decir lo mismo que la app. Antes `float("2.180,00")`
+    fallaba y todas sus líneas salían como "· —", es decir, distintas."""
+    import validador
+    v = validador.a_numero(x)
+    if v is None:
         return "—"
     return f"{v:,.2f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
 
@@ -420,9 +486,12 @@ def resumen_comparable(tipo: str, datos: dict) -> list:
         _dato("Líneas leídas", str(len(lineas))),
         _dato("Aportes del trabajador",
               str(sum(1 for l in lineas if l.get("tipo") == "aporte_trabajador"))),
-        _dato("Remuneraciones", _num(totales.get("remuneraciones"))),
-        _dato("Descuentos", _num(totales.get("descuentos"))),
-        _dato("Neto", _num(totales.get("neto"))),
+        # Los totales se comparan en valor absoluto, como las líneas: un
+        # modelo transcribe los descuentos en negativo y otro en positivo y
+        # es el mismo total. La pantalla señala el signo aparte (ámbar).
+        _dato("Remuneraciones", _num(totales.get("remuneraciones")), _num(totales.get("remuneraciones")).lstrip("-")),
+        _dato("Descuentos", _num(totales.get("descuentos")), _num(totales.get("descuentos")).lstrip("-")),
+        _dato("Neto", _num(totales.get("neto")), _num(totales.get("neto")).lstrip("-")),
         _dato("Confianza", _txt(datos.get("confianza"))),
     ]
 
@@ -455,19 +524,39 @@ def lineas_comparables(datos: dict) -> list:
     } for ln in (datos.get("lineas") or [])]
 
 
+def _clave_importe(ln: dict) -> str:
+    """Sección + importe en valor absoluto, para la tercera pasada. Sin
+    importe legible no hay clave: "—" no empareja con nada."""
+    if ln["importe"] == "—":
+        return ""
+    return f'{ln["seccion"]}|{ln["importe"].lstrip("-")}'
+
+
 def comparar_lineas(lecturas: list) -> dict:
     """[(modelo, datos)] -> la tabla línea por línea.
 
-    El emparejado va en DOS pasadas: primero por código y después, sobre lo
-    que sobró, por descripción. La segunda pasada existe por un caso real: un
-    modelo leyó el código "128-001" donde los otros tres leyeron "126-001",
-    misma descripción y mismo importe. Emparejando solo por código, esa única
+    El emparejado va en TRES pasadas: primero por código, después, sobre lo
+    que sobró, por descripción, y por último por sección + importe cuando la
+    pareja es única. La segunda pasada existe por un caso real: un modelo
+    leyó el código "128-001" donde los otros tres leyeron "126-001", misma
+    descripción y mismo importe. Emparejando solo por código, esa única
     línea salía como dos filas y ninguna de las dos mostraba el problema
     --que es justamente el dígito mal leído--. Ahora cae en una fila sola y
-    la celda lo dice: "remuneracion · código 128-001".
+    la celda lo dice: "remuneracion · código 128-001". La tercera, por otro
+    caso real (2026-10-29): la referencia leyó "125-001 TITULO UNIV/TERCER
+    LAUDO(15/91" y los otros cuatro "126-001 TITULO UNIV/TERC.LAUDO15/91":
+    código Y descripción distintos, y la línea volvía a salir como dos filas
+    con "no la leyó" en todas. Si en lo que sobró hay UNA sola línea de la
+    misma sección con el mismo importe de cada lado, es la misma línea.
 
     Por POSICIÓN no se empareja nunca: si un modelo se saltea una línea, todo
     lo que sigue queda corrido y la tabla es un muro de rojo que no dice nada.
+
+    `ref_sola` en una fila: la referencia (el primer modelo elegido) se
+    aparta y los demás --dos o más-- coinciden entre sí. La referencia no es
+    la verdad: cuando cuatro leen 4.580 y la referencia 4.590, lo más probable
+    es que la equivocada sea la referencia, y la tabla lo dice en vez de
+    pintar a los cuatro de rojo.
     """
     lecturas_n = [(modelo, lineas_comparables(datos)) for modelo, datos in lecturas]
     n = len(lecturas_n)
@@ -494,10 +583,22 @@ def comparar_lineas(lecturas: list) -> dict:
                 else:
                     g["celdas"][i] = ln
             libres = sobran
+        # Tercera pasada: sección + importe, solo si la pareja es única de los
+        # dos lados (si hay dos líneas de 563,00 entre los haberes no se
+        # adivina cuál es cuál).
+        sobran = []
+        for ln in libres:
+            k = _clave_importe(ln)
+            cand = [g for g in grupos if g["celdas"][i] is None and k and _clave_importe(g["ref"]) == k]
+            if len(cand) == 1 and sum(1 for x in libres if _clave_importe(x) == k) == 1:
+                cand[0]["celdas"][i] = ln
+            else:
+                sobran.append(ln)
+        libres = sobran
         for ln in libres:          # líneas que solo vio este modelo
             _nuevo(i, ln)
 
-    filas, distintas = [], 0
+    filas, distintas, signos, contra_ref = [], 0, 0, 0
     for g in grupos:
         ref, celdas = g["ref"], []
         for ln in g["celdas"]:
@@ -518,18 +619,35 @@ def comparar_lineas(lecturas: list) -> dict:
             # "173.520,83" en la columna Deducciones y otro "-173.520,83".
             # Mismo criterio que un CUIT con o sin guiones.
             if ln["importe"].lstrip("-") != ref["importe"].lstrip("-"):
-                valor += f' · {ln["importe"]}'
+                # "—" es "no se pudo leer como número": se dice, no se deja un guion.
+                valor += " · importe ilegible" if ln["importe"] == "—" else f' · {ln["importe"]}'
             if ln["codigo"] != ref["codigo"]:
                 valor += f' · código {ln["codigo"]}'
-            celdas.append({"valor": valor, "igual": None, "falta": False})
+            # El signo solo no es diferencia, pero SE SEÑALA (`signo`): que un
+            # modelo transcriba "-173.520,83" donde otro puso "173.520,83" es
+            # un dato para quien compara, aunque la validación no cambie
+            # (pedido de SDN, 2026-10-29: "no detectó la diferencia de signo").
+            celdas.append({"valor": valor, "igual": None, "falta": False,
+                           "signo": ln["importe"] != ref["importe"]
+                           and ln["importe"].lstrip("-") == ref["importe"].lstrip("-")})
         base = next((c["valor"] for c in celdas if not c["falta"]), "")
         for c in celdas:
             c["igual"] = (not c["falta"]) and c["valor"] == base
         difiere = any(not c["igual"] for c in celdas)
+        # La referencia sola: los demás (dos o más) dicen lo mismo entre sí y
+        # distinto que ella, o la leyeron todos y ella no.
+        otros = [c for c in celdas[1:] if not c["falta"]]
+        ref_sola = (len(otros) >= 2 and len(celdas) - 1 == len(otros)
+                    and len({c["valor"] for c in otros}) == 1
+                    and (celdas[0]["falta"] or otros[0]["valor"] != celdas[0]["valor"]))
         distintas += 1 if difiere else 0
+        signos += 1 if any(c.get("signo") for c in celdas) else 0
+        contra_ref += 1 if ref_sola else 0
         filas.append({"codigo": ref["codigo"], "descripcion": ref["descripcion"],
-                      "importe": ref["importe"], "celdas": celdas, "difiere": difiere})
-    return {"filas": filas, "total": len(filas), "distintas": distintas}
+                      "importe": ref["importe"], "celdas": celdas, "difiere": difiere,
+                      "signo": any(c.get("signo") for c in celdas), "ref_sola": ref_sola})
+    return {"filas": filas, "total": len(filas), "distintas": distintas, "signos": signos,
+            "contra_referencia": contra_ref}
 
 
 # ==================== Comprobante de aportes de ARCA ====================
@@ -582,13 +700,14 @@ def extraer_aportes(contenido: bytes, content_type: str, modelo: str | None = No
     modelo = modelo or MODELO
     b64, media = imagen or preparar_imagen(contenido, content_type)
 
+    sistema, contenido_usuario = _system_y_contenido(SYSTEM_APORTES, ESQUEMA_APORTES, b64, media,
+                                                     aviso_enmascarado)
     inicio = time.perf_counter()
     msg = client.messages.create(
         model=modelo,
         max_tokens=MAX_TOKENS,
-        system=SYSTEM_APORTES,
+        system=sistema,
         **_opciones(modelo),
-        messages=[{"role": "user",
-                   "content": _contenido(b64, media, ESQUEMA_APORTES, aviso_enmascarado)}],
+        messages=[{"role": "user", "content": contenido_usuario}],
     )
     return _parsear(msg, modelo, int((time.perf_counter() - inicio) * 1000))

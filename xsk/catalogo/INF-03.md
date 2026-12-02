@@ -6,8 +6,10 @@ tipo: configuracion
 herramienta: pg_restore en una base descartable + revisión de S3
 entorno: pruebas
 destructivo: no
-owasp: A08:2021
-asvs: V1.5.1
+owasp: A08:2025
+owasp_2021: A08:2021
+asvs: V14.1.2
+asvs_4: V1.5.1
 cwe: CWE-1188
 activo: V9, V1, V3
 ---

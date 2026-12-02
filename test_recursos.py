@@ -330,3 +330,31 @@ def test_descargar_un_html_lo_deja_autocontenido(monkeypatch):
     r = c.get("/recursos/plan-maestro/archivo?descargar=1")
     assert r.status_code == 200 and "fonts.googleapis.com" in r.text and not empaquetar._cache_paquetes
     print("OK  test_descargar_un_html_lo_deja_autocontenido")
+
+
+def test_tutorial_xsii_bancaria_es_una_pagina_autocontenida():
+    """«XSII para implementar La Bancaria» se publica como UN archivo en claro: capturas embebidas, sin cajas de
+    opinión, sin JavaScript y sin nada externo (la CSP de la app no deja cargar fuentes ni scripts de afuera). Se
+    arma con docs/xsii/tutorial-bancaria/armar.py --recursos."""
+    import json
+    import re
+    from pathlib import Path
+    item = next(r for r in recursos.SEMILLA if r["clave"] == "xsii-tutorial-bancaria")
+    assert item["archivo"] == "xsii-tutorial-bancaria.html" and item["miniatura"] == "xsii-tutorial-bancaria.jpg"
+    assert item["fecha"] == date(2026, 11, 29)
+    ruta = recursos.CARPETA / item["archivo"]
+    assert ruta.stat().st_size < 4 * 1024 * 1024, "pesa más de 4 MB: bajar el ancho o la calidad de las capturas"
+    c = _cliente_con_pase()
+    r = c.get("/recursos/xsii-tutorial-bancaria/archivo")
+    assert r.status_code == 200
+    t = r.text
+    paginas = json.loads((Path(__file__).parent / "docs/xsii/tutorial-bancaria/paginas.json").read_text(encoding="utf-8"))
+    assert t.count('<section class="hoja"') == len(paginas) == 15
+    figuras = sum(len(p.get("figuras") or []) for p in paginas)
+    assert t.count('src="data:image/jpeg;base64,') == figuras
+    assert "<script" not in t and "claude." not in t and "<textarea" not in t and 'class="opinion"' not in t
+    assert not re.search(r"""(?:src|href)=["']https?://""", t) and "@import" not in t
+    # Con el modo de claro y la navegación única: nada de los botones que ya no existen.
+    for viejo in ("Volver a la guía", "«Atrás»", "«Adelante»", "«Seguir»", "«Listo»"):
+        assert viejo not in t, viejo
+    print("OK  test_tutorial_xsii_bancaria_es_una_pagina_autocontenida")

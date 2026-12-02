@@ -215,12 +215,12 @@ def test_h0007_hsts_solo_en_demo_prod():
     assert "strict-transport-security" not in {k.lower() for k in r.headers}
 
 
-# ---- H-0009: PBKDF2 a 600.000 iteraciones, backward-compatible ----
+# ---- H-0009: PBKDF2 a 300.000 iteraciones, backward-compatible ----
 
-def test_h0009_hash_nuevo_usa_600k_y_verifica():
+def test_h0009_hash_nuevo_usa_300k_y_verifica():
     import auth
     h = auth.hashear_clave("secreta")
-    assert h.startswith("sha256$600000$")
+    assert h.startswith("sha256$300000$")
     assert auth.verificar_clave("secreta", h)
     assert not auth.verificar_clave("otra", h)
     assert not auth.hash_desactualizado(h)
@@ -234,3 +234,40 @@ def test_h0009_hash_legado_sigue_validando():
     legado = f"{sal}${dk.hex()}"
     assert auth.verificar_clave("vieja", legado)          # se sigue validando
     assert auth.hash_desactualizado(legado)               # pero marcado para re-hashear
+
+
+def test_cookies_seguras_por_entorno():
+    import entorno
+    # pruebas: con la marca salvo que el arnés de tests la apague.
+    assert entorno.cookies_seguras("pruebas", "") is True
+    assert entorno.cookies_seguras("pruebas", "0") is True
+    assert entorno.cookies_seguras("pruebas", "1") is False
+    # demo y prod: la variable del arnés no la apaga nunca.
+    for e in ("demo", "prod"):
+        assert entorno.cookies_seguras(e, "1") is True
+        assert entorno.cookies_seguras(e, "") is True
+    assert entorno.cookies_seguras("local", "") is False
+
+
+def test_pruebas_sin_variable_del_arnes_manda_secure_y_hsts(monkeypatch):
+    """La app real en pruebas: cookie Secure y HSTS (se recarga main con otro entorno)."""
+    import subprocess, sys, textwrap
+    codigo = textwrap.dedent("""
+        import os
+        os.environ["ENTORNO"] = "pruebas"
+        os.environ.pop("COOKIES_HTTP_EN_PRUEBAS", None)
+        import main
+        from starlette.responses import Response
+        r = Response()
+        main.set_cookie_segura(r, "x", "y")
+        sc = [v.decode() for k, v in r.raw_headers if k == b"set-cookie"][0]
+        assert "Secure" in sc, sc
+        from fastapi.testclient import TestClient
+        h = TestClient(main.app, base_url="https://testserver").get("/healthz").headers
+        assert "strict-transport-security" in {k.lower() for k in h}
+        print("ok")
+    """)
+    env = {k: v for k, v in __import__("os").environ.items() if k != "COOKIES_HTTP_EN_PRUEBAS"}
+    env["COOKIES_HTTP_EN_PRUEBAS_OMITIDA"] = "1"
+    out = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, env=env, timeout=120)
+    assert out.returncode == 0 and "ok" in out.stdout, out.stderr[-800:]

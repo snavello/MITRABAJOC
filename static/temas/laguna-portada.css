@@ -1,0 +1,521 @@
+/* ============================================================
+   Modelo LAGUNA (el 162, el por defecto) · portada del afiliado
+   (/app/inicio, templates/portada.html). PLAN_TEMAS.md, bloque 4.
+   ------------------------------------------------------------
+   Fuente de verdad visual: figuras T1 y T1b del mockup p162-movil.
+   La laguna (azul profundo → turquesa con la foto de portada en duotono →
+   verde agua) presenta al gremio y a la persona; el resto es liviano y
+   claro, con un solo flúor.
+
+   Reglas de esta hoja:
+   - Todo selector empieza con html[data-tema="laguna"]: la hoja solo se
+     carga con este modelo, pero así nunca pisa al otro aunque se cargue.
+   - Todo color sale de las variables --lg-*, declaradas UNA vez abajo; la
+     paleta del sindicato (data-paleta="sindicato") redefine las mismas
+     variables a partir de --marca-* con color-mix, como el mockup (.pg).
+   - Los estados (ámbar del aviso, rojo de los globos) no toman la paleta.
+   - Ninguna selección se marca con una barra de color a un costado.
+   - La fuente del modelo es Manrope, vendoreada en /static/fonts (SIL OFL,
+     variable 300–800): la CSP no deja traerla de un CDN.
+   ============================================================ */
+@font-face {
+  font-family: "Manrope";
+  src: url("/static/fonts/manrope.woff2") format("woff2");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------- La paleta del modelo (colores de Colm3na) ---------- */
+html[data-tema="laguna"] {
+  --lg-negro: #171a20; --lg-gris2: #5c5e62; --lg-claro: #f4f4f4; --lg-claro2: #eeeeee; --lg-linea2: #d0d1d2;
+  --lg-azul: #0b2f4f; --lg-azul2: #0d4a6e; --lg-noche: #0a1a2b;
+  --lg-turq: #0a7f8c; --lg-turq-h: #086e79; --lg-turq-osc: #08636d;
+  --lg-lag: #13a3a0; --lg-agua: #8de6d4; --lg-agua-m: #e6f8f3; --lg-agua-f: #dff6f1; --lg-agua-f2: #eefaf7;
+  --lg-azgris: #3d5a6c; --lg-gris-lag: #2d4c5e;
+  --lg-sobre-osc: #d3f2f0;                       /* texto secundario sobre la laguna oscura */
+  --lg-fluor: #46f0d2; --lg-fluor-h: #6af4dc;   /* el único flúor */
+  --lg-fluor-txt: var(--lg-fluor);               /* flúor como texto sobre oscuro */
+  --lg-sobre-fluor: var(--lg-azul);              /* texto sobre un relleno flúor */
+  /* estados: fijos, nunca de marca */
+  --lg-amb: #8a5208; --lg-amb-f: #fbf2e3; --lg-mal: #b3261e;
+  --lg-curva: cubic-bezier(.22, .61, .36, 1);
+  --lg-fuente: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+/* ---------- Con los colores del sindicato (mockup: .p162m.pg) ----------
+   La laguna pasa a ser base → primario → apoyo del gremio y el flúor, su
+   acento. Texto sobre un relleno de acento: blanco o negro según la luz del
+   acento (oklch relativo; sin soporte, la base del gremio). Acento como
+   texto sobre oscuro: el acento levantado a una luz legible. */
+html[data-tema="laguna"][data-paleta="sindicato"] {
+  --lg-azul: var(--marca-base);
+  --lg-azul2: color-mix(in oklab, var(--marca-base) 45%, var(--marca-primario-relleno, var(--marca-primario)));
+  --lg-noche: color-mix(in oklab, var(--marca-base) 78%, black);
+  --lg-turq: var(--marca-primario-relleno, var(--marca-primario));
+  --lg-turq-h: color-mix(in oklab, var(--marca-primario-relleno, var(--marca-primario)) 84%, black);
+  --lg-turq-osc: color-mix(in oklab, var(--marca-primario-relleno, var(--marca-primario)) 80%, black);
+  --lg-lag: var(--marca-apoyo);
+  --lg-agua: color-mix(in oklab, var(--marca-apoyo) 45%, white);
+  --lg-agua-m: color-mix(in oklab, var(--marca-apoyo) 11%, white);
+  --lg-agua-f: color-mix(in oklab, var(--marca-apoyo) 14%, white);
+  --lg-agua-f2: color-mix(in oklab, var(--marca-apoyo) 7%, white);
+  --lg-azgris: color-mix(in oklab, var(--marca-base) 72%, white);
+  --lg-gris-lag: color-mix(in oklab, var(--marca-base) 84%, white);
+  --lg-sobre-osc: color-mix(in oklab, var(--marca-apoyo) 16%, white);
+  --lg-fluor: var(--marca-acento);
+  --lg-fluor-h: color-mix(in oklab, var(--marca-acento) 86%, white);
+  /* Ya corregidos por el servidor (temas.paleta_legible). */
+  --lg-fluor-txt: var(--marca-acento-txt, var(--marca-acento));
+  --lg-sobre-fluor: var(--marca-tinta-acento, var(--marca-base));
+}
+
+/* ---------- La página: clara, sobre agua ---------- */
+html[data-tema="laguna"] body {
+  /* Los tokens de marca.css que usa la portada, llevados a la laguna: así
+     todo lo que antes era "texto sobre base oscura" queda en tinta azul. */
+  --sobre-base: var(--lg-azul); --sobre-base-mute: var(--lg-azgris);
+  --tinta: var(--lg-azul); --gris: var(--lg-gris-lag);
+  --linea: color-mix(in oklab, var(--lg-azul) 12%, transparent);
+  --papel: var(--lg-claro);
+  font-family: var(--lg-fuente); color: var(--lg-azul); letter-spacing: .005em;
+  -webkit-font-smoothing: antialiased;
+  background: linear-gradient(180deg, var(--lg-agua-f) 0, var(--lg-agua-f) 600px, var(--lg-agua-m) 60%, var(--lg-agua-f2) 100%);
+}
+html[data-tema="laguna"] .grano::before, html[data-tema="laguna"] .pt-ambiente { display: none; }
+html[data-tema="laguna"] :is(a, button, input, select, textarea, label):focus-visible { outline: 2px solid var(--lg-negro); outline-offset: 2px; }
+
+/* ---------- T1 · La laguna: el gremio y la persona ---------- */
+html[data-tema="laguna"] .pt-gremio { overflow: hidden; background: var(--lg-azul); isolation: isolate; }
+html[data-tema="laguna"] .pt-gremio-media { display: block; position: absolute; inset: 0; z-index: 0;
+  background: linear-gradient(180deg, var(--lg-azul2) 0%, var(--lg-turq) 42%, var(--lg-lag) 62%, var(--lg-agua) 100%);
+  animation: lg-respira 28s ease-in-out infinite alternate; }
+/* La foto viene en gris de la biblioteca; el color se lo da la laguna de atrás. */
+html[data-tema="laguna"] .pt-gremio-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  filter: grayscale(1) contrast(1.08) brightness(1.04); mix-blend-mode: luminosity; opacity: .9; }
+/* La original en color, si el sindicato la pidió (fotos_tema.SATURACIONES):
+   se funde encima de la normalizada con la opacidad elegida, sin filtro ni
+   fusión, así el tinte de la laguna sigue abajo y asoma el color real. */
+html[data-tema="laguna"] .pt-gremio-foto.foto-color { filter: none; mix-blend-mode: normal; opacity: var(--foto-sat, 1); }
+html[data-tema="laguna"] .pt-gremio::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(180deg,
+    color-mix(in oklab, var(--lg-azul) 97%, transparent) 0%,
+    color-mix(in oklab, var(--lg-azul) 92%, transparent) 62%,
+    color-mix(in oklab, color-mix(in oklab, var(--lg-azul2) 60%, var(--lg-turq)) 55%, transparent) 74%,
+    color-mix(in oklab, var(--lg-lag) 14%, transparent) 82%,
+    color-mix(in oklab, color-mix(in oklab, var(--lg-agua) 50%, var(--lg-agua-f)) 82%, transparent) 88%,
+    var(--lg-agua-f) 100%); }
+/* Sin foto, el velo se aclara: la laguna se ve entera, sin una foto que tapar. */
+html[data-tema="laguna"] .pt-gremio:not(.con-foto)::after { opacity: .8; }
+html[data-tema="laguna"] .pt-gremio .marca-enc { z-index: 3; }
+html[data-tema="laguna"] .pt-gremio .marca-barra { background: transparent; border-bottom: 0; color: #fff; padding: 14px 16px 10px;
+  padding-top: calc(14px + env(safe-area-inset-top)); }
+html[data-tema="laguna"] .pt-gremio .marca-nombre { color: #fff; border-right-color: var(--lg-fluor); }
+/* La laguna tiene alto propio y el saludo va abajo: la foto se ve entre el
+   encabezado y el saludo, no detrás de un velo parejo. */
+html[data-tema="laguna"] .pt-gremio.con-foto { min-height: 340px; display: flex; flex-direction: column; }
+html[data-tema="laguna"] .pt-gremio.con-foto .pt-gremio-hola { margin-top: auto; width: 100%; box-sizing: border-box; }
+html[data-tema="laguna"] .pt-gremio.con-foto::after {
+  background: linear-gradient(180deg,
+    color-mix(in oklab, var(--lg-azul) 90%, transparent) 0%,
+    color-mix(in oklab, var(--lg-azul) 46%, transparent) 26%,
+    color-mix(in oklab, var(--lg-azul) 62%, transparent) 44%,
+    color-mix(in oklab, var(--lg-azul) 90%, transparent) 70%,
+    color-mix(in oklab, var(--lg-azul) 86%, transparent) 80%,
+    color-mix(in oklab, color-mix(in oklab, var(--lg-agua) 50%, var(--lg-agua-f)) 80%, transparent) 93%,
+    var(--lg-agua-f) 100%); }
+html[data-tema="laguna"] .pt-gremio-hola { z-index: 2; padding: 16px 24px 72px; }
+html[data-tema="laguna"] .pt-gremio .hola { margin-top: 8px; font-family: var(--lg-fuente); font-size: 30px; font-weight: 500;
+  letter-spacing: -.005em; line-height: 1.15; color: #fff; }
+html[data-tema="laguna"] .pt-gremio .hola em { font-weight: 700; color: var(--lg-fluor-txt); }
+html[data-tema="laguna"] .pt-gremio .pt-hola-baj { margin-top: 5px; font-size: 13px; line-height: 1.4; color: var(--lg-sobre-osc); }
+html[data-tema="laguna"] .pt-gremio .fila-hola { align-items: center; gap: 14px; }
+html[data-tema="laguna"] .pt-gremio .circulo-acento { width: 52px; height: 52px; flex: none; color: var(--lg-azul); background: var(--lg-agua);
+  border: 1.5px solid var(--lg-fluor); box-shadow: 0 0 0 4px color-mix(in oklab, var(--lg-fluor) 18%, transparent); }
+html[data-tema="laguna"] .pt-gremio .circulo-acento svg { stroke: var(--lg-azul); width: 24px; height: 24px; }
+html[data-tema="laguna"] .pt-gremio .circulo-acento img { filter: grayscale(1) contrast(1.05) brightness(1.04); mix-blend-mode: luminosity; }
+html[data-tema="laguna"] .pt-gremio .circulo-acento:focus-visible { outline-color: var(--lg-fluor-txt); }
+/* entrada: el saludo sube */
+html[data-tema="laguna"] .pt-gremio-hola .fila-hola > div > * { animation: lg-sube .9s var(--lg-curva) both; }
+html[data-tema="laguna"] .pt-gremio-hola .hola { animation-delay: .12s; }
+html[data-tema="laguna"] .pt-gremio-hola .pt-hola-baj, html[data-tema="laguna"] .pt-gremio .circulo-acento { animation: lg-sube .9s .24s var(--lg-curva) both; }
+
+/* ---------- El cuerpo ---------- */
+html[data-tema="laguna"] .pad.pt-cuerpo { padding: 0 24px; }
+html[data-tema="laguna"] .pt-portada { gap: 34px; margin-top: 28px; }
+
+/* Aviso de mail: tarjeta ámbar con el ícono en un círculo (sin franja al costado). */
+html[data-tema="laguna"] .pt-fila.pt-aviso { margin-top: 0; display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 12px;
+  border: 0; border-radius: 10px; background: var(--lg-amb-f); backdrop-filter: none;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--lg-amb) 24%, transparent), 0 8px 22px -16px color-mix(in oklab, var(--lg-azul) 40%, transparent); }
+html[data-tema="laguna"] .pt-aviso .pt-pastilla { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--lg-amb); color: #fff; }
+html[data-tema="laguna"] .pt-aviso .pt-pastilla svg { width: 19px; height: 19px; }
+html[data-tema="laguna"] .pt-aviso .pt-fila-t { font-family: var(--lg-fuente); font-size: 14px; font-weight: 700; letter-spacing: 0;
+  text-transform: none; line-height: 1.3; color: var(--lg-azul); }
+html[data-tema="laguna"] .pt-aviso .pt-fila-e { color: var(--lg-azgris); }
+
+/* Títulos de sección: versalitas con el subrayado de laguna solo bajo el texto. */
+html[data-tema="laguna"] h2.pt-riel-tit { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px;
+  font-family: var(--lg-fuente); font-size: 12.5px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase;
+  color: var(--lg-azul); }
+html[data-tema="laguna"] h2.pt-riel-tit::after { display: none; }
+html[data-tema="laguna"] h2.pt-riel-tit > span { padding-bottom: 4px; box-shadow: inset 0 -2px 0 var(--lg-lag); }
+html[data-tema="laguna"] h2.pt-riel-tit a { font-family: var(--lg-fuente); font-size: 13px; font-weight: 600; letter-spacing: 0;
+  text-transform: none; color: var(--lg-turq-osc); border-bottom: 1px solid var(--lg-lag); padding-bottom: 1px; }
+
+/* La nota de tapa */
+html[data-tema="laguna"] .pt-tapa { margin-top: 10px; color: var(--lg-azul); }
+html[data-tema="laguna"] .pt-tapa-foto { aspect-ratio: auto; height: 232px; border-radius: 6px; isolation: isolate;
+  background: linear-gradient(160deg, var(--lg-azul2) 0%, var(--lg-turq) 48%, var(--lg-agua) 100%);
+  box-shadow: inset 0 3px 0 var(--lg-fluor), 0 14px 30px -22px color-mix(in oklab, var(--lg-azul) 60%, transparent); }
+html[data-tema="laguna"] .pt-tapa-foto img { filter: grayscale(1) contrast(1.08) brightness(1.04); mix-blend-mode: luminosity; opacity: .92; }
+/* La foto en color de la noticia, si el sindicato la pidió (fotos_tema.SATURACIONES): encima con su opacidad. */
+html[data-tema="laguna"] .pt-tapa-foto img.foto-color { filter: none; mix-blend-mode: normal; opacity: var(--foto-sat, 1); }
+html[data-tema="laguna"] .pt-tapa-chip { left: 12px; top: 14px; display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+  background: var(--lg-fluor); color: var(--lg-sobre-fluor); font-size: 12px; font-weight: 600; letter-spacing: 0;
+  text-transform: none; }
+html[data-tema="laguna"] .pt-tapa.sin-foto .pt-tapa-chip { position: static; display: inline-flex; }
+html[data-tema="laguna"] .pt-tapa-f { margin-top: 14px; font-family: var(--lg-fuente); font-size: 11.5px; letter-spacing: .1em; color: var(--lg-azgris); }
+html[data-tema="laguna"] .pt-tapa-t { margin-top: 5px; font-family: var(--lg-fuente); font-size: 27px; font-weight: 500; letter-spacing: -.005em;
+  line-height: 1.12; color: var(--lg-azul); }
+html[data-tema="laguna"] .pt-tapa-b { margin-top: 7px; font-size: 14px; line-height: 1.5; color: var(--lg-gris-lag); }
+html[data-tema="laguna"] .pt-tapa-leer { margin-top: 10px; font-weight: 600; color: var(--lg-turq-osc);
+  border-bottom: 1px solid var(--lg-lag); padding-bottom: 1px; }
+
+/* Las otras noticias: renglones con miniatura, sin tarjeta */
+/* La segunda nota de tapa, separada de la primera por un filete. */
+html[data-tema="laguna"] .pt-tapa + .pt-tapa { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--linea); }
+html[data-tema="laguna"] .pt-nov-lista { margin-top: 14px; border-top: 1px solid var(--linea); }
+html[data-tema="laguna"] .pt-nov { gap: 14px; margin: 0; padding: 14px 0; border: 0; border-bottom: 1px solid var(--linea); border-radius: 0;
+  background: none; backdrop-filter: none; color: var(--lg-azul); }
+html[data-tema="laguna"] .pt-nov:last-child { border-bottom: 0; }
+html[data-tema="laguna"] .pt-nov:hover { transform: none; }
+html[data-tema="laguna"] .pt-vid::after { display: none; }
+html[data-tema="laguna"] .pt-mini-marco, html[data-tema="laguna"] .pt-nov .pt-mini-ico { width: 62px; height: 62px; border-radius: 4px; overflow: hidden; isolation: isolate;
+  background: linear-gradient(135deg, var(--lg-azul2) 0%, var(--lg-turq) 50%, var(--lg-agua) 100%); }
+html[data-tema="laguna"] .pt-mini-marco .pt-mini { border-radius: 0; filter: grayscale(1) contrast(1.06) brightness(1.04); mix-blend-mode: luminosity; }
+html[data-tema="laguna"] .pt-nov .f { font-family: var(--lg-fuente); font-size: 11.5px; letter-spacing: .1em; color: var(--lg-azgris); }
+html[data-tema="laguna"] .pt-nov .t { font-size: 15px; font-weight: 600; margin-top: 3px; }
+html[data-tema="laguna"] .pt-nov .b { font-size: 12.5px; color: var(--lg-azgris); }
+
+/* Mis recibos: tarjeta chica y serena, una más entre tus cosas */
+html[data-tema="laguna"] .pt-rec { gap: 4px 12px; margin: 10px 0 6px; padding: 14px 14px 14px 16px; border: 0; border-radius: 8px;
+  color: var(--lg-azul); background: rgba(255, 255, 255, .72); backdrop-filter: none;
+  box-shadow: inset 0 0 0 1px var(--linea); overflow: hidden; }
+/* Sin el documento de marca de agua: en la tarjeta blanca se leía como un
+   recuadro cortado en la esquina. */
+html[data-tema="laguna"] .pt-rec-ico { display: none; }
+html[data-tema="laguna"] .pt-rec-ico svg { width: 92px; height: 92px; }
+html[data-tema="laguna"] .pt-rec-k { font-size: 10.5px; font-weight: 600; letter-spacing: .2em; color: var(--lg-azgris); }
+html[data-tema="laguna"] .pt-rec-t { font-size: 16px; font-weight: 600; }
+html[data-tema="laguna"] .pt-rec-e { color: var(--lg-azgris); }
+html[data-tema="laguna"] .pt-rec-e b { font-family: var(--lg-fuente); font-variant-numeric: tabular-nums; color: var(--lg-gris-lag); }
+html[data-tema="laguna"] .pt-rec-cta { position: relative; height: 34px; padding: 0 15px; border: 0; border-radius: 999px; font-size: 13px;
+  font-weight: 600; letter-spacing: .02em; background: var(--lg-agua-f); color: var(--lg-turq-osc);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--lg-turq) 35%, transparent);
+  transition: background-color .33s var(--lg-curva); }
+html[data-tema="laguna"] .pt-rec:hover .pt-rec-cta { background: var(--lg-agua); }
+/* Sin recibos, la invitación es una oración entera: el botón va abajo. */
+html[data-tema="laguna"] .pt-rec:not(:has(.pt-rec-e b)) .pt-rec-cta { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin-top: 8px; }
+
+/* Los accesos: una lista de renglones, no tarjetas */
+html[data-tema="laguna"] .pt-filas { grid-template-columns: 1fr; gap: 0; margin-top: 6px; }
+html[data-tema="laguna"] .pt-fila { gap: 14px; padding: 13px 0; border: 0; border-bottom: 1px solid var(--linea); border-radius: 0;
+  background: none; backdrop-filter: none; box-shadow: none; color: var(--lg-azul); }
+html[data-tema="laguna"] .pt-filas > .pt-fila:last-child, html[data-tema="laguna"] .pt-filas > .acceso-badge-wrap:last-child .pt-fila { border-bottom: 0; }
+html[data-tema="laguna"] .pt-fila:hover { transform: none; }
+html[data-tema="laguna"] .pt-filas .pt-pastilla { width: 40px; height: 40px; border-radius: 50%; border: 0; color: var(--lg-turq-osc);
+  background: rgba(255, 255, 255, .75); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--lg-lag) 35%, transparent); }
+html[data-tema="laguna"] .pt-filas .pt-pastilla svg { width: 20px; height: 20px; stroke-width: 1.5; }
+html[data-tema="laguna"] .pt-filas .pt-fila-t { font-family: var(--lg-fuente); font-size: 15px; font-weight: 600; letter-spacing: 0;
+  text-transform: none; line-height: 1.25; }
+html[data-tema="laguna"] .pt-filas .pt-fila-e { margin-top: 2px; color: var(--lg-azgris); }
+html[data-tema="laguna"] .pt-fila-f { color: var(--lg-azgris); opacity: 1; transition: transform .3s var(--lg-curva); }
+html[data-tema="laguna"] .pt-fila-f svg { stroke-width: 1.5; }
+html[data-tema="laguna"] .pt-fila:hover .pt-fila-f { transform: translateX(3px); }
+/* El globo va sobre el círculo del ícono, como en el mockup. */
+html[data-tema="laguna"] .pt-filas .badge-noleidas { top: 4px; left: -6px; right: auto; min-width: 22px; height: 22px; padding: 0 5px;
+  font-size: 12px; background: var(--lg-mal); border: 2px solid var(--lg-agua-f); }
+
+/* Beneficios: la lámina con la foto en duotono y el velo de laguna */
+html[data-tema="laguna"] .car-marco { border: 0; border-radius: 6px; box-shadow: 0 14px 30px -22px color-mix(in oklab, var(--lg-azul) 60%, transparent); }
+html[data-tema="laguna"] .car-sl { aspect-ratio: auto; height: 300px; isolation: isolate;
+  background: linear-gradient(180deg, var(--lg-agua) 0%, var(--lg-lag) 45%, var(--lg-azul2) 100%); }
+html[data-tema="laguna"] .car-sl img { filter: grayscale(1) contrast(1.05) brightness(1.04); mix-blend-mode: luminosity; }
+html[data-tema="laguna"] .car-sl img.foto-color { filter: none; mix-blend-mode: normal; opacity: var(--foto-sat, 1); }
+html[data-tema="laguna"] .car-velo { background: linear-gradient(180deg, transparent 30%,
+  color-mix(in oklab, var(--lg-azul) 55%, transparent) 58%, color-mix(in oklab, var(--lg-azul) 94%, transparent) 100%); }
+html[data-tema="laguna"] .car-txt { padding: 0 20px 22px; }
+html[data-tema="laguna"] .car-k { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; background: var(--lg-fluor);
+  color: var(--lg-sobre-fluor); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+html[data-tema="laguna"] .car-t { margin-top: 10px; font-family: var(--lg-fuente); font-size: 20px; font-weight: 600; letter-spacing: 0;
+  line-height: 1.25; text-shadow: none; }
+html[data-tema="laguna"] .car-p { margin-top: 6px; font-size: 13px; color: var(--lg-sobre-osc); font-variant-numeric: tabular-nums; }
+html[data-tema="laguna"] .car-flecha { opacity: 1; width: 36px; height: 36px; border: 0; background: rgba(255, 255, 255, .9); color: var(--lg-azul); }
+html[data-tema="laguna"] .car-izq { left: 10px; } html[data-tema="laguna"] .car-der { right: 10px; }
+html[data-tema="laguna"] .car-pie { gap: 12px; margin-top: 12px; }
+html[data-tema="laguna"] .car-barra { background: var(--linea); }
+html[data-tema="laguna"] .car-barra i { background: var(--lg-lag); }
+html[data-tema="laguna"] .car-punto { width: 8px; height: 8px; background: var(--lg-linea2); }
+html[data-tema="laguna"] .car-punto.on { width: 20px; border-radius: 4px; background: var(--lg-azul); }
+
+html[data-tema="laguna"] .vacio-sec { margin-top: 10px; background: rgba(255, 255, 255, .6); border: 1px dashed var(--lg-linea2);
+  border-radius: 8px; color: var(--lg-gris-lag); }
+
+/* Pie: la franja de laguna con «Acerca de» */
+html[data-tema="laguna"] .pt-pie { margin-top: 40px; padding: 22px 24px calc(80px + env(safe-area-inset-bottom)); background: var(--lg-azul);
+  color: var(--lg-sobre-osc); }
+html[data-tema="laguna"] .pt-pie .btn-acerca { opacity: 1; padding: 0 0 2px; font-family: var(--lg-fuente); font-size: 13px; font-weight: 600;
+  letter-spacing: .04em; color: var(--lg-sobre-osc); border-bottom: 1px solid var(--lg-fluor); }
+html[data-tema="laguna"] .pt-pie .btn-acerca:focus-visible { outline-color: var(--lg-fluor-txt); }
+
+/* Salir: la pastilla azul, arriba y quieta */
+html[data-tema="laguna"] .pt-salir { height: 46px; padding: 0 19px 0 16px; border: 0; background: var(--lg-azul); color: #fff;
+  font-family: var(--lg-fuente); font-weight: 600;
+  box-shadow: 0 14px 28px -14px color-mix(in oklab, var(--lg-azul) 70%, transparent), inset 0 0 0 1px rgba(255, 255, 255, .08);
+  transition: background-color .3s var(--lg-curva); }
+html[data-tema="laguna"] .pt-salir:hover { opacity: 1; background: color-mix(in oklab, var(--lg-azul) 88%, white); }
+html[data-tema="laguna"] .pt-salir svg { stroke: #fff; stroke-width: 1.5; }
+html[data-tema="laguna"] .pt-salir:focus-visible { outline-color: var(--lg-fluor-txt); }
+
+/* ---------- T1b · Las hojas (modales) de la portada ---------- */
+html[data-tema="laguna"] .overlay { background: color-mix(in oklab, var(--lg-noche) 62%, transparent); }
+html[data-tema="laguna"] .modal-notif-caja { border-radius: 18px 18px 0 0; font-family: var(--lg-fuente);
+  box-shadow: 0 -18px 40px -24px color-mix(in oklab, var(--lg-azul) 70%, transparent); }
+/* Encabezado: azul liso con el filete flúor ABAJO (nunca una barra al costado). */
+html[data-tema="laguna"] .modal-notif-enc, html[data-tema="laguna"] .modal-articulo-enc { border-left: 0; border-radius: 18px 18px 0 0; padding: 18px 18px 16px 20px;
+  background: var(--lg-azul); background-image: none; color: #fff; box-shadow: inset 0 -3px 0 var(--lg-fluor); }
+html[data-tema="laguna"] .modal-notif-enc::before, html[data-tema="laguna"] .modal-articulo-enc::before { display: none; }
+html[data-tema="laguna"] .modal-notif-enc .modal-k, html[data-tema="laguna"] .modal-articulo-enc .modal-k { font-size: 11.5px; font-weight: 600; letter-spacing: .2em;
+  color: var(--lg-agua); }
+html[data-tema="laguna"] .modal-notif-enc h3, html[data-tema="laguna"] .modal-articulo-enc h3 { margin-top: 4px; font-family: var(--lg-fuente); font-size: 22px;
+  font-weight: 500; letter-spacing: 0; text-transform: none; line-height: 1.2; color: #fff; }
+html[data-tema="laguna"] .modal-cerrar-clara { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255, 255, 255, .12); opacity: 1; }
+html[data-tema="laguna"] .modal-cerrar-clara svg { width: 17px; height: 17px; }
+html[data-tema="laguna"] .modal-cerrar-clara:focus-visible { outline-color: var(--lg-fluor-txt); }
+html[data-tema="laguna"] .modal-notif-body { padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); }
+html[data-tema="laguna"] .modal-articulo { border-radius: 18px; font-family: var(--lg-fuente); }
+html[data-tema="laguna"] .modal-articulo-bajada { font-weight: 600; color: var(--lg-azul); }
+html[data-tema="laguna"] .modal-articulo-texto a { color: var(--lg-turq-osc); border-bottom: 1px solid var(--lg-lag); text-decoration: none; }
+html[data-tema="laguna"] .modal-articulo-figuras img { border-radius: 6px; }
+
+/* Tu perfil */
+html[data-tema="laguna"] .perfil-foto-circulo { border: 2px solid var(--lg-lag); background: linear-gradient(135deg, var(--lg-turq), var(--lg-agua)); }
+html[data-tema="laguna"] .perfil-foto-circulo { isolation: isolate; }
+html[data-tema="laguna"] .perfil-foto-circulo img { filter: grayscale(1) contrast(1.05) brightness(1.04); mix-blend-mode: luminosity; }
+html[data-tema="laguna"] .perfil-foto-circulo svg { stroke: #fff; }
+html[data-tema="laguna"] .perfil-foto-lapiz { background: var(--lg-turq); }
+html[data-tema="laguna"] .perfil-campo label { font-size: 11px; font-weight: 600; letter-spacing: .14em; color: var(--lg-gris-lag); }
+html[data-tema="laguna"] .perfil-campo label .opc { color: var(--lg-azgris); opacity: 1; }
+html[data-tema="laguna"] .perfil-campo input, html[data-tema="laguna"] .perfil-campo select { height: 44px; padding: 0 14px; border: 1px solid var(--lg-linea2);
+  border-radius: 4px; background: #fff; font-size: 14px; color: var(--lg-azul);
+  transition: border-color .3s var(--lg-curva), background-color .3s var(--lg-curva); }
+html[data-tema="laguna"] .perfil-campo input:focus, html[data-tema="laguna"] .perfil-campo select:focus { border-color: var(--lg-negro); outline: none; }
+html[data-tema="laguna"] .perfil-campo input:disabled { background: var(--lg-claro2); color: var(--lg-gris-lag); border-color: transparent; }
+html[data-tema="laguna"] .pf-geo-nota { color: var(--lg-gris-lag); }
+html[data-tema="laguna"] .perfil-guardar-btn { height: 44px; padding: 0 24px; border-radius: 999px; background: var(--lg-turq); color: #fff;
+  font-family: var(--lg-fuente); font-size: 14px; font-weight: 600; letter-spacing: .02em; text-transform: none;
+  transition: background-color .33s var(--lg-curva); }
+html[data-tema="laguna"] .perfil-guardar-btn:hover { background: var(--lg-turq-h); }
+html[data-tema="laguna"] .perfil-guardar-msg { color: var(--lg-turq-osc); }
+html[data-tema="laguna"] .pf-mapa-btn, html[data-tema="laguna"] .mi-secc-otras { height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: #fff;
+  color: var(--lg-azul); font-size: 14px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--lg-linea2); }
+html[data-tema="laguna"] .mini-mapa { border-radius: 6px; border: 0; box-shadow: 0 0 0 1px var(--linea); }
+html[data-tema="laguna"] .pf-cands button { border-radius: 6px; border-color: var(--lg-linea2); color: var(--lg-azul); }
+html[data-tema="laguna"] .pf-cands button.elegido { background: var(--lg-agua-f); border-color: var(--lg-turq); color: var(--lg-turq-osc); font-weight: 600; }
+html[data-tema="laguna"] .mi-secc h4, html[data-tema="laguna"] .ap-sec h4 { margin-bottom: 4px; font-family: var(--lg-fuente); font-size: 12px; font-weight: 700;
+  letter-spacing: .18em; color: var(--lg-gris-lag); }
+html[data-tema="laguna"] .mi-secc-nombre { font-size: 16px; color: var(--lg-azul); }
+html[data-tema="laguna"] .mi-secc-dir, html[data-tema="laguna"] .mi-secc-aviso, html[data-tema="laguna"] .ap-bajada, html[data-tema="laguna"] .ap-paleta, html[data-tema="laguna"] .cerca-permiso { color: var(--lg-gris-lag); }
+html[data-tema="laguna"] .mi-secc-aviso, html[data-tema="laguna"] .ap-paleta { background: var(--lg-agua-f2); border-color: var(--linea); }
+html[data-tema="laguna"] .mi-secc-btn { flex: 0 0 auto; display: inline-flex; align-items: center; height: 34px; padding: 0 15px; border-radius: 999px;
+  background: var(--lg-agua-f); color: var(--lg-turq-osc); font-size: 13px; font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--lg-turq) 35%, transparent); }
+html[data-tema="laguna"] .mi-secc-btn:hover { background: var(--lg-agua); }
+html[data-tema="laguna"] .cerca-item { border: 0; border-radius: 8px; box-shadow: 0 0 0 1px var(--linea); }
+html[data-tema="laguna"] .cerca-item.propia { background: var(--lg-agua-f2); box-shadow: 0 0 0 2px var(--lg-turq); }
+html[data-tema="laguna"] .cerca-km { color: var(--lg-azul); }
+html[data-tema="laguna"] .notif-item { border: 1px solid var(--linea); border-radius: 8px; background: #fff; }
+html[data-tema="laguna"] .notif-item.no-leida { border-color: color-mix(in oklab, var(--lg-turq) 40%, transparent); background: var(--lg-agua-f2); }
+html[data-tema="laguna"] .notif-remitente, html[data-tema="laguna"] .notif-item.no-leida .notif-remitente, html[data-tema="laguna"] .notif-adjunto { color: var(--lg-turq-osc); }
+html[data-tema="laguna"] .cta-form { background: var(--lg-fluor); }
+
+/* Acerca de: la tarjeta azul */
+html[data-tema="laguna"] #overlay-acerca .modal-hoja { border: 0; border-radius: 18px 18px 0 0; background: var(--lg-azul); color: #fff;
+  font-family: var(--lg-fuente); }
+html[data-tema="laguna"] #overlay-acerca .modal-hoja h3 { margin-bottom: 12px; font-size: 20px; font-weight: 500; color: #fff; }
+html[data-tema="laguna"] #overlay-acerca .modal-fila { border-bottom-color: rgba(255, 255, 255, .12); }
+html[data-tema="laguna"] #overlay-acerca .modal-fila .k { color: var(--lg-agua); }
+html[data-tema="laguna"] #overlay-acerca .modal-fila .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+html[data-tema="laguna"] #overlay-acerca .modal-cerrar { color: #fff; }
+html[data-tema="laguna"] .overlay-foto-grande { background: color-mix(in oklab, var(--lg-noche) 82%, transparent); }
+
+/* ---------- Escritorio ---------- */
+@media (min-width: 900px) {
+  /* El encabezado sobre la misma grilla que el contenido (1320 px). */
+  html[data-tema="laguna"] .pt-gremio .marca-barra { box-sizing: border-box; width: 100%; max-width: 1320px; margin: 0 auto; padding: 16px 26px 10px; }
+  /* El saludo y un fundido corto hacia el cuerpo: el contenido empieza
+     arriba, sin una franja vacía en el medio. */
+  html[data-tema="laguna"] .pt-gremio-hola { padding: 14px 26px 56px; }
+  /* Con el encabezado más bajo, el velo sigue oscuro hasta pasar el saludo
+     y la bajada, y recién ahí se funde con el cuerpo. */
+  html[data-tema="laguna"] .pt-gremio::after {
+    background: linear-gradient(180deg,
+      color-mix(in oklab, var(--lg-azul) 97%, transparent) 0%,
+      color-mix(in oklab, var(--lg-azul) 92%, transparent) 64%,
+      color-mix(in oklab, color-mix(in oklab, var(--lg-azul2) 60%, var(--lg-turq)) 60%, transparent) 78%,
+      color-mix(in oklab, color-mix(in oklab, var(--lg-agua) 50%, var(--lg-agua-f)) 82%, transparent) 92%,
+      var(--lg-agua-f) 100%); }
+  /* Con foto: 440 px de laguna, la foto despejada a la derecha y el velo
+     detrás del saludo, a la izquierda (abajo se funde con el cuerpo). */
+  /* Sin alto fijo: el saludo y los datos útiles arrancan pegados al
+     encabezado (SDN, 2026-10-24: con 440 px y el saludo abajo quedaba un
+     hueco grande entre el encabezado y el contenido). La foto se ve
+     alrededor y a través de la caja de datos. */
+  html[data-tema="laguna"] .pt-gremio.con-foto { min-height: 0; }
+  html[data-tema="laguna"] .pt-gremio.con-foto .pt-gremio-hola { margin-top: 0; padding-top: 22px; padding-bottom: 64px; }
+  html[data-tema="laguna"] .pt-gremio.con-foto::after {
+    background:
+      linear-gradient(180deg,
+        color-mix(in oklab, var(--lg-azul) 78%, transparent) 0%,
+        transparent 22%, transparent 76%,
+        color-mix(in oklab, color-mix(in oklab, var(--lg-agua) 50%, var(--lg-agua-f)) 80%, transparent) 92%,
+        var(--lg-agua-f) 100%),
+      linear-gradient(90deg,
+        color-mix(in oklab, var(--lg-azul) 94%, transparent) 0%,
+        color-mix(in oklab, var(--lg-azul) 84%, transparent) 30%,
+        color-mix(in oklab, var(--lg-azul) 38%, transparent) 58%,
+        color-mix(in oklab, var(--lg-azul) 12%, transparent) 82%); }
+  html[data-tema="laguna"] .pt-gremio .hola { font-size: 40px; }
+  html[data-tema="laguna"] .pt-gremio .pt-hola-baj { font-size: 14px; }
+  /* La foto de perfil, grande y pegada al saludo. */
+  html[data-tema="laguna"] .pt-gremio .circulo-acento { width: 96px; height: 96px; border-width: 2.5px;
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--lg-fluor) 18%, transparent); }
+  html[data-tema="laguna"] .pt-gremio .circulo-acento:has(img) { width: 120px; height: 120px; }
+  html[data-tema="laguna"] .pt-gremio .circulo-acento svg { width: 36px; height: 36px; }
+  html[data-tema="laguna"] .pt-gremio .fila-hola { gap: 24px; }
+  html[data-tema="laguna"] .pad.pt-cuerpo { padding: 0 26px; }
+  html[data-tema="laguna"] .pt-tapa-foto { height: auto; aspect-ratio: 2 / 1; max-height: 340px; }
+  html[data-tema="laguna"] .pt-tapa-t { font-size: 34px; }
+  html[data-tema="laguna"] .pt-tapa-b { font-size: 15px; max-width: 62ch; }
+  html[data-tema="laguna"] .pt-pie { padding-bottom: 26px; }
+}
+@media (min-width: 1040px) {
+  /* Novedades y Tus cosas, 60/40: el riel de accesos tiene que leerse. */
+  html[data-tema="laguna"] .pt-dos.pt-portada { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 48px; row-gap: 40px; }
+  /* Dos notas de tapa en la columna ancha: cada una un 20% más chica. */
+  html[data-tema="laguna"] .pt-tapa-foto { aspect-ratio: auto; height: 272px; max-height: none; }
+  html[data-tema="laguna"] .pt-tapa-t { font-size: 28px; }
+  html[data-tema="laguna"] .pt-tapa-b { font-size: 14px; }
+  html[data-tema="laguna"] .car-sl { height: 280px; }
+  /* En el riel, el botón de Mis recibos baja abajo del texto. */
+  html[data-tema="laguna"] .pt-sec-tus .pt-rec-cta { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin-top: 8px; }
+}
+
+/* ---------- Movimiento ---------- */
+@keyframes lg-respira { from { transform: scale(1); } to { transform: scale(1.07); } }
+@keyframes lg-sube { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-tema="laguna"] .pt-gremio-media,
+  html[data-tema="laguna"] .pt-gremio-hola .fila-hola > div > *,
+  html[data-tema="laguna"] .pt-gremio-hola .pt-hola-baj,
+  html[data-tema="laguna"] .pt-gremio .circulo-acento { animation: none; }
+  html[data-tema="laguna"] .pt-fila-f, html[data-tema="laguna"] .pt-salir, html[data-tema="laguna"] .pt-rec-cta, html[data-tema="laguna"] .perfil-guardar-btn { transition: none; }
+  html[data-tema="laguna"] .pt-fila:hover .pt-fila-f { transform: none; }
+}
+
+/* ---------- Sin logo: el nombre del gremio es el logotipo ----------
+   Del mismo peso visual que un logo (64 px de alto en escritorio, 46 en el
+   teléfono) y el mismo en las cuatro pantallas. En el teléfono baja a dos
+   renglones antes que cortarse con puntos. */
+html[data-tema="laguna"] .marca-barra .marca-nombre { font-family: var(--lg-fuente); font-weight: 800; font-size: 30px; line-height: 1.05;
+  letter-spacing: -.015em; text-transform: none; }
+@media (max-width: 760px) {
+  html[data-tema="laguna"] .marca-barra .marca-nombre { font-size: 21px; white-space: normal;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 62vw;
+    border-inline-end: 0; padding-inline-end: 0; }  /* en dos renglones el filete quedaba suelto */
+}
+
+/* ---------- «Tu día» (docs/chat/2026-10-24-pedido-tu-dia.md) ----------
+   Escritorio: vidrio sobre la laguna. Más oscuro que el pedido (blanco al
+   7%): sobre una foto real, con ese vidrio el texto blanco no llega a 4,5:1
+   en las partes claras; el azul del modelo al 55% sí. Teléfono: una tarjeta
+   blanca montada sobre el final de la laguna. */
+html[data-tema="laguna"] .pt-dia-esc { flex: 1 1 600px; max-width: 860px; height: 60px; gap: 14px; padding: 0 8px 0 16px; border-radius: 12px;
+  color: #fff; background: color-mix(in oklab, var(--lg-azul) 55%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), 0 18px 36px -24px rgba(0, 0, 0, .6);
+  animation: lg-sube .9s .3s var(--lg-curva) both; }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-h { font-size: 12px; font-weight: 700; letter-spacing: .08em; color: #fff; }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-f { font-size: 10px; font-weight: 700; letter-spacing: .14em; color: var(--lg-sobre-osc); }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-h { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; color: var(--lg-turq-osc); }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-sep { height: 32px; background: rgba(255, 255, 255, .16); }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-ico svg { width: 28px; height: 28px; stroke: var(--lg-fluor-txt); stroke-width: 1.5; }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-temp { font-size: 22px; font-weight: 300; }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-pron { font-size: 12px; color: var(--lg-sobre-osc); }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-pron svg { width: 17px; height: 17px; stroke-width: 1.6; }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-linea { font-size: 13.5px; font-weight: 500; }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-chip { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--lg-fluor-txt); }
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-flecha { width: 18px; height: 18px; stroke: var(--lg-agua); stroke-width: 2; }
+html[data-tema="laguna"] .pt-dia-esc.cargando { width: 600px; }
+html[data-tema="laguna"] .pt-dia-tel { margin: -28px 16px 0; height: 52px; gap: 8px; padding: 0 2px 0 10px; border-radius: 12px;
+  color: var(--lg-azul); background: #fff;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--lg-azul) 8%, transparent), 0 14px 28px -20px color-mix(in oklab, var(--lg-azul) 55%, transparent); }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-clima { gap: 1px; }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-clima-fila { gap: 4px; }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-ico svg { width: 21px; height: 21px; stroke: var(--lg-turq); stroke-width: 1.7; }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-temp { font-size: 17px; font-weight: 500; }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-sep { height: 26px; background: color-mix(in oklab, var(--lg-azul) 12%, transparent); }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-linea { font-size: 13px; font-weight: 500; gap: 6px; }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-chip { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--lg-turq-osc); }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-flecha { width: 15px; height: 15px; stroke: var(--lg-azgris); stroke-width: 2; }
+html[data-tema="laguna"] .pt-dia-chip.alerta { height: 22px; padding: 0 8px; border-radius: 4px; background: var(--lg-amb-f); color: var(--lg-amb); letter-spacing: .08em; }
+html[data-tema="laguna"] .pt-dia-tel .pt-dia-chip.alerta { height: 15px; padding: 0 5px; }
+html[data-tema="laguna"] .pt-dia-punto { background: var(--lg-amb-f); }
+html[data-tema="laguna"] .pt-dia-punto svg { stroke: var(--lg-amb); }
+/* El saludo de cumpleaños, en la laguna. */
+html[data-tema="laguna"] .pt-cumple-caja { font-family: var(--lg-fuente); color: #fff;
+  background: linear-gradient(160deg, var(--lg-azul) 0%, var(--lg-azul2) 55%, var(--lg-turq) 100%);
+  box-shadow: inset 0 3px 0 var(--lg-fluor-txt), 0 30px 60px -30px rgba(0, 0, 0, .7); }
+html[data-tema="laguna"] .pt-cumple-k { color: var(--lg-fluor-txt); opacity: 1; }
+html[data-tema="laguna"] .pt-cumple-t { font-weight: 500; }
+html[data-tema="laguna"] .pt-cumple-t em { font-weight: 800; color: var(--lg-fluor-txt); }
+@media (prefers-reduced-motion: reduce) { html[data-tema="laguna"] .pt-dia-esc { animation: none; } }
+
+/* Auditoría G2-04: en pantallas anchas, afuera de la columna. */
+@media (min-width: 1600px) { html[data-tema="laguna"] .pt-sesion { right: max(14px, calc(50% - 790px)); } }
+
+/* Bloque 5a: afiliado (auditoría 2026-10) */
+/* G2-01: un beneficio sin foto es una lámina tipográfica sobre el azul de la
+   laguna (el rubro en grande arriba, el texto abajo), no una caja de 300 px
+   con un degradé. */
+html[data-tema="laguna"] .car-sl.sin-foto { height: auto; min-height: 150px; background: var(--lg-azul); }
+html[data-tema="laguna"] .car-sl.sin-foto .car-txt { padding: 20px 20px 22px; }
+html[data-tema="laguna"] .car-sl.sin-foto .car-k { height: auto; padding: 0; background: none; color: var(--lg-fluor-txt);
+  font-size: 26px; font-weight: 600; line-height: 1.1; letter-spacing: -.01em; }
+html[data-tema="laguna"] .car-sl.sin-foto .car-t { font-size: 18px; }
+@media (min-width: 761px) {
+  html[data-tema="laguna"] .car-sl.sin-foto { min-height: 190px; }
+  html[data-tema="laguna"] .car-sl.sin-foto .car-txt { padding-inline: 62px; }
+}
+/* G2-02: puntos con 44 px de área (el punto visible sigue chico), contador
+   «3 de 20» y, en el teléfono, las flechas en el pie. */
+html[data-tema="laguna"] .car-puntos { gap: 0; }
+html[data-tema="laguna"] .car-punto, html[data-tema="laguna"] .car-punto.on { width: 44px; height: 44px; border-radius: 0; background: none; }
+html[data-tema="laguna"] .car-punto::before { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px;
+  border-radius: 4px; translate: -50% -50%; background: var(--lg-linea2); transition: width .3s, background-color .3s; }
+html[data-tema="laguna"] .car-punto.on::before { width: 20px; background: var(--lg-azul); }
+html[data-tema="laguna"] .car-cont { font-family: var(--lg-fuente); font-size: 13px; color: var(--lg-azgris); }
+html[data-tema="laguna"] .car-cont b { font-weight: 700; color: var(--lg-azul); }
+html[data-tema="laguna"] .car-pf { background: #fff; color: var(--lg-azul); box-shadow: 0 0 0 1px var(--lg-linea2); }
+html[data-tema="laguna"] .car-pf:active { background: var(--lg-agua-f); }
+@media (max-width: 760px) {
+  html[data-tema="laguna"] .car-marco .car-flecha { display: none; }
+  html[data-tema="laguna"] .car-pie { gap: 10px; }
+}
+/* G2-03: las máximas de los próximos días dicen de qué día son. */
+html[data-tema="laguna"] .pt-dia-esc .pt-dia-pron-d { font-size: 10.5px; font-weight: 700; letter-spacing: .14em; color: var(--lg-sobre-osc); }
+/* G2-05: el botón de Mis recibos va abajo del dato en todos los anchos (en el
+   teléfono, al costado, el dato quedaba en tres renglones). */
+html[data-tema="laguna"] .pt-sec-tus .pt-rec-cta { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin-top: 8px; }
+@media (prefers-reduced-motion: reduce) { html[data-tema="laguna"] .car-punto::before { transition: none; } }

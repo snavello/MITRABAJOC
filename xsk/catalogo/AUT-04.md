@@ -6,8 +6,10 @@ tipo: dinamico
 herramienta: httpx desde Code + pytest existente
 entorno: pruebas
 destructivo: no
-owasp: A01:2021
-asvs: V4.1.3
+owasp: A01:2025
+owasp_2021: A01:2021
+asvs: V8.2.1
+asvs_4: V4.1.3
 cwe: CWE-862
 activo: V3, V5
 ---

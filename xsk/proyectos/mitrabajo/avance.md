@@ -11,6 +11,7 @@ etapa5: en_curso
 etapa6: hecha
 etapa7: hecha
 etapa9: pendiente
+etapa10: pendiente
 actualizado: 2026-10-12
 ---
 
@@ -22,11 +23,8 @@ Solucionado — .github/workflows/ci.yml corre cada test_*.py + pip-audit).
 
 Estado del kit: 9 Solucionado, 3 Parcial, 5 Pendiente, 2 Aceptado; bloquean 1.
 
-2026-09-23, durante la portación a la demo: **H-0019 abierto** — las claves
-semilla de los dos superadmin de plataforma están en el repositorio, que es
-público, y `arsantagati` todavía no hizo su primer ingreso ni en Pruebas ni
-en Demo, así que esa clave sirve hoy. SDN decidió dejarlo anotado sin tocar
-los usuarios.
+2026-09-23, durante la portación a la demo: **H-0019 abierto**
+(detalle en el registro privado). SDN decidió dejarlo anotado.
 
 2026-10-10: arranca la serie para regularizar las observaciones, con el
 CUIL/CUIT (`PLAN_CUIT_MOD11.md`): test **IDS-06** nuevo en el catálogo,
@@ -48,8 +46,8 @@ iteración 2 (ver `alcance.md`).
 El único que bloquea es H-0008 (rate-limit de login), que cierra con el
 **perímetro (INF-05, Cloudflare + dominio propio)** — depende de infra de SDN.
 
-Pendientes que quedan: H-0019 (claves semilla públicas), follow-up de H-0014
-(fastapi/starlette 1.x), H-0018 (panel cross-entorno público), H-0010/H-0012 (con un cambio de sesión), carga
+Pendientes que quedan: H-0019, follow-up de H-0014
+(fastapi/starlette 1.x), H-0018, H-0010/H-0012, carga
 DIS-01/02, INF-02/03/05 (accesos, backups, perímetro), y la iteración 2
 (ENT/IA/OBS/LEY).
 
@@ -86,7 +84,45 @@ Seguridad de `/entornos` dejó de mostrar esta sección (pedido de SDN): lo
 pendiente se lee en "Estado de resolución".
 
 Estado del kit: 10 Solucionado (todos verificados), 5 Parcial, 4 Pendiente,
-3 Aceptado; bloquean producción 3: **H-0019** (claves semilla públicas: que
-`arsantagati` entre o se le resetee la clave en Pruebas y Demo), **H-0008**
+3 Aceptado; bloquean producción 3: **H-0019** (reservado), **H-0008**
 (cierra con el perímetro INF-05) y **H-0020** (regularizar la Demo en la
 próxima promoción).
+
+**2026-11-04 — H-0023 abierto y corregido en código** (Plataforma 0.65.02):
+publicar y borrar la lista de Tests de Pruebas aceptaban el PIN por defecto en
+el header aunque el ingreso con PIN estaba apagado. Ahora el header vale solo
+con `PIN_ENTORNOS_HABILITADO`. Queda de SDN: un `PIN_ENTORNOS` propio en Pruebas.
+
+**2026-11-13 — H-0020 cerrado** (decisión de SDN): la Demo quedó con los CUIL/CUIT
+regularizados el 2026-10-23, cuando se la reemplazó por una copia de Pruebas y se
+recargó con `cargar_demo.py` (CLAUDE.md, «Estado actual»). Pasa a `verificado`.
+Bloquean producción 2: **H-0019** y **H-0008**.
+
+**2026-12-01 — XSSK, propuesta y comprobación en parte** (`PLAN_XSSK.md`). El
+kit se evaluó contra lo que cambió desde septiembre y quedó una propuesta de
+adecuaciones y agregados, todavía sin acordar (decisiones K1 a K10). El mismo
+día se volvió a medir en el código y se contrastó lo externo con la fuente
+primaria (`docs/chat/2026-12-01-xssk-pistas-verificadas.md`). Falta lo que
+pide red: perímetro, DNS, Cloudflare, Render. No se abrió ningún hallazgo en
+este registro: dónde viven los hallazgos abiertos es la decisión K2.
+
+**2026-12-01 — XSSK, plan acordado** (`PLAN_XSSK.md`, sección 8). SDN
+respondió las diez decisiones, de a una: lo de red desde la PC (K6),
+urgentes y kit en paralelo (K7), hallazgos abiertos en un repositorio
+privado aparte (K2), lo destructivo fuera de Pruebas y de la Demo (K3), la
+sigla nueva solo hacia adelante (K1), ejes nuevos PER y CAD (K4), plazos de
+corrección por nivel (K5), PBKDF2 como excepción aceptada (K8), migración de
+todo el registro a los estándares vigentes (K9) y dependencias en dos pasos
+(K10). Lo que sigue es la ejecución por bloques.
+
+**2026-12-01 — XSSK, bloque 2 en parte: ejes, catálogo y estándares.** El kit
+pasó de nueve a once ejes (Perímetro y Cadena de suministro) y de 31 a 87
+tests. Los 31 tests y los 23 hallazgos anteriores referencian ahora OWASP Top
+10:2025 y ASVS 5.0, con la referencia de 2021 y 4.0 conservada en claves
+aparte; en 27 de los 54 el mapeo oficial de ASVS no alcanzaba y el requisito
+se eligió leyendo el texto (un QA independiente confirmó 23 y cambió 4). El
+motor valida los estándares, el entorno de cada test y que nada destructivo
+corra en Pruebas ni en la Demo. H-0009 pasó a aceptado, con revisión a más
+tardar el 2027-06-01. Falta del bloque 2: el repositorio privado de hallazgos
+(K2), el método completo (vigilancia, plazos) y el tablero con la antigüedad
+de las corridas. Ningún test nuevo se corrió todavía: eso es el bloque 4.

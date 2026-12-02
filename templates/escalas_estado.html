@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Colm3na — Convenio y escalas: estado de las grillas</title>
+{# Herramientas de /entornos: la vista de estado de las grillas salariales
+   (PLAN_CONVENIO_ESCALAS.md, D23). Hoja CLARA, como el Asistente de trámites
+   y la Mesa de implementación; la usa alguien del equipo que llega por un aviso
+   de Telegram. Todo el aspecto vive en static/escalas_estado.css (con sello) y
+   el dibujo en static/escalas_estado.js (solo textContent). Cuando la
+   herramienta pase al panel del sindicato esta página se muda entera a /admin. #}
+<style>
+  @font-face {
+    font-family: 'Barlow Condensed'; font-weight: 700; font-style: normal;
+    src: url('/static/fonts/barlow-condensed-bold.woff2?v={{ sello_static('fonts/barlow-condensed-bold.woff2') }}') format('woff2');
+  }
+  :root {
+    --tinta: {{ marca_plataforma.color_primario if marca_plataforma else '#152238' }};
+    --agua: {{ marca_plataforma.color_secundario if marca_plataforma else '#1a7a6b' }};
+  }
+</style>
+<link rel="stylesheet" href="/static/movimiento.css?v={{ sello_static('movimiento.css') }}">
+<link rel="stylesheet" href="/static/escalas_estado.css?v={{ sello_static('escalas_estado.css') }}">
+</head>
+<body>
+<div class="pagina">
+  <header class="cab">
+    <a class="volver" href="/entornos#herramientas">← Entornos · Herramientas</a>
+    <h1>Estado de las grillas</h1>
+    <p class="lede">Convenio y escalas. Cada mes el sindicato publica la nueva escala salarial del convenio bancario; el sistema la busca solo, la lee con IA y la controla antes de usarla. Acá ves cuál es la escala vigente, si hay algo que necesita tu revisión y qué pasó con cada grilla.</p>
+    <nav class="hermanas" aria-label="Páginas de esta herramienta">
+      <a href="/entornos/herramientas/convenio-escalas">Escala vigente y convenio</a>
+      <a href="/entornos/herramientas/convenio-escalas/estado" aria-current="page">Estado de las grillas</a>
+      <a href="/entornos/herramientas/convenio-escalas/preguntas">Curar las preguntas</a>
+    </nav>
+  </header>
+
+  <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
+
+  <section class="seccion" aria-labelledby="t-resumen" style="margin-top:0">
+    <h2 id="t-resumen" class="solo-lectores">Resumen</h2>
+    <div class="resumen" id="resumen"><p class="vacio">Cargando…</p></div>
+  </section>
+
+  <section class="seccion" id="revisar" aria-labelledby="t-revisar" hidden>
+    <h2 id="t-revisar">Para revisar</h2>
+    <p class="bajada">Estas grillas no se usan todavía: el sistema las frenó porque algo no cerró. Hasta que las resuelvas, la escala vigente sigue siendo la de arriba.</p>
+    <div id="revisar-lista"></div>
+  </section>
+
+  <section class="seccion" aria-labelledby="t-hist">
+    <h2 id="t-hist">Historial de grillas</h2>
+    <p class="bajada">De la más nueva a la más vieja. Tocá una fila para ver los controles que pasó y lo que hizo el sistema.</p>
+    <ul class="lista" id="historial"></ul>
+    <details class="plegable" id="anteriores" hidden>
+      <summary id="anteriores-t">Ver anteriores</summary>
+      <ul class="lista" id="anteriores-lista" style="margin-top:8px"></ul>
+    </details>
+  </section>
+
+  <section class="seccion" aria-labelledby="t-equipo">
+    <h2 id="t-equipo">Acciones del equipo</h2>
+    <p class="bajada">Estas dos acciones usan IA y llevan unos minutos. Mientras una está en curso, la otra espera.</p>
+    <div class="dos">
+      <div class="tarjeta" id="bloque-buscar">
+        <h3>Buscar ahora</h3>
+        <p class="suave chico" style="margin-top:6px">Revisa el sitio del sindicato igual que el proceso diario: si hay una grilla nueva la lee, la controla y la publica o la deja para revisar. <b>Solo gasta IA si encuentra una grilla que todavía no leyó.</b> Tarda unos minutos.</p>
+        <div class="fila">
+          <div>
+            <label class="campo" for="buscar-periodo">Mes puntual (opcional)</label>
+            <input id="buscar-periodo" type="month" aria-describedby="buscar-ayuda">
+          </div>
+          <button id="buscar" class="boton" type="button">Buscar ahora</button>
+        </div>
+        <p id="buscar-ayuda" class="suave chico" style="margin-top:8px">Si elegís un mes, vuelve a leer la nota de ese mes aunque ya tenga grilla o haya agotado sus intentos. Gasta IA.</p>
+        <div id="buscar-confirmar"></div>
+      </div>
+      <div class="tarjeta" id="bloque-ensayo">
+        <h3>Ensayo de lectura</h3>
+        <p class="suave chico" style="margin-top:6px">Sirve para medir cuánto se puede confiar en la lectura con IA: lee de nuevo la nota de un mes que <b>ya tiene grilla publicada</b> y la compara celda por celda. <b>No publica ni cambia nada.</b> Gasta IA (ocho lecturas).</p>
+        <div class="fila">
+          <div>
+            <label class="campo" for="ensayo-periodo">Mes a ensayar</label>
+            <select id="ensayo-periodo"></select>
+          </div>
+          <button id="ensayo" class="boton claro" type="button">Lanzar ensayo</button>
+        </div>
+        <div id="ensayo-confirmar"></div>
+      </div>
+    </div>
+    <div id="tarea" class="aviso info tarea" role="status" aria-live="polite" hidden></div>
+
+    <h3 style="margin:22px 0 8px;font-size:17px">Ensayos anteriores</h3>
+    <ul class="lista" id="ensayos"></ul>
+  </section>
+
+  <section class="seccion" id="consultas" aria-labelledby="t-consultas">
+    <h2 id="t-consultas">Preguntas al convenio</h2>
+    <p class="bajada">Lo que la gente le preguntó a la consulta con IA de la vista Convenio. Primero las que pidieron enviar al sindicato; después las que el convenio no pudo contestar. No guardan nombre ni CUIL.</p>
+    <p class="suave chico" id="consultas-conteos" style="margin-bottom:10px"></p>
+    <ul class="lista" id="consultas-lista"><li class="vacio">Cargando…</li></ul>
+  </section>
+
+  <section class="seccion" aria-labelledby="t-sitio">
+    <details class="plegable bloque">
+      <summary id="t-sitio">Qué encontró el proceso en el sitio del sindicato</summary>
+      <ul class="sitio" id="novedades"></ul>
+    </details>
+    <details class="plegable bloque" style="margin-top:12px">
+      <summary>Datos técnicos del proceso</summary>
+      <dl class="ficha" id="tecnico" style="margin-bottom:12px"></dl>
+    </details>
+  </section>
+</div>
+<script src="/static/escalas_estado.js?v={{ sello_static('escalas_estado.js') }}"></script>
+</body>
+</html>

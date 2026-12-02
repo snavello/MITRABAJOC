@@ -1,0 +1,170 @@
+<section class="capitulo" id="cap-4">
+  <header class="cap-cab">
+    <span class="cap-num">04</span>
+    <h2>Mapa general de las aplicaciones</h2>
+    <p class="cap-bajada">Una vista aérea: quién entra a cada pantalla, por dónde y qué encuentra al llegar.</p>
+  </header>
+
+  <p class="lead">Colm3na son <b>cinco superficies</b> que comparten base de datos, marca y reglas pero se entran por puertas distintas: la app del afiliado, el panel del sindicato, la plataforma, la app de la empresa y un entorno interno para el equipo. Este capítulo las recorre con capturas reales de la demo; lo que cada función hace por dentro está en el <a href="#cap-5">capítulo 5</a>.</p>
+
+  <h3 id="cap-4-mapa"><span class="n">4.1</span>Mapa general</h3>
+  <p>Cuatro superficies siguen el mismo recorrido: <b>ingreso</b> (login), <b>portada</b> con tarjetas de acceso y <b>panel interno</b> donde se trabaja. La quinta, <code>/entornos</code>, es de uso interno.</p>
+
+  <figure class="fig diagrama">
+<svg viewBox="0 0 860 478" role="img" aria-label="Las cuatro superficies con usuarios siguen el recorrido ingreso, portada y panel interno; la quinta, /entornos, es de uso interno del equipo" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c4a-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker></defs>
+<rect x="16" y="16" width="260" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="146" y="43" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Afiliado</text><text x="146" y="61" text-anchor="middle" font-size="12" fill="#5b6778">/ingresar · CUIL y clave</text>
+<rect x="324" y="16" width="212" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="430" y="43" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Portada</text><text x="430" y="61" text-anchor="middle" font-size="12" fill="#5b6778">/app/inicio</text>
+<rect x="584" y="16" width="260" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="714" y="43" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Panel interno</text><text x="714" y="61" text-anchor="middle" font-size="12" fill="#5b6778">/app · pestañas abajo</text>
+<path d="M278,48 L322,48" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c4a-fl)"/>
+<path d="M538,48 L582,48" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c4a-fl)"/>
+<rect x="16" y="96" width="260" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="146" y="123" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Sindicato</text><text x="146" y="141" text-anchor="middle" font-size="12" fill="#5b6778">/admin · CUIL y clave</text>
+<rect x="324" y="96" width="212" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="430" y="123" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Portada</text><text x="430" y="141" text-anchor="middle" font-size="12" fill="#5b6778">/admin/inicio</text>
+<rect x="584" y="96" width="260" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="714" y="123" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Panel interno</text><text x="714" y="141" text-anchor="middle" font-size="12" fill="#5b6778">/admin · tira de pestañas</text>
+<path d="M278,128 L322,128" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c4a-fl)"/>
+<path d="M538,128 L582,128" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c4a-fl)"/>
+<rect x="16" y="176" width="260" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="146" y="203" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Plataforma</text><text x="146" y="221" text-anchor="middle" font-size="12" fill="#5b6778">/plataforma · usuario nominal</text>
+<rect x="324" y="176" width="212" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="430" y="203" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Portada</text><text x="430" y="221" text-anchor="middle" font-size="12" fill="#5b6778">/plataforma/inicio</text>
+<rect x="584" y="176" width="260" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="714" y="203" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Panel interno</text><text x="714" y="221" text-anchor="middle" font-size="12" fill="#5b6778">/plataforma · 11 secciones</text>
+<path d="M278,208 L322,208" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c4a-fl)"/>
+<path d="M538,208 L582,208" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c4a-fl)"/>
+<rect x="16" y="256" width="260" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="146" y="283" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Empresa</text><text x="146" y="301" text-anchor="middle" font-size="12" fill="#5b6778">/ingresar-empresa · CUIT y clave</text>
+<rect x="324" y="256" width="212" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="430" y="283" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Portada</text><text x="430" y="301" text-anchor="middle" font-size="12" fill="#5b6778">/empresa/inicio</text>
+<rect x="584" y="256" width="260" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="714" y="283" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Panel interno</text><text x="714" y="301" text-anchor="middle" font-size="12" fill="#5b6778">/empresa · 2 pestañas</text>
+<path d="M278,288 L322,288" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c4a-fl)"/>
+<path d="M538,288 L582,288" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#c4a-fl)"/>
+<text x="300" y="42" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">login</text>
+<text x="560" y="42" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">abre</text>
+<rect x="16" y="344" width="828" height="118" rx="12" fill="none" stroke="#b8c3d1" stroke-width="1.25" stroke-dasharray="5 4"/><text x="32" y="366" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">SOLO EL EQUIPO · LOCAL Y PRUEBAS, 404 EN LA DEMO</text>
+<rect x="32" y="380" width="796" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/><text x="430" y="407" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">/entornos · sala de máquinas</text><text x="430" y="425" text-anchor="middle" font-size="12" fill="#5b6778">accesos a Pruebas y Demo, recursos, observabilidad, seguridad, mapa funcional, planes y herramientas</text>
+</svg>
+    <figcaption>Las cinco superficies. Las cuatro de arriba siguen el mismo recorrido (ingreso, portada, panel interno); la de abajo es la sala de máquinas del equipo, detrás de un PIN o de una sesión de plataforma.</figcaption>
+  </figure>
+
+  <p>Después de ingresar, la persona no cae en una tabla sino en una <b>portada</b> con tarjetas grandes y poca información; recién al tocar una entra al <b>panel interno</b>. El afiliado, que muchas veces entra una vez al mes desde el celular, ve primero lo importante; el operador, su cuenta y sus accesos. Un rol nuevo debería seguir el mismo patrón y llevar su propia cookie de sesión.</p>
+  <figure class="fig diagrama">
+<svg viewBox="0 0 860 176" role="img" aria-label="Encabezado común: una sola línea con el logo del gremio; debajo, las pestañas" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c4b-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker></defs>
+<text x="32" y="30" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">EL GREMIO MANDA</text>
+<rect x="16" y="40" width="828" height="64" rx="8" fill="#0a1421"/>
+<rect x="32" y="52" width="200" height="40" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/><text x="132" y="77" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Logo del gremio</text>
+
+<text x="430" y="76" text-anchor="middle" font-size="12" fill="#aeb9c8">una sola línea, sin cinta ni título de pantalla</text>
+<rect x="16" y="120" width="828" height="40" rx="8" fill="#eef2f6"/><text x="430" y="145" text-anchor="middle" font-size="12" fill="#5b6778">las pestañas o la barra inferior dicen dónde estás</text>
+</svg>
+    <figcaption>El encabezado común (<code>_encabezado.html</code>): una sola línea donde manda el logo del gremio; Colm3na firma con discreción. Los colores son los cuatro de marca del sindicato; solo el semáforo usa colores fijos de estado. Fuera de este sistema quedan los logins sueltos y las herramientas internas.</figcaption>
+  </figure>
+  <div class="nota tecnico"><span class="rot">Para técnicos</span><p>Cada rol lee y renueva <b>solo su cookie</b> (<code>sesion_trabajador</code>, <code>sesion_sindicato</code>, <code>sesion_plataforma</code>, <code>sesion_empleador</code>; <code>COOKIES_POR_ROL</code> en <code>main.py</code>). La sesión vence a los 15 minutos de inactividad y un middleware la renueva en cada pedido. El modelo visual (<code>laguna</code> por defecto o <code>noticiero</code>) lo elige la persona o su sindicato y cambia el aspecto, no las funciones.</p></div>
+  <p>La app del afiliado es una <b>PWA</b>: se instala desde el navegador, sin tienda, con un banner discreto (y guía paso a paso en iPhone). Puede recibir avisos push cuando hay novedades en un trámite, si el canal está configurado.</p>
+
+  <h3 id="cap-4-afiliado"><span class="n">4.2</span>La app del afiliado</h3>
+  <p>Está pensada <b>primero para el celular</b>: pantallas verticales, botones grandes, barra de pestañas abajo. Se entra con <b>CUIL y clave</b> en <code>/ingresar</code>; quien no tiene cuenta se registra ahí mismo (<a href="#cap-5-cuentas">5.13</a>). Donde el <em>entorno</em> tiene configuradas las claves de Google también aparece «Continuar con Google», que solo sirve para cuentas ya registradas y nunca crea una. Con pluriempleo, después del login se elige con qué sindicato entrar y la app se pinta con su marca.</p>
+  <div class="par-capturas">
+    <figure class="fig captura" data-captura="t-ingreso"><figcaption>Ingreso del afiliado: CUIL y clave, la pestaña «Registrarme» para quien entra por primera vez y «Olvidé mi clave». Es una pantalla de Colm3na, sin marca de gremio.</figcaption></figure>
+    <figure class="fig captura" data-captura="t-portada"><figcaption>La portada en el celular: saludo con la seccional, la franja «Tu día» (clima y un dato del día) y las novedades del sindicato; los accesos están más abajo.</figcaption></figure>
+  </div>
+  <div class="lado izq">
+    <figure class="fig captura" data-captura="t-portada-entera"><figcaption>La portada entera, de arriba abajo: novedades, la tarjeta «Mis recibos», los accesos con sus globos de pendientes y el carrusel de beneficios.</figcaption></figure>
+    <div>
+      <p>La portada es la tarjeta de presentación del gremio: foto elegida por el sindicato, saludo, «Tu día» (hora, clima, un dato o la trivia), la nota de tapa, los beneficios en carrusel y los accesos. En escritorio se ordena en dos columnas (ver la figura de <a href="#cap-1-que-es">1.1</a>).</p>
+      <p>La barra inferior de <code>/app</code> muestra solo lo que el sindicato tiene contratado, así que la de un afiliado de La Bancaria puede no ser igual a la de uno de la UOM. En la portada viven además <b>Notificaciones</b> (el «domicilio electrónico»), <b>Seccionales cerca de mí</b> (mapa), <b>Tu perfil</b> (datos, foto, modelo de diseño) y, si el sindicato lo contrató, <b>Consultas al convenio</b>.</p>
+    </div>
+  </div>
+  <div class="tabla-cont"><table class="tabla">
+    <thead><tr><th>Pestaña de <code>/app</code></th><th>Qué hace</th></tr></thead>
+    <tbody>
+      <tr><td><b>Mis Recibos</b></td><td>Sube la foto o el PDF; la IA lo lee y el sistema dice si los aportes están bien calculados.</td></tr>
+      <tr><td><b>Credencial</b></td><td>Credencial digital con código verificable por terceros.</td></tr>
+      <tr><td><b>Trámites</b></td><td>Formularios del sindicato, con seguimiento y chat.</td></tr>
+      <tr><td><b>Novedades</b></td><td>Noticias publicadas por el sindicato.</td></tr>
+      <tr><td><b>Encuestas</b></td><td>Anónimas o nominales, para responder una sola vez.</td></tr>
+      <tr><td><b>Mis Aportes</b></td><td>Semáforo: ¿el empleador depositó lo que descontó? Se arma con el comprobante de ARCA.</td></tr>
+      <tr><td><b>Capacitación</b></td><td>Formación; hoy, cómo leer el nuevo recibo tras la reforma.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="cap-4-sindicato"><span class="n">4.3</span>El panel del sindicato</h3>
+  <p>Es el espacio de trabajo de quienes administran el gremio: <b>CUIL y clave</b> en <code>/admin</code>. Una sola clave sirve aunque la persona trabaje en varios sindicatos (elige a cuál entrar después del login) y en el primer ingreso se pide cambiar la clave inicial.</p>
+  <div class="par-capturas">
+    <figure class="fig captura" data-captura="s-ingreso"><figcaption>Ingreso del panel, <code>/admin</code>. Lleva la marca de Colm3na; el panel se pinta con los colores del gremio recién después del login. El pie recuerda que el alta de administradores la hace la organización.</figcaption></figure>
+    <figure class="fig captura" data-captura="s-portada"><figcaption>La portada del panel de la UOM: el acceso grande al Panel Sindical y una tarjeta por tarea, con su cifra viva (recibos con diferencias, trámites sin leer, trabajadores por registrar). Cada persona ve solo lo que puede tocar.</figcaption></figure>
+  </div>
+  <p>El panel interno (<code>/admin</code>) tiene una tira de pestañas deslizable (un riel lateral en los modelos de escritorio) con <b>diecisiete entradas posibles</b>. Ningún usuario las ve todas salvo el Super Admin de un sindicato con todos los módulos.</p>
+  <div class="tabla-cont"><table class="tabla">
+    <thead><tr><th>Entrada</th><th>Para qué sirve</th><th>Depende de</th></tr></thead>
+    <tbody>
+      <tr><td><b>Panel Sindical</b></td><td>Tablero con indicadores, gráficos cruzados, mapa, semáforo por empresa y explorador.</td><td>módulo <code>dashboard</code></td></tr>
+      <tr><td><b>Reportes</b></td><td>Todos los recibos verificados; datos personales solo de los enviados.</td><td>módulo <code>recibos</code></td></tr>
+      <tr><td><b>Reglas</b> y <b>Conceptos</b></td><td>Fórmulas de control y catálogo de conceptos del recibo, con sus alias.</td><td>módulo <code>recibos</code></td></tr>
+      <tr><td><b>Aprendizaje</b></td><td>Conceptos que la IA vio y no están en el catálogo.</td><td>módulo <code>recibos</code></td></tr>
+      <tr><td><b>Trabajadores</b></td><td>Padrón: altas, carga masiva, nivel de fiabilidad de cada cuenta.</td><td>siempre visible</td></tr>
+      <tr><td><b>Noticias</b> y <b>Beneficios</b></td><td>Lo que ve el afiliado en la portada y en Novedades.</td><td>módulos <code>noticias</code>, <code>beneficios</code></td></tr>
+      <tr><td><b>Notificaciones</b></td><td>Comunicaciones dirigidas al «domicilio electrónico».</td><td>módulo <code>notificaciones</code></td></tr>
+      <tr><td><b>Encuestas</b></td><td>Armar, publicar y leer resultados.</td><td>módulo <code>encuestas</code></td></tr>
+      <tr><td><b>Trámites</b></td><td>Bandeja de pedidos y constructor de formularios.</td><td>módulo <code>tramites</code></td></tr>
+      <tr><td><b>Empleadores</b></td><td>Empresas, sus notificaciones y trámites.</td><td>módulo <code>empleadores</code></td></tr>
+      <tr><td><b>Convenio</b></td><td>Carga del convenio para las consultas de los afiliados.</td><td>módulo <code>convenio</code></td></tr>
+      <tr><td><b>Seccionales</b></td><td>Sedes con domicilio y mapa.</td><td>siempre visible</td></tr>
+      <tr><td><b>Listas</b></td><td>Planillas (grupo familiar, datos del afiliado) para validar trámites.</td><td>permiso <code>listas</code></td></tr>
+      <tr><td><b>Áreas y Usuarios</b></td><td>Quién entra, con qué rol y a qué secciones.</td><td>solo administradores</td></tr>
+      <tr><td><b>Apariencia</b></td><td>Modelo de diseño, paleta, fotos de portada y «Tu día».</td><td>solo Super Admin</td></tr>
+    </tbody>
+  </table></div>
+  <p>Qué ve cada persona es la combinación de lo que contrató el sindicato, lo que le da su rol y área, y el alcance de su seccional; ese cálculo está en <a href="#cap-5-perfiles">5.12</a>.</p>
+
+  <h3 id="cap-4-plataforma"><span class="n">4.4</span>La plataforma de configuración</h3>
+  <p>Es la consola de <b>Colm3na como operador</b>; la usa el equipo, nunca un sindicato. Se entra en <code>/plataforma</code> con un <b>usuario nominal</b> (no hay clave compartida). Desde ahí se da de alta cada sindicato y a su <b>primer administrador</b>, que después se ocupa de su propia gente.</p>
+  <div class="par-capturas">
+    <figure class="fig captura" data-captura="p-ingreso"><figcaption>Ingreso de plataforma: usuario y clave, con el rótulo «Plataforma». Nada de la marca de un gremio.</figcaption></figure>
+    <figure class="fig captura" data-captura="p-inicio"><figcaption>Portada de plataforma: la tarjeta grande de Sindicatos y una por tarea (usuarios, marca, fotos, configuración, topes, uso de IA, recibos con alerta).</figcaption></figure>
+  </div>
+  <figure class="fig captura" data-captura="p-panel"><figcaption>El panel de plataforma: a la izquierda, las once secciones; a la derecha, los tres sindicatos de la demo con su marca (cuatro colores), cantidad de administradores y de trabajadores. Debajo, plegada, la lista general de usuarios de los paneles.</figcaption></figure>
+  <div class="tabla-cont"><table class="tabla">
+    <thead><tr><th>Sección</th><th>Qué se hace ahí</th></tr></thead>
+    <tbody>
+      <tr><td><b>Sindicatos</b>, <b>Nuevo sindicato</b>, <b>Nuevo admin</b></td><td>Ficha del gremio (logo, colores, módulos, modelo de diseño, cláusula de confidencialidad, contrato), alta y primer administrador con clave inicial transitoria.</td></tr>
+      <tr><td><b>Usuarios</b> y <b>Cambiar clave</b></td><td>Usuarios de plataforma (solo superadmin) y lista de los operadores de los paneles; restablecer una clave (herramienta transitoria, a retirar antes del uso real).</td></tr>
+      <tr><td><b>Marca</b> y <b>Fotos</b></td><td>Logo y colores de Colm3na; biblioteca global opcional de fotos de portada.</td></tr>
+      <tr><td><b>Configuración</b> y <b>Topes de aportes</b></td><td>Parámetros generales (tope sindical) y topes de base imponible con su vigencia.</td></tr>
+      <tr><td><b>Uso de IA</b></td><td>Consumo de cada lectura (modelo, tokens, duración), modelo de cada uso y banco de pruebas.</td></tr>
+      <tr><td><b>Recibos con alerta</b></td><td>Documentos con señales de posible adulteración.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="nota regla"><span class="rot">Regla vigente</span><p>Un sindicato no ve en qué otro trabaja una persona; plataforma sí, porque opera todos. Por eso el reseteo de clave de quien trabaja en varios gremios lo resuelve plataforma.</p></div>
+
+  <h3 id="cap-4-empresa"><span class="n">4.5</span>La app de la empresa</h3>
+  <p>La usa el <b>empleador</b>, que se autorregistra con su <b>CUIT</b> en <code>/ingresar-empresa</code> y, como el afiliado con pluriempleo, puede estar en varios sindicatos. Solo existe donde el sindicato contrató el módulo <code>empleadores</code>. Su panel (<code>/empresa</code>) tiene <b>dos pestañas</b>: Notificaciones (lo que el sindicato le comunica) y Trámites (formularios que presenta al gremio, con el mismo chat que el afiliado).</p>
+  <div class="par-capturas">
+    <figure class="fig captura" data-captura="e-ingreso"><figcaption>Ingreso de la empresa: CUIT y clave, con pestaña de registro.</figcaption></figure>
+    <figure class="fig captura" data-captura="e-portada"><figcaption>Portada de una empresa: dos accesos (Notificaciones y Trámites), con un expediente que tiene novedades.</figcaption></figure>
+    <figure class="fig captura" data-captura="e-tramites"><figcaption>Trámites de la empresa: «Necesita tu atención» con la nómina mensual de aportes que el sindicato ya contestó, iniciar uno nuevo o buscar por número.</figcaption></figure>
+  </div>
+  <div class="nota tecnico"><span class="rot">Para técnicos</span><p>La empresa es un sistema <b>espejo y aislado</b> del afiliado: tablas y rutas propias para notificaciones y trámites, aun a costa de repetir código (decisión explícita, ver el capítulo <a href="#cap-2">2</a>).</p></div>
+
+  <h3 id="cap-4-entornos"><span class="n">4.6</span>El entorno interno <code>/entornos</code></h3>
+  <p>Es la sala de máquinas del equipo y <b>no es una app para usuarios</b>: existe solo en local y en <b>Pruebas</b> (en la Demo responde 404 a propósito) y está detrás de un PIN que deja un pase de 30 días o de una sesión de plataforma. Los dos entornos y cómo se promueve uno al otro están en <a href="#cap-6">el capítulo 6</a>.</p>
+  <figure class="fig captura" data-captura="x-entornos"><figcaption>La landing <code>/entornos</code>: arriba las pestañas; debajo, los accesos a Pruebas y a Demo (cuatro ingresos cada uno, con la versión que corre) y, más abajo, los Recursos, la documentación del proyecto.</figcaption></figure>
+  <div class="tabla-cont"><table class="tabla">
+    <thead><tr><th>Pestaña</th><th>Qué hay</th></tr></thead>
+    <tbody>
+      <tr><td><b>Accesos</b></td><td>Los ocho accesos, la versión de cada entorno y los Recursos.</td></tr>
+      <tr><td><b>Tests en Pruebas</b></td><td>Pruebas de carga y de lectura de recibos lanzadas desde la pantalla.</td></tr>
+      <tr><td><b>Planes</b></td><td>Subir o bajar el plan de Render del web y la base, ahora o en horario (solo Pruebas).</td></tr>
+      <tr><td><b>Observabilidad</b></td><td>La Sala de mando (esquema físico vivo) y la observación técnica.</td></tr>
+      <tr><td><b>Mapa funcional</b></td><td>Cada app, funcionalidad, pantalla, ruta y tabla, leído del código.</td></tr>
+      <tr><td><b>Herramientas</b></td><td>Asistentes de implementación, abajo.</td></tr>
+      <tr><td><b>Seguridad</b></td><td>Registro de hallazgos del método XSK.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>Herramientas</h4>
+  <p>Desarrollos chicos que ayudan a poner en marcha un sindicato; no van en las apps de sindicatos ni de afiliados.</p>
+  <figure class="fig captura" data-captura="x-herramientas"><figcaption>La pestaña Herramientas: una tarjeta por asistente, con su descripción y los botones para abrirlo y ver lo guardado (aquí todavía sin casos).</figcaption></figure>
+  <ul>
+    <li><b>Calculadora bancaria:</b> calcula el recibo que corresponde según la grilla firmada de La Bancaria (CCT 18/75) y lo compara con uno real, a mano o leído por la IA.</li>
+    <li><b>Asistente de trámites:</b> del relato del sindicato arma circuito, formulario y veredicto, y lo importa como borrador (<a href="#cap-5-tramites">cap. 5</a>).</li>
+    <li><b>Laboratorio de modelos:</b> lee el mismo recibo con modelos de varios proveedores y compara tiempo y exactitud (<a href="#cap-6">cap. 6</a>).</li>
+    <li><b>Verificación de identidad:</b> prueba el flujo selfie + DNI con prueba de vida, sin guardar imágenes ni datos personales (<a href="#cap-5-cuentas">5.13</a>).</li>
+  </ul>
+  <figure class="fig captura" data-captura="x-calculadora"><figcaption>La Calculadora bancaria: a la izquierda, la entrada (rama, categoría, ROE, adicionales, descuentos); a la derecha, el recibo esperado con haberes, descuentos, totales y neto, y los botones para analizar un recibo real con IA o chequearlo a mano.</figcaption></figure>
+</section>

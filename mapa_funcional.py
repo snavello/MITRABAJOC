@@ -39,7 +39,7 @@ FUNCIONALIDADES = [
     ("Común", "Portada pública", r"^/$", "inicio.html"),
     ("Común", "Marca de la plataforma", r"^/logo-plataforma", None),
 
-    ("Afiliado", "Ingreso y registro", r"^/(ingresar$|trabajador/|app/(elegir|cambiar))", "trabajador_login.html"),
+    ("Afiliado", "Ingreso y registro", r"^/(ingresar(/google(/callback)?)?$|trabajador/|app/(elegir|cambiar))", "trabajador_login.html"),
     ("Afiliado", "Recuperación de clave", r"^/ingresar/(recuperar|cambiar-clave)", "recuperar_clave.html"),
     ("Afiliado", "Confirmación de mail", r"^/app/confirmar-mail", "confirmar_mail.html"),
     ("Afiliado", "Portada", r"^/app/inicio$", "portada.html"),
@@ -51,6 +51,7 @@ FUNCIONALIDADES = [
     ("Afiliado", "Notificaciones y push", r"^/(api/(notificacion|mis-notificaciones|push)|app/notificaciones|notificacion-adjunto|sw\.js)", "trabajador.html"),
     ("Afiliado", "Trámites", r"^/(api/tramite|tramite-nota-adjunto|tramite-respuesta-archivo)", "trabajador.html"),
     ("Afiliado", "Encuestas", r"^/api/encuesta", "trabajador.html"),
+    ("Afiliado", "Grilla salarial y convenio", r"^/api/app/grilla", "trabajador.html"),
     ("Afiliado", "Consultas al convenio", r"^/(app/convenio|api/convenio)", None),
     ("Afiliado", "Perfil y domicilio", r"^/(api/(perfil|geocodificar|localidades|seccionales)|perfil-foto)", None),
 
@@ -58,13 +59,14 @@ FUNCIONALIDADES = [
     ("Empresa", "Ingreso y registro", r"^/(ingresar-empresa|empresa/(login|registro|salir|elegir|cambiar))", None),
     ("Empresa", "Portada", r"^/empresa/inicio$", None),
     ("Empresa", "Página de la app (carga inicial)", r"^/empresa$", None),
-    ("Empresa", "Perfil", r"^/(api/empresa/perfil|perfil-empleador-foto)", "empresa.html"),
+    ("Empresa", "Perfil", r"^/(api/empresa/(perfil|apariencia)|perfil-empleador-foto)", "empresa.html"),
     ("Empresa", "Notificaciones", r"^/(api/empresa/notificacion|notificacion-empresa-adjunto)", "empresa.html"),
     ("Empresa", "Trámites", r"^/(api/empresa/tramite|tramite-empresa-)", "empresa.html"),
 
-    ("Sindicato", "Ingreso y portada", r"^/admin/(login|salir|inicio)$", None),
+    ("Sindicato", "Ingreso y portada", r"^/admin/(login|salir|inicio|google)$", None),
+    ("Sindicato", "Clave del operador (primer ingreso y cambio)", r"^/admin/(cambiar-clave|cuenta/(clave|mail))$", "admin_cambiar_clave.html"),
     ("Sindicato", "Página del panel (carga inicial)", r"^/admin$", None),
-    ("Sindicato", "Panel Sindical", r"^/admin/dashboard", "dashboard.html"),
+    ("Sindicato", "Panel Sindical", r"^/admin/dashboard", "dashboard_v2.html"),
     ("Sindicato", "Reportes", r"^/admin/reportes", "admin.html"),
     ("Sindicato", "Reglas de control", r"^/admin/formula", "admin.html"),
     ("Sindicato", "Conceptos", r"^/admin/concepto", "admin.html"),
@@ -80,6 +82,7 @@ FUNCIONALIDADES = [
     ("Sindicato", "Listas", r"^/admin/listas?(/|$)", "admin.html"),
     ("Sindicato", "Áreas y Usuarios", r"^/admin/(area|usuario)", "admin.html"),
     ("Sindicato", "Encuestas", r"^/admin/encuesta", "admin.html"),
+    ("Sindicato", "Apariencia", r"^/admin/apariencia", "admin.html"),
     ("Sindicato", "Marca del sindicato", r"^/(logo|firma)/", None),
 
     ("Plataforma", "Cambiar clave (transitoria, sacar antes de producción)", r"^/plataforma/reset-clave", "plataforma.html"),
@@ -90,17 +93,30 @@ FUNCIONALIDADES = [
     ("Plataforma", "Uso de IA", r"^/plataforma/(modelos-ia|probar-modelos|enmascarado)", "plataforma.html"),
     ("Plataforma", "Recibos con alerta", r"^/plataforma/recibos-sospechosos", "plataforma.html"),
     ("Plataforma", "Trabajadores de la plataforma", r"^/plataforma/trabajadores", "plataforma.html"),
+    ("Plataforma", "Apariencia (modelo de diseño propio)", r"^/plataforma/apariencia", "plataforma_portada.html"),
 
     ("Entornos", "Acceso y versión", r"^/(entornos/(login|pin|salir)$|api/version)", None),
     ("Entornos", "Página de la landing (carga inicial)", r"^/entornos$", None),
     ("Entornos", "Recursos", r"^/recursos", None),
+    ("Entornos", "Documento integrador (link directo con PIN propio)", r"^/documento-integrador", None),
     ("Entornos", "Sala de mando", r"^/(entornos|api/entornos)/esquema", None),
     ("Entornos", "Observabilidad", r"^/(entornos|api/entornos)/observabilidad", "_observabilidad.html"),
     ("Entornos", "Seguridad (XSK)", r"^/api/entornos/xsanders", None),
     ("Entornos", "Planes de Render", r"^/(entornos|api/entornos)/planes", "_planes.html"),
     ("Entornos", "Tests de carga", r"^/(entornos|api/entornos)/(tests|informe)", None),
     ("Entornos", "Mapa funcional", r"^/(entornos|api/entornos)/mapa", None),
-    ("Entornos", "Herramientas: Calculadora bancaria", r"^/(entornos|api/entornos)/herramientas", None),
+    # Fiesta de Fin de Año (PLAN_FIESTA.md): subproducto con sus dos apps y el webhook.
+    # Mesa de implementación (PLAN_IMPLEMENTACION.md): acceso del sindicato y del equipo.
+    ("Entornos", "Mesa de implementación", r"^/(implementacion|api/implementacion|api/entornos/implementacion)", "impl_mesa.html"),
+    # XSII, Implementación inteligente (PLAN_XSII.md): páginas y API del equipo.
+    ("Entornos", "XSII: Implementación inteligente", r"^/(entornos/xsii|api/entornos/xsii)", "xsii.html"),
+    ("Entornos", "Fiesta: Arranque (Herramientas de /entornos)", r"^/api/entornos/herramientas/fiesta", None),
+    ("Entornos", "Fiesta: Webhook de MercadoPago", r"^/api/fiesta/mp/webhook$", None),
+    ("Entornos", "Fiesta: App del sindicato (panel y puerta)", r"^/(fiesta/sindicato|api/fiesta/sindicato)", "fiesta_sindicato.html"),
+    ("Entornos", "Fiesta: Checkout simulado de MercadoPago", r"^/(fiesta|api/fiesta)/mp-simulado", "fiesta_mp_simulado.html"),
+    ("Entornos", "Fiesta: Entrada y verificación del QR", r"^/(fiesta/(entrada|e)/|api/fiesta/entrada)", "fiesta_entrada.html"),
+    ("Entornos", "Fiesta: App del afiliado (reserva y pago)", r"^/(fiesta($|/)|api/fiesta)", "fiesta_afiliado.html"),
+    ("Entornos", "Herramientas (Calculadora bancaria, Asistente de trámites, Laboratorio de modelos, Verificación de identidad, Afiliación prueba)", r"^/(entornos|api/entornos)/herramientas", None),
 ]
 
 NOMBRES = {
@@ -682,9 +698,36 @@ def pagina(datos, vis_src, logo_src, fuente_src, acciones_html=""):
     """El HTML completo. Lo usan la versión local (main, abajo) y /entornos/mapa
     (main.py), cada uno con sus rutas a la librería del grafo, el isotipo y la
     fuente: en la app van por /static/ con su sello; en local, relativas."""
-    return (PAGINA.replace("__DATOS__", json.dumps(datos, ensure_ascii=False))
+    # `datos` puede venir ya serializado (armar_aparte): así quien sirve el mapa
+    # nunca tiene el grafo de objetos en memoria, solo el texto.
+    return (PAGINA.replace("__DATOS__", datos if isinstance(datos, str) else json.dumps(datos, ensure_ascii=False))
             .replace("__VIS__", vis_src).replace("__LOGO__", logo_src)
             .replace("__FUENTE__", fuente_src).replace("__ACCIONES__", acciones_html))
+
+
+def resumen_de(datos: dict) -> dict:
+    """Lo que muestra la tarjeta de la pestaña: cuándo se generó y cuánto hay."""
+    return {
+        "generado": datos["generado"], "commit": datos["commit"],
+        "apps": len({f["app"] for f in datos["funcionalidades"]}),
+        "funcionalidades": len(datos["funcionalidades"]),
+        "rutas": datos["total_rutas"], "sin_clasificar": len(datos["sin_clasificar"]),
+    }
+
+
+def armar_aparte(timeout: int = 180) -> tuple[dict, str]:
+    """(resumen, datos_json) armados en un PROCESO APARTE. Leer ~100 archivos con
+    `ast` (main.py solo son 11.700 líneas) levanta un pico de decenas de MiB y,
+    aunque después se libere, el proceso del servidor no devuelve esa memoria al
+    sistema: en Pruebas (512 MiB) se medían +46 MiB de más para siempre, por una
+    pantalla que casi nadie abre. En un hijo, el pico se va con el hijo.
+    Levanta si el hijo falla; quien llama decide qué hacer."""
+    r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--json"], cwd=str(RAIZ),
+                       capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+    if r.returncode != 0:
+        raise RuntimeError("el mapa funcional no se pudo armar: " + (r.stderr or "")[-300:])
+    resumen_json, datos_json = r.stdout.strip().split("\n", 1)
+    return json.loads(resumen_json), datos_json
 
 
 PROMPT_MD = RAIZ / "docs" / "prompts" / "MAPA_FUNCIONAL.md"
@@ -745,6 +788,12 @@ def main():
     import fechas
     datos = armar()
     datos["generado"] = "Generado " + fechas.ahora_texto()
+    if "--json" in sys.argv:
+        # Para armar_aparte: dos líneas, el resumen y los datos, sin tocar el disco.
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(json.dumps(resumen_de(datos), ensure_ascii=False))
+        print(json.dumps(datos, ensure_ascii=False))
+        return
     SALIDA.parent.mkdir(exist_ok=True)
     logo = RAIZ / "static" / "colmena_dorada.webp"   # el isotipo, sin la palabra
     logo_uri = ("data:image/webp;base64," + base64.b64encode(logo.read_bytes()).decode()) if logo.exists() else ""

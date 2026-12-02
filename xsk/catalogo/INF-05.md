@@ -6,8 +6,10 @@ tipo: configuracion
 herramienta: API de Cloudflare + sslyze/curl
 entorno: demo
 destructivo: no
-owasp: A05:2021
-asvs: V1.9.1
+owasp: A02:2025
+owasp_2021: A05:2021
+asvs: V12.2.1
+asvs_4: V1.9.1
 cwe: CWE-693
 activo: V4, V1, V3
 ---
@@ -35,3 +37,5 @@ todavía: `no_aplica` con la nota "pendiente de infra (configuracion.md)".
 ## Notas
 
 No se prueba resistencia a un DDoS real: se verifica que la defensa exista.
+
+- Este test se detalla, para el perímetro, en el eje PER (tests PER-*).

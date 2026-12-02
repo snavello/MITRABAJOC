@@ -33,7 +33,12 @@ narrativa de cómo se llegó a cada una, en [`HISTORIAL.md`](HISTORIAL.md).
   `claude-sonnet-5` es el Asistente del Panel Sindical (`asistente.py`).
   Los embeddings del convenio son locales (`fastembed` + `pgvector`).
 - **Auth propia:** claves con PBKDF2, sesiones como cookies firmadas, una
-  cookie por rol, vencimiento por inactividad (`auth.py`).
+  cookie por rol, vencimiento por inactividad (`auth.py`). **Alta de
+  administradores**: plataforma da de alta al primer administrador de cada
+  sindicato y este, desde «Áreas y Usuarios», al resto; la clave inicial es
+  transitoria (la escribe quien da el alta y se la pasa a la persona por fuera
+  de la app) y en el primer ingreso la app obliga a elegir una propia. Ver
+  "Alta de administradores y clave inicial" en `CLAUDE.md`.
 - **Frontend:** plantillas Jinja2 + `static/marca.css` (sistema de diseño
   compartido), PWA con Web Push para el trabajador.
 
@@ -57,6 +62,10 @@ uvicorn main:app --reload
 
 - Trabajador: http://localhost:8000/ingresar · Sindicato: /admin · Empresa:
   /ingresar-empresa · Plataforma: /plataforma · Landing interna: /entornos.
+- Plataforma en local: los usuarios iniciales (`snavello`, `arsantagati`) nacen
+  **sin clave**. Para tener la primera, `python clave_inicial_plataforma.py
+  snavello --si --quien TuNombre` imprime una clave transitoria (una sola vez);
+  el primer ingreso obliga a elegir una propia. Ver `DESPLIEGUE_RENDER.md`.
 - `python chequeo.py` revisa la instalación (`--api` prueba la clave de
   Anthropic; gasta créditos).
 - Para poblar un sindicato con datos sintéticos realistas (padrón, 5.000

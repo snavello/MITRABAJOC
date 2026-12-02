@@ -119,11 +119,6 @@ BRECHAS = {
         "hoy": "El área lleva las unidades en su planilla y avisa por el chat si se agotaron.",
         "rec": "Cupos por formulario y seccional que se descuentan al aprobar y cierran el formulario al llegar a cero.",
         "backlog": ""},
-    "exportar": {
-        "titulo": "Listado de pedidos con sus respuestas", "nivel": "ajuste", "tam": "mediano",
-        "hoy": "El Panel Sindical lista expediente, seccional, estado y días, pero no las respuestas.",
-        "rec": "Exportar a CSV los trámites de un formulario con una columna por campo, filtrado por seccional y estado.",
-        "backlog": "Trámites: seis brechas · 4"},
     "entrega": {
         "titulo": "Registrar la entrega", "nivel": "ajuste", "tam": "mediano",
         "hoy": "Al entregar, el área pasa el trámite a Terminado con un mensaje. El afiliado se identifica con su credencial digital.",
@@ -143,6 +138,11 @@ BRECHAS = {
         "titulo": "Que lo inicie alguien fuera del padrón", "nivel": "desarrollo", "tam": "grande",
         "hoy": "Solo inician trámites los afiliados del padrón con cuenta.",
         "rec": "Entrada pública con captcha y mail confirmado que abra un expediente sin cuenta.",
+        "backlog": ""},
+    "previo": {
+        "titulo": "Exigir un formulario previo de Colm3na", "nivel": "ajuste", "tam": "mediano",
+        "hoy": "El área verifica al revisar que el afiliado haya presentado el formulario previo; la instrucción lo dice y el chat lo pide si falta.",
+        "rec": "Dato del sistema «presentó el formulario X» (sistema.afiliado.tramites_de_tipo) para usarlo como requisito para iniciar.",
         "backlog": ""},
     "encadenado": {
         "titulo": "Formularios que solo se mandan desde el chat", "nivel": "ajuste", "tam": "chico",
@@ -214,11 +214,29 @@ INFERIDAS = [
     {"clave": "cupo", "titulo": "¿La cantidad es limitada?", "ayuda": "Por ejemplo, unidades por seccional.",
      "cuando": {"clave": "fin", "en": ["entrega"]}, "recomendada": "no",
      "opciones": [["si", "Sí, hay cupo o stock"], ["no", "No"]]},
-    {"clave": "listado", "titulo": "¿Necesitan un listado de los pedidos?", "ayuda": "Para compras, logística o para rendir cuentas.",
+    # 2026-10-28 (prueba de SDN con un subsidio por matrimonio): que termine
+    # con un pago NO significa pagar desde Colm3na. Lo normal es que el
+    # sindicato pague por su circuito y avise por el chat; solo si quieren
+    # pagar DESDE Colm3na es una brecha (desarrollo grande).
+    {"clave": "pago_colm3na", "titulo": "¿El pago se hace desde Colm3na?",
+     "ayuda": "Lo normal: el sindicato paga por su circuito (transferencia, tesorería) y avisa por el chat con el comprobante. Pagar desde Colm3na no existe hoy: es un desarrollo grande.",
+     "cuando": {"clave": "fin", "en": ["pago"]}, "recomendada": "no",
+     "opciones": [["no", "No: el sindicato paga por su circuito y avisa por el chat"], ["si", "Sí, quieren pagar desde Colm3na"]]},
+    {"clave": "listado", "titulo": "¿Necesitan un listado de los pedidos?", "ayuda": "Para compras, logística o para rendir cuentas. Existe: el CSV por formulario de la pestaña Trámites.",
      "recomendada": "no", "opciones": [["si", "Sí"], ["no", "No"]]},
     {"clave": "tercero", "titulo": "¿Interviene alguien fuera del sindicato?", "ayuda": "Un proveedor, la obra social, un banco. No usa la app.",
      "recomendada": "no", "opciones": [["no", "No"], ["si", "Sí"]],
      "texto": {"clave": "tercero_nombre", "si": "si", "rotulo": "¿Quién?", "ejemplo": "Proveedor de kits"}},
+    # 2026-10-28 (V4 de PLAN_ASISTENTE_TRAMITES_V2.md): un formulario de
+    # Colm3na que el afiliado presenta ANTES o adjunta a este pedido. Si
+    # existe en el sindicato es el punto 5 del veredicto; si no, el 6. Un
+    # documento de afuera (certificado, constancia) no es esto: es un
+    # campo de tipo archivo.
+    {"clave": "previo", "titulo": "¿Tiene que presentar antes otro formulario de Colm3na?",
+     "ayuda": "Un formulario del sindicato en Colm3na que el afiliado completa antes o adjunta a este pedido. Un documento de afuera (una constancia, un certificado) no es un formulario: es un archivo que se adjunta.",
+     "recomendada": "no",
+     "opciones": [["no", "No"], ["si", "Sí, otro formulario de Colm3na"]],
+     "texto": {"clave": "previo_nombre", "si": "si", "rotulo": "¿Cómo se llama ese formulario?", "ejemplo": "Declaración de grupo familiar"}},
 ]
 PREGUNTAS_TODAS = PREGUNTAS + INFERIDAS
 PREGUNTAS_POR_CLAVE = {p["clave"]: p for p in PREGUNTAS_TODAS}
@@ -280,6 +298,11 @@ EJEMPLO_PROPUESTA = {
 # ---------------------------------------------------------------- utilidades
 def _texto(v, tope: int) -> str:
     return str(v or "").strip()[:tope]
+
+
+def _norm(s: str) -> str:
+    plano = unicodedata.normalize("NFD", str(s or "").lower())
+    return "".join(c for c in plano if unicodedata.category(c) != "Mn").strip()
 
 
 def sigla(s: str) -> str:
@@ -392,6 +415,49 @@ def sanear_extras(crudos) -> list:
     return extras
 
 
+MAX_DUDAS = 8
+MAX_OPCIONES_DUDA = 6
+
+
+def sanear_duda(d) -> Optional[dict]:
+    """Una duda de la IA (V3): la pregunta, sobre qué pregunta del catálogo
+    es (`sobre`, vacío si no es sobre ninguna) y sus opciones. Si es sobre una
+    pregunta del catálogo, las opciones son las de ESA pregunta y elegir una
+    la responde; si no, las que la IA propuso (hasta seis) o ninguna, y se
+    contesta con texto. Un texto suelto (lo viejo) es una duda sin opciones."""
+    if isinstance(d, str) or isinstance(d, (int, float)):
+        d = {"pregunta": d}
+    if not isinstance(d, dict):
+        return None
+    pregunta = _texto(d.get("pregunta"), 300)
+    if not pregunta:
+        return None
+    sobre = d.get("sobre") if d.get("sobre") in PREGUNTAS_POR_CLAVE else ""
+    if sobre:
+        opciones = [list(o) for o in PREGUNTAS_POR_CLAVE[sobre]["opciones"]]
+    else:
+        vistas = []
+        for o in (d.get("opciones") if isinstance(d.get("opciones"), list) else [])[:MAX_OPCIONES_DUDA]:
+            t = _texto(o, 120)
+            if t and t not in vistas:
+                vistas.append(t)
+        opciones = [[t, t] for t in vistas]
+    return {"pregunta": pregunta, "sobre": sobre, "opciones": opciones}
+
+
+def sanear_aclaraciones(crudas) -> list:
+    """Lo que el analista contestó con texto a una duda (V3): viaja al
+    prompt y al veredicto como «aclaración del analista»."""
+    salida = []
+    for a in (crudas if isinstance(crudas, list) else [])[:MAX_DUDAS + 4]:
+        if not isinstance(a, dict):
+            continue
+        pregunta, respuesta = _texto(a.get("pregunta"), 300), _texto(a.get("respuesta"), 300)
+        if pregunta and respuesta:
+            salida.append({"pregunta": pregunta, "respuesta": respuesta})
+    return salida
+
+
 def sanear_propuesta(o, de_ia: bool = False, relato: str = "") -> dict:
     """La ENTRADA del motor, saneada. Sirve igual para lo que propone la IA,
     para el ejemplo y para lo que manda el navegador en cada cambio."""
@@ -407,7 +473,8 @@ def sanear_propuesta(o, de_ia: bool = False, relato: str = "") -> dict:
         "respuestas": respuestas,
         "campos": campos,
         "extras": sanear_extras(o.get("extras")),
-        "dudas": [_texto(d, 300) for d in (o.get("dudas") or [])[:8] if _texto(d, 300)],
+        "dudas": [d for d in (sanear_duda(x) for x in (o.get("dudas") or [])[:MAX_DUDAS]) if d],
+        "aclaraciones": sanear_aclaraciones(o.get("aclaraciones")),
         "de_ia": con_valor if de_ia else [],
         "recomendadas": recomendadas,
     }
@@ -531,9 +598,9 @@ def circuito(entrada: dict) -> dict:
             TN(); nd("prov", "ex", "tarea", "Prepara los envíos" if quien == "proveedor" else "Provee lo que se entrega")
             fl(ult, "prov", "listado de pedidos" if r.get("listado") == "si" else "pedido", "msg")
             dato("Listado de pedidos aprobados" if r.get("listado") == "si" else "Pedido de compra",
-                 nom(dec), nom("ex"), "Fuera de Colm3na (hoy sin exportación)")
+                 nom(dec), nom("ex"), "CSV de Trámites → «Listado con las respuestas», fuera de Colm3na")
         elif r.get("listado") == "si":
-            dato("Listado de pedidos aprobados", nom(dec), "Compras del sindicato", "Planilla (hoy sin exportación)")
+            dato("Listado de pedidos aprobados", nom(dec), "Compras del sindicato", "CSV de Trámites → «Listado con las respuestas»")
         mas(); nd("aviso", dec, "tarea", "Avisa cuándo llega" if quien == "proveedor" else "Avisa dónde y cuándo retirar", "respondido")
         fl(ult, "aviso", lbl); lbl = ""
         dato("Fecha de envío" if quien == "proveedor" else "Lugar y fecha de retiro", nom(dec), AF, "Chat del trámite y aviso en la app")
@@ -609,16 +676,16 @@ def brechas_de(entrada: dict, circ: Optional[dict] = None) -> dict:
         add("duplicados", "Se puede pedir más de una vez (por familiar o por período).")
     if r.get("cupo") == "si":
         add("cupo", "La cantidad es limitada.")
-    if r.get("listado") == "si":
-        add("exportar", "Piden un listado de los pedidos.")
     if r.get("fin") == "entrega":
         add("entrega", "Termina con una entrega en persona.")
     if r.get("fin") == "turno":
         add("turnos", "Termina con un turno.")
-    if r.get("fin") == "pago":
-        add("pago", "Termina con un pago o reintegro.")
+    if r.get("fin") == "pago" and r.get("pago_colm3na") == "si":
+        add("pago", "Quieren hacer el pago desde Colm3na.")
     if r.get("quien") == "publico":
         add("publico", "Lo inicia alguien fuera del padrón.")
+    if r.get("previo") == "si":
+        add("previo", f"Tiene que presentar antes «{(r.get('previo_nombre') or 'otro formulario').strip()}».")
     for c in entrada["campos"]:
         k = CONTROL_BRECHA.get(c["control"])
         if k:
@@ -629,12 +696,33 @@ def brechas_de(entrada: dict, circ: Optional[dict] = None) -> dict:
 
 
 # ---------------------------------------------------------------- formulario
-def campos_colm3na(campos: list) -> list:
+# El formulario viene con el nombre y el documento de quien lo pide (SDN,
+# 2026-10-28): dos campos EXTRAÍDOS del padrón (calculado con ingreso
+# `sistema.afiliado.nombre` / `cuil`), al principio del principal. El
+# afiliado los ve completos y puede corregirlos con aviso al operador.
+CAMPOS_SOLICITANTE = (("Apellido y nombre", "nombre"), ("CUIL", "cuil"))
+_ETIQUETAS_SOLICITANTE = {"apellido y nombre", "nombre y apellido", "nombre", "nombre completo", "cuil", "dni", "documento", "cuil del afiliado", "dni del afiliado", "nombre del afiliado"}
+
+
+def campo_solicitante(etiqueta: str, dato: str) -> dict:
+    return {"etiqueta": etiqueta, "tipo_dato": "calculado", "longitud_maxima": None, "longitud_exacta": None,
+            "decimales": None, "tipos_archivo_permitidos": "", "opciones": "", "ancho": "mitad", "obligatorio": True,
+            "validaciones": [{"fuente": "funcion", "origen": "sistema", "lista": None, "clave2": None, "trae": dato,
+                              "formula": None, "operador": None, "valor": "",
+                              "mensaje": f"Se completa con {validaciones_tramite.DATOS_SISTEMA[dato][1].lower()}.",
+                              "bloquea": True, "en_vivo": False, "ingreso": True}]}
+
+
+def campos_colm3na(campos: list, con_solicitante: bool = False) -> list:
     """Cada campo con la forma EXACTA que acepta main._campos_tramite_validos
     (el test lo verifica pasándolos por esa función). `x_pendiente` marca un
-    control que Colm3na no tiene: el importador lo va a ignorar."""
-    salida = []
+    control que Colm3na no tiene: el importador lo va a ignorar. Con
+    `con_solicitante`, adelante van el nombre y el CUIL de quien lo pide,
+    extraídos del padrón, y se descarta un campo de la IA que los repita."""
+    salida = [campo_solicitante(e, d) for e, d in CAMPOS_SOLICITANTE] if con_solicitante else []
     for c in campos:
+        if con_solicitante and _norm(c["etiqueta"]) in _ETIQUETAS_SOLICITANTE:
+            continue
         if not c["etiqueta"] and c["tipo"] != "separador":
             continue
         o = {"etiqueta": c["etiqueta"], "tipo_dato": c["tipo"], "longitud_maxima": None,
@@ -674,6 +762,8 @@ def campos_colm3na(campos: list) -> list:
     # pendiente y el prompt lo dice. Va después porque `campo.<nombre>`
     # necesita la lista entera.
     for i, o in enumerate(salida):
+        if "_regla" not in o:          # los del solicitante no traen regla
+            continue
         regla, formula = o.pop("_regla"), o.pop("_formula")
         if formula and o["tipo_dato"] in validaciones_tramite.TIPOS_CON_FUNCION:
             es_lista = "lista." in formula
@@ -742,7 +832,7 @@ def configuracion(entrada: dict, circ: Optional[dict] = None) -> dict:
     codigo = entrada["codigo"] or codigo_de(entrada["nombre"])
     forms = [{"clave": "principal", "titulo": entrada["nombre"], "codigo": codigo, "activo": True, "seccional": None,
               "destino": destino, "permite_pase": bool(pase), "areas_pase": pase,
-              "campos": campos_colm3na(entrada["campos"]), "reglas_consistencia": [],
+              "campos": campos_colm3na(entrada["campos"], con_solicitante=True), "reglas_consistencia": [],
               "requisitos": requisitos_colm3na(r)}]
     for i, f in enumerate(c["encadenados"]):
         forms.append({"clave": f"encadenado_{i + 1}", "titulo": f"{f['nombre']} · {entrada['nombre']}",
@@ -840,6 +930,9 @@ def instruccion(entrada: dict, cfg: dict) -> dict:
                           + (" y una fórmula con la edad (anios_entre(lista.fecha_nacimiento, hoy()))" if "edad" in req else "")
                           + "; el sindicato carga antes el grupo familiar en la pestaña Listas")
         pasos.append({"clave": "requisitos", "texto": "Requisitos: " + "; ".join(partes) + "."})
+    if r.get("listado") == "si":
+        pasos.append({"clave": "listado", "ruta": "Trámites → Listado con las respuestas",
+                      "texto": "El listado de pedidos con sus respuestas se baja en CSV, por formulario, filtrado por estado y seccional (una columna por pregunta). No hace falta armar nada."})
     pasos.append({"clave": "probar", "texto": "Probar con el banco de pruebas del constructor y con un pedido de punta a punta en Pruebas."})
     if r.get("ventana") == "si":
         pasos.append({"clave": "anunciar",
@@ -854,7 +947,8 @@ def instruccion(entrada: dict, cfg: dict) -> dict:
         lineas.append("Crear primero: " + ", ".join(f["titulo"] for f in enc) + ".")
     lineas += ["", "Campos:"]
     for i, c in enumerate(p["campos"]):
-        linea = f"{i + 1}. {c['etiqueta'] or '(separador)'} — {TIPOS[c['tipo_dato']]}"
+        ing = validaciones_tramite.ingreso_de(c)
+        linea = f"{i + 1}. {c['etiqueta'] or '(separador)'} — " + (f"Extraído del padrón (sistema.afiliado.{ing['trae']})" if ing else TIPOS[c["tipo_dato"]])
         if c["tipo_dato"] != "separador":
             linea += ", obligatorio" if c["obligatorio"] else ", opcional"
         if c["opciones"]:
@@ -866,7 +960,8 @@ def instruccion(entrada: dict, cfg: dict) -> dict:
         if c.get("x_aclaracion"):
             linea += " — " + c["x_aclaracion"]
         for v in c.get("validaciones") or []:
-            linea += " — validación: " + (v.get("formula") or v.get("mensaje") or "")
+            if not v.get("ingreso"):
+                linea += " — validación: " + (v.get("formula") or v.get("mensaje") or "")
         if c.get("x_regla"):
             linea += " — a controlar (sin función todavía): " + c["x_regla"]
         if c.get("x_funcion_nueva"):
@@ -878,10 +973,11 @@ def instruccion(entrada: dict, cfg: dict) -> dict:
 
 
 def preguntas_pendientes(entrada: dict, brechas: dict) -> list:
-    """Solo lo que el relato no aclaró (las dudas de la IA). Hasta el
-    2026-10-18 sumaba las preguntas sin responder y una por brecha: era un
-    segundo cuestionario después del primero, y SDN lo sacó. Las brechas
-    van en el prompt, con su salida provisoria."""
+    """Solo lo que el relato no aclaró (las dudas de la IA, cada una con sus
+    opciones si las tiene). Hasta el 2026-10-18 sumaba las preguntas sin
+    responder y una por brecha: era un segundo cuestionario después del
+    primero, y SDN lo sacó. Las brechas van en el prompt, con su salida
+    provisoria."""
     return list(entrada["dudas"])
 
 
@@ -908,7 +1004,10 @@ def prompt_para_code(entrada: dict, cfg: dict, brechas: dict, sindicato: Optiona
         if c["tipo_dato"] == "separador":
             L.append(f"{i + 1}. — {c['etiqueta'] or 'separador'} —")
             continue
-        linea = f"{i + 1}. {c['etiqueta']} · {TIPOS[c['tipo_dato']]}" + (", obligatorio" if c["obligatorio"] else ", opcional")
+        ing = validaciones_tramite.ingreso_de(c)
+        linea = f"{i + 1}. {c['etiqueta']} · " + ("Extraído del padrón" if ing else TIPOS[c["tipo_dato"]]) + (", obligatorio" if c["obligatorio"] else ", opcional")
+        if ing:
+            linea += f" · Extraer de `sistema.afiliado.{ing['trae']}` (el afiliado lo ve completo y puede corregirlo)"
         if c["opciones"]:
             linea += f" · opciones: {c['opciones']}"
         if c["tipos_archivo_permitidos"]:
@@ -919,6 +1018,8 @@ def prompt_para_code(entrada: dict, cfg: dict, brechas: dict, sindicato: Optiona
     usar, desarrollar, a_mano = [], [], []
     for i, c in enumerate(p["campos"]):
         for v in c.get("validaciones") or []:
+            if v.get("ingreso"):
+                continue
             if v["fuente"] == "fija":
                 usar.append(f"«{c['etiqueta']}»: validación fija {v['operador']} {v['valor']} → «{v['mensaje']}».")
             elif v.get("formula"):
@@ -948,9 +1049,12 @@ def prompt_para_code(entrada: dict, cfg: dict, brechas: dict, sindicato: Optiona
     L += ["", "## Funciones a desarrollar"]
     L += [f"- {x}" for x in desarrollar] or ["- Ninguna: todo lo que se controla se puede hacer con el catálogo actual."]
     notas = [(PREGUNTAS_POR_CLAVE[k[5:]]["titulo"], r[k]) for k in CLAVES_NOTA if r.get(k)]
+    if entrada.get("aclaraciones"):
+        L += ["", "## Aclaraciones del analista"]
+        L += [f"- {a['pregunta']} {a['respuesta']}" for a in entrada["aclaraciones"]]
     if notas or entrada["dudas"]:
         L += ["", "## A confirmar con el sindicato"]
-        L += [f"- {t} {v}" for t, v in notas] + [f"- {d}" for d in entrada["dudas"]]
+        L += [f"- {t} {v}" for t, v in notas] + [f"- {d['pregunta']}" for d in entrada["dudas"]]
     if brechas:
         L += ["", "## Lo que Colm3na todavía no tiene (se arranca con la salida provisoria)"]
         L += [f"- {BRECHAS[k]['titulo']}: {' '.join(w)} Mientras tanto: {BRECHAS[k]['hoy']}" for k, w in brechas.items()]
@@ -959,11 +1063,6 @@ def prompt_para_code(entrada: dict, cfg: dict, brechas: dict, sindicato: Optiona
 
 
 # ---------------------------------------------------------------- preparar
-def _norm(s: str) -> str:
-    plano = unicodedata.normalize("NFD", str(s or "").lower())
-    return "".join(c for c in plano if unicodedata.category(c) != "Mn").strip()
-
-
 def preparar(entrada: dict, cfg: dict, brechas: dict, sindicato: Optional[dict] = None) -> dict:
     """Configurar (sin programar), ajuste y desarrollo. Con los datos del
     sindicato elegido (D6: módulos encendidos, áreas con su seccional,
@@ -1022,6 +1121,277 @@ def preparar(entrada: dict, cfg: dict, brechas: dict, sindicato: Optional[dict] 
             "desarrollo": [item(k) for k in brechas if BRECHAS[k]["nivel"] == "desarrollo"]}
 
 
+# ---------------------------------------------------------------- importar
+def _area_id(sindicato: Optional[dict], nombre: str, seccional: str) -> Optional[int]:
+    for a in (sindicato or {}).get("areas") or []:
+        if _norm(a.get("nombre")) == _norm(nombre) and _norm(a.get("seccional")) == _norm(seccional):
+            return a.get("id")
+    return None
+
+
+def _area_existe(sindicato: Optional[dict], nombre: str, seccional: str) -> bool:
+    return any(_norm(a.get("nombre")) == _norm(nombre) and _norm(a.get("seccional")) == _norm(seccional)
+               for a in (sindicato or {}).get("areas") or [])
+
+
+def seccional_central(sindicato: Optional[dict]) -> str:
+    """La seccional con `ve_todas` (Sede Central en casi todos): ahí vive el
+    destino por defecto. Sin dato, el nombre de siempre."""
+    for s in (sindicato or {}).get("seccionales_detalle") or []:
+        if s.get("ve_todas"):
+            return s.get("nombre") or SECCIONAL_CENTRAL
+    return SECCIONAL_CENTRAL
+
+
+def plan_importacion(cfg: dict, sindicato: Optional[dict] = None) -> dict:
+    """Qué se resuelve POR NOMBRE en el sindicato elegido y qué falta (V6):
+    el destino por defecto (el área homónima de la seccional central), el
+    mapa por seccional (el área homónima de cada una) y las áreas de pase.
+    Puro: con los ids que traiga el sindicato, el importador de main.py
+    escribe; sin sindicato, todo queda «sin resolver»."""
+    conocido = bool(sindicato)
+    central = seccional_central(sindicato)
+    seccionales = [str(s) for s in (sindicato or {}).get("seccionales") or []]
+    faltan = []
+    forms = []
+    for f in cfg["formularios"]:
+        d = f["destino"]
+        A = d["area"]
+        existe_def = _area_existe(sindicato, A, central) if conocido else None
+        destino = {"area": A, "seccional": central, "existe": existe_def,
+                   "area_id": _area_id(sindicato, A, central) if conocido else None}
+        mapa = []
+        if d["modo"] == "misma_area_en_cada_seccional" and conocido:
+            for s in seccionales:
+                ok = _area_existe(sindicato, A, s)
+                mapa.append({"seccional": s, "area": A, "existe": ok, "area_id": _area_id(sindicato, A, s)})
+        pase = []
+        for p in f["areas_pase"]:
+            secs = seccionales if (p["en"] == "cada_seccional" and conocido) else [central]
+            for s in secs:
+                ok = _area_existe(sindicato, p["area"], s) if conocido else None
+                pase.append({"area": p["area"], "seccional": s, "existe": ok,
+                             "area_id": _area_id(sindicato, p["area"], s) if conocido else None})
+        forms.append({"clave": f["clave"], "titulo": f["titulo"], "codigo": f["codigo"],
+                      "destino": destino, "mapa": mapa, "pase": pase})
+    if conocido:
+        p = forms[0]
+        if not p["destino"]["existe"]:
+            faltan.append(f"Área «{p['destino']['area']}» en {central} (el destino por defecto)")
+        for m in p["mapa"]:
+            if not m["existe"] and m["seccional"] != central:
+                faltan.append(f"Área «{m['area']}» en {m['seccional']}")
+        for x in p["pase"]:
+            if not x["existe"]:
+                faltan.append(f"Área «{x['area']}» en {x['seccional']} (para el pase)")
+    mods_on = set((sindicato or {}).get("modulos") or [])
+    modulos_faltan = [m for m in cfg["modulos"] if m not in mods_on] if conocido else []
+    return {"conocido": conocido, "central": central, "formularios": forms,
+            "faltan": list(dict.fromkeys(faltan)), "modulos_faltan": modulos_faltan}
+
+
+# ---------------------------------------------------------------- veredicto
+# Las seis preguntas que SDN pidió que el resultado conteste (V5), en este
+# orden y con estas claves. `si` es True / False / None (sin verificar).
+PUNTOS_VEREDICTO = [
+    ("importar", "¿Ya se puede importar al sindicato?"),
+    ("manual", "¿Conviene terminarlo a mano, guiado, en el constructor?"),
+    ("prerrequisito", "¿Hace falta preparar algo antes?"),
+    ("desarrollo", "¿Hace falta desarrollar algo?"),
+    ("formulario_existente", "¿Se completa o adjunta un formulario que ya existe?"),
+    ("formulario_nuevo", "¿Hay que construir antes otro formulario?"),
+]
+COMPLEJIDAD_NOMBRE = {"alta": "alta", "media": "media", "baja": "baja", "ninguna": "ninguna"}
+
+
+def formulario_existente(sindicato: Optional[dict], nombre: str) -> Optional[dict]:
+    """El formulario del sindicato que se llama (más o menos) así: por
+    nombre normalizado, entero o contenido."""
+    n = _norm(nombre)
+    if not n:
+        return None
+    forms = (sindicato or {}).get("formularios") or []
+    for f in forms:
+        if _norm(f.get("titulo")) == n or _norm(f.get("codigo")) == n:
+            return f
+    for f in forms:
+        t = _norm(f.get("titulo"))
+        if t and (n in t or t in n):
+            return f
+    return None
+
+
+def lista_cargada(sindicato: Optional[dict], plantilla: str) -> bool:
+    return any(l.get("plantilla") == plantilla and (l.get("filas") or 0) > 0
+               for l in (sindicato or {}).get("listas") or [])
+
+
+def necesita_lista(cfg: dict, respuestas: dict) -> Optional[str]:
+    """La plantilla de lista que el formulario consulta (hoy, el grupo
+    familiar: por el control «contra una lista» o por los requisitos de
+    familiar / edad), o None."""
+    for f in cfg["formularios"]:
+        for c in f["campos"]:
+            for v in c.get("validaciones") or []:
+                if v.get("origen") == "lista" and v.get("lista"):
+                    return v["lista"]
+    req = [x for x in (respuestas.get("requisitos") or []) if x != "ninguno"]
+    if "familiar" in req or "edad" in req:
+        return LISTA_FAMILIAR
+    return None
+
+
+def complejidad_de(brechas: dict) -> str:
+    """baja = solo ajustes chicos; media = un ajuste mediano o un desarrollo
+    mediano; alta = un desarrollo grande; ninguna = sin brechas."""
+    if not brechas:
+        return "ninguna"
+    tams = [(BRECHAS[k]["nivel"], BRECHAS[k]["tam"]) for k in brechas]
+    if any(t == "grande" for _, t in tams):
+        return "alta"
+    if any(t == "mediano" for _, t in tams):
+        return "media"
+    return "baja"
+
+
+def veredicto(entrada: dict, cfg: dict, brechas: dict, sindicato: Optional[dict] = None,
+              plan: Optional[dict] = None) -> dict:
+    """Las seis respuestas (V5), cada una con sí / no / sin verificar y el
+    porqué en una frase, más el titular con la conclusión principal. Puro y
+    determinista: lo mismo que el analista lee, lo lee el importador."""
+    r = entrada["respuestas"]
+    conocido = bool(sindicato)
+    plan = plan or plan_importacion(cfg, sindicato)
+    p = cfg["formularios"][0]
+    nombre_sind = (sindicato or {}).get("nombre") or "el sindicato"
+    # Los dos del solicitante vienen siempre: no cuentan como preguntas.
+    campos_reales = [c for c in p["campos"] if c["tipo_dato"] != "separador" and c["etiqueta"]
+                     and not validaciones_tramite.ingreso_de(c)]
+
+    # 6 y 5: el formulario previo de Colm3na.
+    previo_nombre = (r.get("previo_nombre") or "").strip()
+    previo = r.get("previo") == "si"
+    existente = formulario_existente(sindicato, previo_nombre) if (previo and conocido) else None
+    p5 = {"si": bool(existente) if (previo and conocido) else (None if previo else False)}
+    p6 = {"si": (previo and conocido and not existente) if (previo and conocido) else (None if previo else False)}
+    if not previo:
+        p5["detalle"] = p6["detalle"] = "No: el relato no nombra otro formulario de Colm3na."
+    elif not conocido:
+        p5["detalle"] = p6["detalle"] = f"El relato nombra «{previo_nombre or 'otro formulario'}»: elegí el sindicato para saber si ya existe."
+    elif existente:
+        p5["detalle"] = (f"Sí: «{existente.get('titulo')}» ({existente.get('codigo')}) ya existe en {nombre_sind}"
+                         + (", como borrador" if existente.get("borrador") else "" if existente.get("activo") else ", pero está inactivo")
+                         + ". Como requisito no se puede exigir todavía: el área lo verifica al revisar.")
+        p6["detalle"] = "No: el formulario previo ya existe."
+    else:
+        p5["detalle"] = f"No: «{previo_nombre or 'el formulario previo'}» no está entre los formularios de {nombre_sind}."
+        p6["detalle"] = f"Sí: hay que construir primero «{previo_nombre or 'el formulario previo'}» (otro relato en este asistente, o el constructor)."
+
+    # 3: prerrequisitos (área, módulo, lista con datos).
+    prereq = []
+    if conocido:
+        prereq += plan["faltan"]
+        prereq += [f"Habilitar el módulo {MODULOS_NOMBRE.get(m, m)} (lo hace plataforma)" for m in plan["modulos_faltan"]]
+    lista = necesita_lista(cfg, r)
+    lista_ok = None
+    if lista:
+        lista_ok = lista_cargada(sindicato, lista) if conocido else None
+        if conocido and not lista_ok:
+            prereq.append(f"Cargar la lista «{listas_mod.PLANTILLAS[lista]['nombre']}» en Listas, con los datos del sindicato")
+    if not conocido:
+        p3 = {"si": None, "detalle": "Elegí el sindicato para verificar áreas, módulos y listas."
+              + (f" Este trámite consulta la lista «{listas_mod.PLANTILLAS[lista]['nombre']}»." if lista else "")}
+    elif prereq:
+        p3 = {"si": True, "detalle": "Sí: " + "; ".join(prereq) + "."}
+    else:
+        p3 = {"si": False, "detalle": "No: las áreas y los módulos existen"
+              + (f" y la lista «{listas_mod.PLANTILLAS[lista]['nombre']}» está cargada" if lista else "") + "."}
+
+    # 4: desarrollo y complejidad.
+    comp = complejidad_de(brechas)
+    desarrollos = [BRECHAS[k]["titulo"] for k in brechas if BRECHAS[k]["nivel"] == "desarrollo"]
+    ajustes = [BRECHAS[k]["titulo"] for k in brechas if BRECHAS[k]["nivel"] == "ajuste"]
+    if comp == "ninguna":
+        p4 = {"si": False, "detalle": "No: todo lo que pide existe en Colm3na."}
+    else:
+        partes = []
+        if desarrollos:
+            partes.append("desarrollar: " + "; ".join(desarrollos))
+        if ajustes:
+            partes.append("ajustar: " + "; ".join(ajustes))
+        p4 = {"si": True, "detalle": f"Sí, de complejidad {comp}: " + "; ".join(partes)
+              + ". Se puede arrancar con la salida provisoria de cada una."}
+
+    # 2: mejor a mano, guiado.
+    manual = []
+    for c in campos_reales:
+        if c.get("x_pendiente"):
+            manual.append(f"«{c['etiqueta']}»: {c['x_pendiente'].lower()} no existe en el constructor")
+        if c.get("x_regla"):
+            manual.append(f"«{c['etiqueta']}»: una regla que no se pudo escribir como fórmula")
+        if c.get("x_funcion_nueva"):
+            manual.append(f"«{c['etiqueta']}»: necesita una función nueva")
+    if "dependencia" in brechas:
+        manual.append("hay opciones que dependen de otra respuesta: unirlas en una sola lista")
+    if not campos_reales:
+        manual.append("el formulario no tiene preguntas todavía")
+    if not conocido:
+        p2 = {"si": None, "detalle": "Sin sindicato elegido no hay dónde importar: el constructor es el camino."
+              + (" Además: " + "; ".join(manual) + "." if manual else "")}
+    elif manual:
+        p2 = {"si": True, "detalle": "Sí: se importa como borrador, pero hay que terminar a mano " + "; ".join(manual) + "."}
+    else:
+        p2 = {"si": False, "detalle": "No hace falta: el importador traslada todo lo que el relato pide."}
+
+    # 1: ya se puede importar.
+    if not conocido:
+        p1 = {"si": None, "detalle": "Elegí el sindicato."}
+    elif not campos_reales:
+        p1 = {"si": False, "detalle": "Todavía no: el formulario no tiene preguntas."}
+    elif p6["si"]:
+        p1 = {"si": False, "detalle": f"Todavía no: primero el formulario «{previo_nombre}»."}
+    elif prereq:
+        p1 = {"si": False, "detalle": "Se puede importar como borrador, pero no publicar: falta lo del punto 3. El constructor lo marca al publicar."}
+    elif manual:
+        p1 = {"si": True, "detalle": "Sí, como borrador; lo del punto 2 se termina en el constructor antes de publicar."}
+    else:
+        p1 = {"si": True, "detalle": f"Sí: se importa como borrador en {nombre_sind}, con {len(campos_reales)} preguntas, y se publica desde el constructor."}
+
+    puntos = []
+    for (clave, pregunta), x in zip(PUNTOS_VEREDICTO, (p1, p2, p3, p4, p5, p6)):
+        puntos.append({"clave": clave, "pregunta": pregunta, "si": x["si"], "detalle": x["detalle"]})
+
+    # El titular: lo más bloqueante primero.
+    if not conocido:
+        conclusion, titular = "sin_sindicato", "Elegí el sindicato para saber si se puede importar"
+    elif not campos_reales:
+        conclusion, titular = "sin_campos", "Faltan las preguntas del formulario"
+    elif p6["si"]:
+        conclusion, titular = "formulario_nuevo", f"Primero hay que construir «{previo_nombre}»"
+    elif prereq:
+        conclusion, titular = "prerrequisito", "Antes hay que preparar algo en el sindicato"
+    elif comp == "alta":
+        conclusion, titular = "desarrollo", "Se puede arrancar, pero necesita un desarrollo de complejidad alta"
+    elif manual:
+        conclusion, titular = "manual", "Se importa como borrador y se termina a mano en el constructor"
+    else:
+        conclusion, titular = "importar", "Ya se puede importar como borrador"
+    resumen = {
+        "sin_sindicato": "Con el sindicato elegido, el asistente verifica áreas, módulos, listas y formularios, y puede importar.",
+        "sin_campos": "Agregá en «Los datos» las preguntas que completa quien lo pide.",
+        "formulario_nuevo": "Relevalo con este mismo asistente e importalo; después, este trámite.",
+        "prerrequisito": "Importar crea el borrador igual; publicar va a esperar a que esté preparado lo del punto 3.",
+        "desarrollo": "Importar crea el borrador con la salida provisoria; el desarrollo va al inventario de brechas.",
+        "manual": "El importador traslada el formulario; lo marcado en el punto 2 lo termina quien lo publica.",
+        "importar": "Lo revisa y lo publica el Super Admin desde Trámites, en el constructor.",
+    }[conclusion]
+    if conclusion in ("manual", "importar", "prerrequisito", "desarrollo") and p5["si"]:
+        resumen += f" El área va a verificar que haya presentado «{existente.get('titulo')}»."
+    return {"conclusion": conclusion, "titular": titular, "resumen": resumen, "complejidad": comp,
+            "puntos": puntos, "lista": lista, "lista_cargada": lista_ok,
+            "previo": {"nombre": previo_nombre, "existe": existente} if previo else None}
+
+
 # ---------------------------------------------------------------- JSON v1
 TIPO_PASO = {"inicio": "inicio", "tarea": "accion", "gate": "decision", "fin": "fin"}
 TIPO_FLUJO = {"seq": "secuencia", "vuelta": "secuencia", "msg": "mensaje_fuera_de_colm3na"}
@@ -1047,7 +1417,8 @@ def exportar(entrada: dict, cfg: dict, brechas: dict, pendientes: list, generado
         "respuestas": entrada["respuestas"],
         "pendientes": {"brechas": [{"clave": k, "nivel": BRECHAS[k]["nivel"], "motivo": " ".join(w), "provisorio": BRECHAS[k]["hoy"]}
                                    for k, w in brechas.items()],
-                       "preguntas": pendientes},
+                       "preguntas": [d["pregunta"] for d in pendientes],
+                       "aclaraciones": list(entrada.get("aclaraciones") or [])},
     }
 
 
@@ -1060,8 +1431,11 @@ def resolver(entrada: dict, sindicato: Optional[dict] = None, hoy=None) -> dict:
     cfg = configuracion(entrada, circ)
     b = brechas_de(entrada, circ)
     pend = preguntas_pendientes(entrada, b)
+    plan = plan_importacion(cfg, sindicato)
     return {
         "nombre": entrada["nombre"], "codigo": cfg["formularios"][0]["codigo"], "objetivo": entrada["objetivo"],
+        "veredicto": veredicto(entrada, cfg, b, sindicato, plan),
+        "importacion": plan,
         "circuito": {k: circ[k] for k in ("carriles", "nodos", "flujos", "datos", "cols")},
         "estados": mensajes_estados(entrada, cfg),
         "quien_hace_que": quien_hace_que(entrada, cfg),
@@ -1083,6 +1457,7 @@ def catalogo() -> dict:
             "tipos": TIPOS, "anchos": ANCHO_POR_TIPO, "con_opciones": list(CON_OPCIONES),
             "extensiones_default": EXTENSIONES_DEFAULT, "controles": CONTROLES, "control_brecha": CONTROL_BRECHA,
             "estados": ESTADOS, "brechas": BRECHAS, "max_campos": MAX_CAMPOS,
+            "puntos_veredicto": [{"clave": k, "pregunta": t} for k, t in PUNTOS_VEREDICTO],
             "ejemplo": {"relato": EJEMPLO_RELATO, "propuesta": EJEMPLO_PROPUESTA}}
 
 

@@ -46,6 +46,39 @@ URLS = {
     "demo": "https://mitrabajo.onrender.com",
 }
 
+
+def url_publica():
+    """El origen público del entorno: la variable URL_PUBLICA si está fijada
+    (sin barra final), si no la de `URLS`, si no "" (local)."""
+    return (os.getenv("URL_PUBLICA", "").strip() or URLS.get(ENTORNO, "")).rstrip("/")
+
+
+def hosts_permitidos():
+    """Nombres de host con los que la app acepta pedidos en los entornos
+    desplegados: los de `URLS`, el dominio propio de Pruebas y los que se
+    sumen en la variable HOSTS_PERMITIDOS (separados por coma)."""
+    nombres = {u.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower() for u in URLS.values()}
+    nombres.update(("pruebas.micolmena.com.ar", "demo.micolmena.com.ar"))
+    # Nombres que no son de un dominio ajeno: local y el cliente de pruebas.
+    nombres.update(("localhost", "127.0.0.1", "testserver"))
+    publica = os.getenv("URL_PUBLICA", "").strip()
+    if publica:
+        nombres.add(publica.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower())
+    for n in os.getenv("HOSTS_PERMITIDOS", "").split(","):
+        if n.strip():
+            nombres.add(n.strip().lower())
+    return nombres
+
+
+def host_permitido(host_cabecera):
+    """¿Se acepta el `Host` del pedido? Solo se exige en los entornos
+    desplegados; en local se acepta todo."""
+    if ENTORNO not in ("pruebas", "demo", "prod"):
+        return True
+    host = (host_cabecera or "").strip().lower().split(":", 1)[0]
+    return host in hosts_permitidos()
+
+
 # PIN de la landing /entornos y de sus recursos: una puerta mínima para que
 # la página del equipo no quede abierta a cualquiera que adivine la URL.
 # Pedido de Sd (2026-09-07): ocho dígitos alcanzan por ahora. Se cambia con
@@ -73,3 +106,26 @@ def verificar_pin(texto) -> bool:
     lo invalidan) en tiempo constante."""
     digitos = "".join(ch for ch in (texto or "") if ch.isdigit())
     return bool(digitos) and hmac.compare_digest(digitos, PIN_LANDING)
+
+
+def cookies_seguras(entorno: str | None = None, http_en_pruebas: str | None = None,
+                    en_render: str | None = None) -> bool:
+    """¿Las cookies de sesión llevan la marca de conexión segura (y se manda HSTS)?
+
+    Siempre en demo y prod; en pruebas también, salvo que el arnés de tests
+    (que habla HTTP) pida lo contrario con COOKIES_HTTP_EN_PRUEBAS=1. Esa
+    variable se ignora en demo y prod. En local va apagada (HTTP).
+
+    Y siempre que la app corra en Render, que sirve todo por HTTPS y pone la
+    variable RENDER en cada servicio: ahí la marca va aunque ENTORNO falte o
+    esté mal escrito, y la variable del arnés no la apaga."""
+    e = ENTORNO if entorno is None else entorno
+    if e in ("demo", "prod"):
+        return True
+    r = os.getenv("RENDER") if en_render is None else en_render
+    if (r or "").strip().lower() == "true":
+        return True
+    if e == "pruebas":
+        v = os.getenv("COOKIES_HTTP_EN_PRUEBAS") if http_en_pruebas is None else http_en_pruebas
+        return (v or "").strip() != "1"
+    return False

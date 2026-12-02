@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-tema="{{ apariencia.tema if apariencia else 'laguna' }}" data-paleta="{{ apariencia.paleta if apariencia else 'colm3na' }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
@@ -12,6 +12,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
 <title>Revisá tu recibo — {{ sindicato or 'Colm3na' }}</title>
 <link rel="stylesheet" href="/static/movimiento.css?v={{ sello_static('movimiento.css') }}">
+{% from "_paleta_legible.html" import variables_legibles %}
 <style>
   /* La condensada y las variables de fuente viven en marca.css, que ESTA
      plantilla no carga (tiene su propio CSS). Se declaran acá para que los
@@ -33,6 +34,24 @@
     --marca-primario: {{ marca.color_primario if marca else (marca_plataforma.color_primario if marca_plataforma else '#152238') }};
     --marca-acento: {{ marca.color_acento if marca else (marca_plataforma.color_acento if marca_plataforma else '#b23a2e') }};
     --marca-apoyo: {{ marca.color_secundario if marca else (marca_plataforma.color_secundario if marca_plataforma else '#1a7a6b') }};
+    /* Copia cruda de los cuatro colores del gremio (PLAN_TEMAS.md, D4): un
+       modelo de diseño (static/temas/<modelo>-app.css) redefine --marca-*
+       con sus propios colores por función, y con la paleta del sindicato los
+       deriva de ESTOS, que nunca se pisan. */
+    --gremio-base: {{ marca.color_base if marca else (marca_plataforma.color_primario if marca_plataforma else '#152238') }};
+    --gremio-primario: {{ marca.color_primario if marca else (marca_plataforma.color_primario if marca_plataforma else '#152238') }};
+    --gremio-acento: {{ marca.color_acento if marca else (marca_plataforma.color_acento if marca_plataforma else '#b23a2e') }};
+    --gremio-apoyo: {{ marca.color_secundario if marca else (marca_plataforma.color_secundario if marca_plataforma else '#1a7a6b') }};
+    {#- Texto SOBRE un relleno de acento, el acento COMO texto y los demás
+        derivados que CSS no sabe calcular solo, ya corregidos para que se
+        lean (temas.paleta_legible, la misma que la prueba de lectura). #}
+    {{ variables_legibles('gremio', marca.color_base if marca else (marca_plataforma.color_primario if marca_plataforma else '#152238'), marca.color_primario if marca else (marca_plataforma.color_primario if marca_plataforma else '#152238'), (marca.color_acento if marca else (marca_plataforma.color_acento if marca_plataforma else '#b23a2e')) or '#b23a2e', marca.color_secundario if marca else (marca_plataforma.color_secundario if marca_plataforma else '#1a7a6b')) }}
+    {#- El logo de Colm3na para fondo CLARO: el encabezado lo pone en su
+        versión para fondo oscuro, y un modelo con encabezado blanco lo
+        cambia por esta (content: var(--logo-colmena-claro)). #}
+    {%- if marca_plataforma and marca_plataforma.logo %}
+    --logo-colmena-claro: url("/logo-plataforma");
+    {%- endif %}
   }
   * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
   html { -webkit-text-size-adjust:100%; }
@@ -45,17 +64,22 @@
   /* El encabezado (cinta + barra de marca) vive entero en marca.css, igual
      que en las otras diez pantallas: acá no se redefine nada. */
   .marca-enc.fija { z-index:10; }
-  /* Botones flotantes inicio/salir: fondo base del sindicato, ícono acento
-     (mismo color que el botón principal y la pestaña activa). */
-  .btn-flotante { position:fixed; bottom:84px; width:42px; height:42px; border-radius:50%;
-    background:var(--marca-base); display:flex; align-items:center; justify-content:center;
-    text-decoration:none; border:1px solid rgba(255,255,255,.14);
-    box-shadow:0 2px 10px rgba(0,0,0,.25); z-index:40; }
-  .btn-flotante svg { width:19px; height:19px; stroke:var(--marca-acento); stroke-width:1.8; fill:none; }
-  .btn-flotante:hover { opacity:.85; }
-  .btn-cerrar { right:18px; }
-  .btn-cerrar svg { stroke:#fff; stroke-width:2.6; }
-  .btn-home { right:68px; }
+  /* Inicio + Salir flotando juntos, con rótulo: una pastilla del color base
+     del sindicato apoyada sobre la tira de pestañas; el ícono de Inicio en
+     acento (el mismo color que la pestaña activa). */
+  .flota-sal { position:fixed; right:14px; bottom:calc(80px + env(safe-area-inset-bottom)); z-index:40;
+    display:inline-flex; align-items:center; gap:2px; padding:4px; border-radius:999px;
+    background:var(--marca-base); border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 10px 24px -10px rgba(0,0,0,.45); }
+  .flota-sal a { display:inline-flex; align-items:center; gap:7px; height:38px; padding:0 15px 0 12px;
+    border-radius:999px; color:#fff; text-decoration:none; font-size:13.5px; font-weight:600;
+    letter-spacing:.02em; transition:background-color .2s ease; }
+  .flota-sal a:hover { background:rgba(255,255,255,.1); }
+  .flota-sal a + a { box-shadow:-1px 0 0 rgba(255,255,255,.16); }
+  .flota-sal a:focus-visible { outline:2px solid var(--marca-acento); outline-offset:2px; }
+  .flota-sal svg { width:18px; height:18px; stroke:currentColor; stroke-width:1.8; fill:none;
+    stroke-linecap:round; stroke-linejoin:round; }
+  .flota-sal .flota-ini svg { stroke:var(--marca-acento); }
   /* ---------- Noticias (pestaña Novedades) ---------- */
   .noticia-card { display:flex; align-items:center; gap:11px; background:var(--card); border:1px solid var(--linea); border-radius:11px;
     padding:12px 13px; margin-bottom:8px; cursor:pointer; text-align:left; width:100%; font-family:inherit; }
@@ -329,6 +353,39 @@
   .th-r .pie { display:flex; justify-content:space-between; gap:10px; margin-top:6px; font-size:11.5px; color:var(--gris); }
   .th-r .pie > span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
   .th-r .pie > span:last-child { white-space:nowrap; flex:none; }
+  /* Auditoría G3-06: la fecha sube junto a la pastilla y el último mensaje
+     se lee en dos renglones (lo que te pidieron está en la segunda mitad). */
+  .th-r .fila-t { align-items:flex-start; }
+  .th-r .der { flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
+  .th-r .cuando { font-family:var(--fuente-num); font-size:11px; color:var(--gris); white-space:nowrap; }
+  .th-r .pie.msg { display:block; }
+  .th-r .pie.msg > span:first-child { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+    white-space:normal; overflow:hidden; line-height:1.4; }
+  /* Auditoría G3-07: la barra de cuatro tramos lleva sus nombres; solo va en
+     "Necesita tu atención" y en el detalle (en la lista alcanza la pastilla). */
+  .th-prog-n { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); column-gap:8px; margin-top:5px; font-size:11px;
+    line-height:1.2; color:var(--gris); }
+  .th-prog-n span.aqui { color:var(--tinta); font-weight:700; }
+  .th-aten .th-prog-n { color:rgba(255,255,255,.62); }
+  .th-aten .th-prog-n span.aqui { color:#fff; }
+  .th-aten .th-prog i { background:rgba(255,255,255,.18); }
+  .tram-det-prog { padding:0 0 14px; }
+  /* Auditoría G3-05: cada estado con su color, en variables que cada modelo
+     ajusta. Respondido (hay novedad) en verde; terminado, cerrado, en gris;
+     en tratamiento en ámbar; iniciado, solo el contorno. */
+  :root {
+    --est-ini-f: transparent; --est-ini-t: var(--tinta);
+    --est-tra-f: #faf0d7; --est-tra-t: #7a4f06;
+    --est-res-f: #e3f2ee; --est-res-t: var(--agua);
+    --est-esp-f: #f8e5e2; --est-esp-t: var(--alerta);
+    --est-ter-f: var(--papel); --est-ter-t: var(--gris);
+  }
+  .est { background:var(--est-f); color:var(--est-t); }
+  .est-iniciado { --est-f:var(--est-ini-f); --est-t:var(--est-ini-t); box-shadow:inset 0 0 0 1px currentColor; }
+  .est-en_tratamiento { --est-f:var(--est-tra-f); --est-t:var(--est-tra-t); }
+  .est-respondido { --est-f:var(--est-res-f); --est-t:var(--est-res-t); }
+  .est-espera_info { --est-f:var(--est-esp-f); --est-t:var(--est-esp-t); }
+  .est-terminado { --est-f:var(--est-ter-f); --est-t:var(--est-ter-t); }
   .th-r .pie b { color:var(--marca-primario); font-weight:600; }
   .th-r .pie b.nov { color:var(--marca-acento); }
   .th-r .pie b.esp { color:var(--alerta); }
@@ -401,6 +458,16 @@
   .nv-tit { font-size:13.5px; font-weight:700; line-height:1.3; }
   .nv-h { font-family:var(--fuente-num); font-size:10.5px; color:#98a2b3; white-space:nowrap; }
   .nv-baj { display:block; font-size:12.5px; color:var(--gris); margin-top:3px; line-height:1.4; }
+  /* Auditoría G2-11: sin foto no hay segundo nodo; la tarjeta arranca
+     pegada a la línea del hilo. */
+  .nv-m.sin-foto { padding-left:26px; }
+  /* Auditoría G2-12: cada novedad dice que se abre. */
+  .nv-leer { display:inline-flex; align-items:center; gap:2px; margin-top:6px; font-size:13px; font-weight:650;
+    color:var(--marca-primario); }
+  .nv-leer svg { width:14px; height:14px; stroke:currentColor; stroke-width:2; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  /* Texto solo para lectores de pantalla. */
+  .solo-lector { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
+    clip:rect(0 0 0 0); white-space:nowrap; border:0; }
   .tram-item { position:relative; overflow:hidden;
     background:linear-gradient(160deg, #ffffff, var(--papel)) !important; }
   .tram-input { display:block; width:100%; padding:11px 12px; border:1px solid var(--linea);
@@ -522,7 +589,15 @@
   /* ---------- Resultado ---------- */
   .banner { margin-top:20px; padding:16px; border-radius:12px; font-weight:500; font-size:16px; display:flex; align-items:center; gap:8px; }
   .banner.ok { background:#e3f2ee; color:var(--agua); }
-  .banner.mal { background:#f8e5e2; color:var(--alerta); }
+  /* Un error no es un cartel rosa (SDN, 2026-10-23): la superficie de la
+     pantalla, un filo rojo fino y el ícono de alerta; el texto, en tinta. */
+  .msg.err, .banner.mal, .enq-error { position:relative; padding-left:44px; background:#fff; color:#2b1d1b;
+    border:1px solid color-mix(in srgb, #b3261e 32%, transparent);
+    box-shadow:0 10px 22px -18px rgba(120,20,20,.5); }
+  .msg.err::before, .banner.mal::before, .enq-error::before { content:""; position:absolute; left:15px; top:13px;
+    width:18px; height:18px; background:#b3261e;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 7.5v5.5M12 16.5v.01'/%3E%3C/svg%3E") center / contain no-repeat; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 7.5v5.5M12 16.5v.01'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .msg.err b, .msg.err strong, .banner.mal b, .enq-error b { color:#8e1e17; }
   /* el banner es flex: el código va en su propia línea, discreto */
   .banner { flex-wrap:wrap; }
   .cod-error { flex-basis:100%; font-size:12px; font-weight:400; opacity:.75; letter-spacing:.04em; }
@@ -829,6 +904,23 @@
     background:#fff; border-bottom:1px solid var(--linea); }
   .ident-nombre { font-weight:600; font-size:14px; color:var(--tinta); }
   .ident-cuil { font-size:12px; color:var(--gris); }
+  /* Una pestaña sin nada todavía: un estado vacío que explica qué va a
+     aparecer, no una línea suelta. */
+  .vacio-tab { display:flex; flex-direction:column; align-items:center; text-align:center; gap:6px;
+    margin:18px 0 8px; padding:30px 22px; border:1px dashed var(--linea); border-radius:14px; }
+  .vacio-ico { display:grid; place-items:center; width:46px; height:46px; margin-bottom:4px; border-radius:50%;
+    background:color-mix(in srgb, var(--marca-acento) 16%, transparent); color:var(--tinta); }
+  .vacio-ico svg { width:22px; height:22px; stroke:currentColor; stroke-width:1.7; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  .vacio-t { font-weight:650; font-size:15px; color:var(--tinta); }
+  .vacio-x { margin:0; max-width:36ch; font-size:13px; line-height:1.5; color:var(--gris); }
+  /* En el teléfono Inicio y Salir van acá, a la derecha del nombre y el
+     CUIL (ver la pastilla .flota-sal más arriba). */
+  @media (max-width:760px) {
+    .ident { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:12px; row-gap:1px; }
+    .ident-nombre, .ident-cuil { grid-column:1; min-width:0; }
+    .ident .flota-sal { grid-column:2; grid-row:1 / span 2; align-self:center; position:static; box-shadow:none; }
+    .ident .flota-sal a { height:34px; padding:0 12px 0 10px; font-size:13px; }
+  }
   /* ===== Pestañas del trabajador (barra inferior) ===== */
   .cont { padding-bottom:78px; }  /* espacio para la barra fija */
   .tabbar { position:fixed; bottom:0; left:0; right:0; background:#fff;
@@ -846,6 +938,12 @@
   .tabbar button.activa svg { stroke:var(--marca-acento); }
   .tpanel { display:none; }
   .tpanel.activo { display:block; }
+  /* Auditoría G3-06: la lista de trámites es para recorrer, no un texto de
+     lectura: en escritorio ancho la columna se abre a 720 px (desde 1200 px,
+     para que la pastilla de Inicio/Salir siga afuera de la columna). */
+  @media (min-width: 1200px) {
+    .cont:has(#tp-tramites.activo) { max-width:720px; }
+  }
   .proximamente { text-align:center; padding:60px 24px; color:var(--gris); }
   .proximamente .ic { font-size:44px; opacity:.5; }
   .proximamente .ic-grande svg { width:52px; height:52px; stroke:var(--marca-apoyo); stroke-width:1.5; fill:none; opacity:.55; }
@@ -982,7 +1080,7 @@
     line-height:1.5; margin-bottom:16px; }
   .enq-disc p { margin:0 0 6px; } .enq-disc p:last-child { margin:0; }
   .enq-pie { background:#fafafa; border-top:1px solid var(--linea); padding:14px 16px; }
-  .enq-error { background:#f8e5e2; color:#b23a2e; padding:10px 12px; border-radius:9px;
+  .enq-error { padding:10px 12px 10px 44px; border-radius:9px;
     font-size:13px; margin-bottom:10px; }
   .enq-revision { font-size:14px; }
   .enq-revision dt { font-weight:700; margin-top:11px; font-size:13.5px; }
@@ -1012,24 +1110,41 @@
   .enq-rank-res .det { color:var(--gris); font-size:12px; text-align:right; }
 </style>
 {% include "_fondo_interior.html" %}
+{# El modelo de diseño (PLAN_TEMAS.md): su hoja va DESPUÉS de todo lo de
+   arriba y cada selector empieza con html[data-tema="<modelo>"]. Solo se
+   carga la del modelo que tiene la suya; sin hoja, la pantalla de siempre. #}
+{% if apariencia and apariencia.tema in ('laguna', 'noticiero') %}
+<link rel="stylesheet" href="/static/temas/{{ apariencia.tema }}-app.css?v={{ sello_static('temas/' ~ apariencia.tema ~ '-app.css') }}">
+{% endif %}
+{% if grilla_convenio_disponible %}
+<link rel="stylesheet" href="/static/grilla_app.css?v={{ sello_static('grilla_app.css') }}">
+{% if apariencia and apariencia.tema in ('laguna', 'noticiero') %}
+<link rel="stylesheet" href="/static/temas/{{ apariencia.tema }}-grilla.css?v={{ sello_static('temas/' ~ apariencia.tema ~ '-grilla.css') }}">
+{% endif %}
+{% endif %}
 </head>
 <body class="mesa franja">
 {% include "_entorno.html" %}
 {# Encabezado normalizado (marca.css + _encabezado.html). La pantalla de la
    derecha la va escribiendo activarPestana() más abajo. #}
 {% set enc_fija = True %}
+{% set enc_fondo_claro = True %}
 {% include "_encabezado.html" %}
 
 {% if cuil %}
-<a class="btn-flotante btn-home" href="/app/inicio" title="Inicio" aria-label="Inicio">
-  <svg viewBox="0 0 24 24"><use href="#ic-home"/></svg>
-</a>
-<a class="btn-flotante btn-cerrar" href="/trabajador/salir" title="Salir" aria-label="Salir">
-  <svg viewBox="0 0 24 24"><use href="#ic-x"/></svg>
-</a>
 <div class="ident">
   <div class="ident-nombre">{{ nombre_trab or 'Trabajador' }}</div>
   <div class="ident-cuil">CUIL {{ cuil }}</div>
+  {# Inicio y Salir: UNA pastilla con el rótulo a la vista (pauta de SDN
+     para los dos modelos: dos círculos con un ícono solo no se entendían, y
+     la X se leía como "cerrar esta pantalla", no como salir de la cuenta).
+     Arriba de 760 px flota abajo, apoyada sobre la tira de pestañas; en el
+     teléfono va en esta barra, junto al nombre: flotando tapaba "Subir un
+     PDF" apenas se abría la app. Va adentro de .ident por eso. #}
+  <nav class="flota-sal" aria-label="Inicio y salida">
+    <a class="flota-ini" href="/app/inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-home"/></svg>Inicio</a>
+    <a class="flota-salir" href="/trabajador/salir"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-salir"/></svg>Salir</a>
+  </nav>
 </div>
 {% endif %}
 
@@ -1132,6 +1247,96 @@
   </div>
   {% endif %}
 
+  <!-- ============ PESTAÑA: GRILLA SALARIAL Y CONVENIO ============ -->
+  {# Solo si el sindicato tiene el módulo y un convenio asignado (lo decide el
+     servidor). Se carga al abrir la pestaña por primera vez: static/grilla_app.js. #}
+  {% if grilla_convenio_disponible %}
+  <div class="tpanel" data-mov-vista id="tp-grilla">
+    <h1 class="titulo-pagina">Grilla salarial y convenio</h1>
+    <div class="gr-pila" id="gr-raiz">
+      <nav class="gr-tabs" aria-label="Secciones de grilla salarial y convenio">
+        <button type="button" class="gr-tab" id="gr-tab-grilla" aria-current="page">Grilla salarial</button>
+        <button type="button" class="gr-tab" id="gr-tab-convenio" aria-current="false">Convenio</button>
+      </nav>
+      <p class="gr-error" id="gr-error" role="alert" hidden></p>
+
+      <section id="gr-v-carga" class="gr-pila" aria-busy="true" aria-label="Cargando">
+        <div class="gr-esq" style="height:64px"></div>
+        <div class="gr-esq" style="height:220px"></div>
+        <div class="gr-esq" style="height:120px"></div>
+      </section>
+
+      <section id="gr-v-vacio" class="gr-pila" data-mov-vista hidden>
+        <div class="gr-tarjeta gr-aviso-vacio">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-grilla"/></svg>
+          <h2 id="gr-vacio-tit">Todavía no hay una grilla publicada</h2>
+          <p id="gr-vacio-txt">Cuando el sindicato publique la grilla salarial, la vas a ver acá.</p>
+          <button type="button" class="gr-btn sec" id="gr-reintentar" hidden>Volver a intentar</button>
+        </div>
+      </section>
+
+      <section id="gr-v-seleccion" class="gr-pila" data-mov-vista hidden>
+        <p class="gr-nota">El sistema no tiene tu categoría: elegila vos. Con eso te mostramos los valores de la grilla.</p>
+        <div class="gr-campo"><span class="gr-etq" id="gr-etq-rama">Rama</span><div class="gr-pills" id="gr-sel-rama" role="group" aria-labelledby="gr-etq-rama"></div></div>
+        <div class="gr-campo" id="gr-campo-anios">
+          <label for="gr-sel-anios">Años de antigüedad en el banco</label>
+          <select id="gr-sel-anios"></select>
+        </div>
+        <div class="gr-campo" id="gr-campo-jer">
+          <label for="gr-sel-jer">Cargo jerárquico</label>
+          <select id="gr-sel-jer"></select>
+          <p class="gr-mute" id="gr-nota-jer" hidden>Con cargo jerárquico, el básico publicado es el del cargo: en la grilla no cambia con la antigüedad.</p>
+        </div>
+        <div class="gr-campo" id="gr-campo-titulo"><span class="gr-etq" id="gr-etq-titulo">Título</span><div class="gr-pills dos" id="gr-sel-titulo" role="group" aria-labelledby="gr-etq-titulo"></div></div>
+        <div class="gr-campo"><span class="gr-etq" id="gr-etq-caja">¿Trabajás en caja?</span><div class="gr-pills dos" id="gr-sel-caja" role="group" aria-labelledby="gr-etq-caja"></div></div>
+        <div class="gr-recordar">
+          <input id="gr-sel-recordar" type="checkbox">
+          <label for="gr-sel-recordar"><b>Recordar mi selección</b><span>Queda guardada en este navegador y la cambiás cuando quieras. Solo sirve para mostrarte la escala.</span></label>
+        </div>
+        <button type="button" class="gr-btn" id="gr-sel-ver">Ver la escala</button>
+        <p class="gr-mute" style="text-align:center">Si no sabés tu categoría, figura en tu recibo de sueldo.</p>
+      </section>
+
+      <section id="gr-v-escala" class="gr-pila" data-mov-vista hidden>
+        <div class="gr-eleccion">
+          <div><div class="gr-kicker" id="gr-esc-cuando"></div><div class="q" id="gr-esc-resumen"></div></div>
+          <button type="button" class="gr-pill" id="gr-esc-cambiar">Cambiar</button>
+        </div>
+        <p class="gr-cartel" id="gr-esc-pendiente" role="status" hidden></p>
+        <article class="gr-tarjeta">
+          <div class="gr-hero">
+            <div class="gr-kicker">Escala vigente</div>
+            <h2 id="gr-esc-periodo"></h2>
+            <p id="gr-esc-cct"></p>
+            <div class="pie"><span>Valores tomados de la grilla publicada</span><a id="gr-esc-fuente" target="_blank" rel="noopener noreferrer">Ver el PDF</a></div>
+          </div>
+          <div id="gr-esc-conceptos"></div>
+          <div class="gr-roe" id="gr-esc-roe" hidden></div>
+          <p class="gr-alcance" id="gr-esc-alcance"></p>
+        </article>
+        <section class="gr-tarjeta gr-seccion">
+          <h3 id="gr-evo-titulo"></h3>
+          <div class="gr-evo" id="gr-evo-filas"></div>
+          <p class="gr-nota" id="gr-evo-solo" hidden>Todavía hay una sola grilla publicada: los cambios mes a mes aparecen cuando haya más.</p>
+          <p class="gr-textofijo" id="gr-evo-texto"></p>
+        </section>
+      </section>
+
+      <section id="gr-v-convenio" class="gr-pila" data-mov-vista hidden>
+        <div class="gr-tarjeta gr-conv-cab">
+          <div>
+            <div class="gr-kicker">Texto del convenio</div>
+            <h2 id="gr-conv-nombre"></h2>
+            <p class="gr-nota" id="gr-conv-desc"></p>
+          </div>
+          <a class="gr-btn" id="gr-conv-pdf" download hidden>Descargar el convenio (PDF)</a>
+        </div>
+        <div class="gr-pila" id="gr-conv-cuerpo"><div class="gr-esq" style="height:56px"></div><div class="gr-esq" style="height:56px"></div><div class="gr-esq" style="height:56px"></div></div>
+      </section>
+    </div>
+  </div>
+  {% endif %}
+
   <!-- ============ PESTAÑA: NOVEDADES ============ -->
   {% if 'noticias' in modulos %}
   <div class="tpanel" data-mov-vista id="tp-novedades">
@@ -1143,11 +1348,15 @@
         {% if loop.first or n.fecha_hora[:5] != loop.previtem.fecha_hora[:5] %}
         <div class="nv-hito"><i><svg viewBox="0 0 24 24"><path d="M12 2.5 20 7v10l-8 4.5L4 17V7z"/></svg></i><span>{{ n.fecha_hora[:5] }}</span></div>
         {% endif %}
-        <button type="button" class="nv-m" onclick="abrirNoticia({{ n.id }})">
-          <span class="nv-av">{% if n.tiene_imagen1 %}<img src="/noticia-imagen/{{ n.id }}/1" alt="">{% else %}<svg viewBox="0 0 24 24"><use href="#ic-nov"/></svg>{% endif %}</span>
+        {# Auditoría G2-11: un solo nodo por entrada (el hexágono del día); el
+           círculo va solo si la noticia tiene foto, y muestra la foto.
+           G2-12: «Leer» dice que la tarjeta se abre. #}
+        <button type="button" class="nv-m{% if not n.tiene_imagen1 %} sin-foto{% endif %}" onclick="abrirNoticia({{ n.id }})">
+          {% if n.tiene_imagen1 %}<span class="nv-av"><img src="/noticia-imagen/{{ n.id }}/1" alt=""></span>{% endif %}
           <span class="nv-bur">
             <span class="nv-cab"><span class="nv-tit">{{ n.titulo }}</span><span class="nv-h">{{ n.fecha_hora[6:] }}</span></span>
             {% if n.bajada %}<span class="nv-baj">{{ n.bajada }}</span>{% endif %}
+            <span class="nv-leer">Leer<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
           </span>
         </button>
       {% endfor %}
@@ -1168,8 +1377,9 @@
     <h1 class="titulo-pagina">Mis aportes</h1>
     <div class="sem-card">
       <div class="th-head">
+        {# Auditoría G2-13: «Mis aportes» ya es el título; la tarjeta dice el
+           rótulo y lo que mide, una sola vez. #}
         <div class="k">Semáforo</div>
-        <h2 class="tit">Estado de tus aportes</h2>
         <div class="sub">Jubilación y obra social · últimos 12 meses</div>
       </div>
       <div id="sem-cuerpo"></div>
@@ -1364,6 +1574,7 @@
   {% if 'encuestas' in modulos %}
   <div class="tpanel" data-mov-vista id="tp-encuestas">
     <!-- ======= ENCUESTAS (SPRINT_ENCUESTAS.md, Fase 2) ======= -->
+    <h1 class="titulo-pagina">Encuestas</h1>
     <div id="enc-lista"><p class="muted" style="font-size:13px;">Cargando…</p></div>
     <div id="enc-responder" class="oculto"></div>
   </div>
@@ -1417,8 +1628,10 @@
     <g id="ic-aportes"><line x1="5" y1="21" x2="5" y2="12"/><line x1="12" y1="21" x2="12" y2="4"/><line x1="19" y1="21" x2="19" y2="9"/></g>
     <g id="ic-capac"><path d="M12 4 2 9l10 5 10-5z"/><path d="M6 11v5c0 1 3 2.5 6 2.5s6-1.5 6-2.5v-5"/></g>
     <g id="ic-cred"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/><path d="M6 16c.6-1.3 1.7-2 3-2s2.4.7 3 2"/></g>
+    <g id="ic-grilla"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="14.5" x2="21" y2="14.5"/><line x1="9.5" y1="10" x2="9.5" y2="19"/></g>
     <g id="ic-home"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9a1 1 0 0 0 1 1h3v-6h4v6h3a1 1 0 0 0 1-1v-9"/></g>
     <g id="ic-x"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></g>
+    <g id="ic-salir"><path d="M14 4.5H6.5v15H14"/><path d="M11 12h9M17 8.5l3.5 3.5-3.5 3.5"/></g>
     <g id="ic-encuestas"><circle cx="6.5" cy="7" r="2"/><line x1="11" y1="7" x2="20" y2="7"/><circle cx="6.5" cy="12.5" r="2"/><line x1="11" y1="12.5" x2="20" y2="12.5"/><path d="m4.7 17.6 1.4 1.4 2.6-2.8"/><line x1="11" y1="18" x2="20" y2="18"/></g>
     <g id="ic-tramites"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></g>
     <g id="ic-perfil"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/></g>
@@ -1427,14 +1640,19 @@
 </svg>
 
 <!-- Barra de pestañas -->
-<nav class="tabbar">
+{# Orden de la tira (pauta de SDN, PLAN_TEMAS.md D7): lo que la persona usa
+   más, primero. Cada pestaña sigue dependiendo de su módulo. Los &shy; dejan
+   cortar en dos renglones las palabras que no entran en un séptimo del
+   teléfono, en vez de desbordar. #}
+<nav class="tabbar" aria-label="Secciones de la app">
   {% if 'recibos' in modulos %}<button class="tab-t" data-tp="recibo"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-recibo"/></svg></span>Mis Recibos</button>{% endif %}
-  {% if marca and 'credencial' in modulos %}<button class="tab-t" data-tp="credencial"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-cred"/></svg></span>Credencial</button>{% endif %}
-  {% if 'noticias' in modulos %}<button class="tab-t" data-tp="novedades"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-nov"/></svg></span>Novedades</button>{% endif %}
-  {% if 'aportes' in modulos %}<button class="tab-t" data-tp="aportes"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-aportes"/></svg></span>Mis Aportes</button>{% endif %}
-  {% if 'capacitacion' in modulos %}<button class="tab-t" data-tp="capacitacion"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-capac"/></svg></span>Capacitación</button>{% endif %}
+  {% if grilla_convenio_disponible %}<button class="tab-t" data-tp="grilla" aria-label="Grilla salarial y convenio"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-grilla"/></svg></span>Grilla y con&shy;venio</button>{% endif %}
+  {% if marca and 'credencial' in modulos %}<button class="tab-t" data-tp="credencial"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-cred"/></svg></span>Creden&shy;cial</button>{% endif %}
   {% if 'tramites' in modulos %}<button class="tab-t" data-tp="tramites" style="position:relative;"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-tramites"/></svg></span>Trámites<span class="tab-badge-tram" id="badge-tramites" style="display:{{ 'flex' if tramites_novedades else 'none' }};">{{ tramites_novedades or '' }}</span></button>{% endif %}
+  {% if 'noticias' in modulos %}<button class="tab-t" data-tp="novedades"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-nov"/></svg></span>Nove&shy;dades</button>{% endif %}
   {% if 'encuestas' in modulos %}<button class="tab-t" data-tp="encuestas" style="position:relative;"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-encuestas"/></svg></span>Encuestas<span class="tab-badge-tram" id="badge-encuestas" style="display:none;"></span></button>{% endif %}
+  {% if 'aportes' in modulos %}<button class="tab-t" data-tp="aportes"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-aportes"/></svg></span>Mis Aportes</button>{% endif %}
+  {% if 'capacitacion' in modulos %}<button class="tab-t" data-tp="capacitacion"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-capac"/></svg></span>Capaci&shy;tación</button>{% endif %}
 </nav>
 
 <script>
@@ -1442,7 +1660,10 @@
 function activarPestana(dest) {
   const btn = document.querySelector('.tab-t[data-tp="' + dest + '"]');
   if (!btn) return;  // pestaña inexistente (ej. "credencial" sin marca activa) -> se ignora, queda la default
-  document.querySelectorAll('.tab-t').forEach(b => b.classList.toggle('activa', b === btn));
+  document.querySelectorAll('.tab-t').forEach(b => {
+    b.classList.toggle('activa', b === btn);
+    if (b === btn) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   document.querySelectorAll('.tpanel').forEach(pan => {
     pan.classList.toggle('activo', pan.id === 'tp-' + dest);
   });
@@ -1476,7 +1697,14 @@ function cerrarModalRecibo() {
 
 let archivo = null, datosLeidos = null;
 const $ = id => document.getElementById(id);
-const peso = n => '$' + Number(n).toLocaleString('es-AR', {minimumFractionDigits:2});
+// Importes en formato argentino, siempre con dos decimales y un espacio
+// después del signo: "$ 1.284.560,00" (pauta común a los dos modelos). El
+// menos va delante del signo: "-$ 1.200,00".
+const peso = n => {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '—';  // ilegible: nunca "$ 0,00"
+  return (v < 0 ? '-' : '') + '$ ' + Math.abs(v).toLocaleString('es-AR', {minimumFractionDigits:2, maximumFractionDigits:2});
+};
 // 'listo' ya no está: elegir el archivo es un ESTADO del paso 1, no otra
 // pantalla. Y ver(null) no muestra ninguna -- es lo que se usa mientras la IA
 // trabaja, cuando la pantalla la ocupa el panel de espera de #resultado.
@@ -1519,13 +1747,16 @@ function panelPaso(kicker, titulo, sub, estados, cuerpo, acciones) {
   </div>`;
 }
 
-function panelError(estados, mensaje) {
+function panelError(estados, mensaje, reintentar) {
   // "Algo salió mal" no sirve para todos los casos que caen acá: el más
   // común de los del paso 2 es el recibo que no es tuyo (E-RECIBO-04), donde
   // no salió nada mal -- lo frenamos a propósito. El motivo lo dice el
   // mensaje, que viene con su código.
   return panelPaso('Verificación detenida', 'No pudimos seguir', '', estados,
     `<div class="banner mal" style="margin:0;border-radius:0;">${mensaje}</div>`,
+    // Con un error transitorio (el servidor no contestó) se puede reintentar el
+    // mismo paso sin perder lo que ya se leyó; el reload empieza de cero.
+    (reintentar ? `<button class="rc-btn" onclick="${reintentar}">Reintentar</button>` : '') +
     `<button class="rc-btn sec" onclick="location.reload()">Volver a intentar</button>`);
 }
 
@@ -1620,15 +1851,14 @@ $('leer').onclick = async () => {
     'No cierres la app: suele tardar menos de un minuto.', [2, 3, 0]);
   const fd = new FormData(); fd.append('archivo', archivo);
   try {
-    const r = await fetch('/api/leer', { method:'POST', body:fd });
-    if (!r.ok) { const e = await r.json(); throw new Error(textoError(e)); }
-    datosLeidos = await r.json();
+    datosLeidos = await pedirJson('/api/leer', { method:'POST', body:fd });
     $('resultado').innerHTML = '';
     renderPreview(datosLeidos);
     ver('preview');
     if (!semArcaCargado) semApagado(); // señal temprana de último depósito, si aplica
   } catch (err) {
-    $('resultado').innerHTML = panelError([2, 1, 0], err.message);
+    $('resultado').innerHTML = panelError([2, 1, 0], mensajeDeError(err),
+      err && err.transitorio ? "$('leer').onclick()" : '');
   }
 };
 
@@ -1779,8 +2009,69 @@ function setRemun(idx, valor, btn) {
 // apunta al traceback exacto en el log del servidor.
 function textoError(e) {
   const codigo = e && e.codigo ? e.codigo + (e.ref ? ' · ref ' + e.ref : '') : '';
-  const mensaje = (e && e.detail) || 'No se pudo completar la operación.';
+  // `detail` es texto cuando el error es nuestro; FastAPI lo manda como lista
+  // en un 422: ahí se usa el genérico en vez de pintar "[object Object]".
+  const mensaje = (e && typeof e.detail === 'string' && e.detail) || 'No se pudo completar la operación.';
   return codigo ? `${mensaje}<span class="cod-error">Código ${codigo}</span>` : mensaje;
+}
+
+// Qué ve la persona cuando la respuesta NO es un JSON de la app: un 502/503/504
+// de Render (la instancia se reinicia, se está desplegando o no contestó) trae
+// HTML o texto, y antes `await r.json()` reventaba con "Unexpected token '<'"
+// y el flujo del script se cortaba (SDN, Pruebas, 2026-11-05). El código de
+// estado va debajo, discreto, para que quien lo reporte diga exactamente qué vio.
+function textoErrorHttp(status, sinJson) {
+  const cod = status ? `<span class="cod-error">Código HTTP ${status}</span>` : '';
+  if (!status) {
+    return 'No pudimos comunicarnos con el servidor. Revisá tu conexión y probá de nuevo en un minuto.' + cod;
+  }
+  if (status >= 500 || sinJson) {
+    return 'El servidor no respondió. Probá de nuevo en un minuto.' + cod;
+  }
+  return 'No se pudo completar la operación. Probá de nuevo en un minuto.' + cod;
+}
+
+// Un error ya explicado, con el HTML listo para el banner. `transitorio` = vale
+// la pena reintentar sin volver a empezar (red caída, 5xx sin JSON, 502/503/504).
+function errorServidor(html, transitorio) {
+  const e = new Error(html);
+  e.esServidor = true;
+  e.transitorio = !!transitorio;
+  return e;
+}
+
+// fetch + JSON, sin sorpresas. Devuelve el cuerpo ya parseado o lanza un
+// error de servidor explicado: de red (fetch rechazado), de la app (JSON con
+// codigo/detail, como siempre) o de infraestructura (cualquier respuesta que no
+// sea JSON, aun siendo 200). Nunca deja pasar un error crudo del navegador.
+async function pedirJson(url, opciones) {
+  let r;
+  try {
+    r = await fetch(url, opciones);
+  } catch (_) {
+    throw errorServidor(textoErrorHttp(0), true);
+  }
+  let cuerpo = null, hayJson = true;
+  try { cuerpo = await r.json(); } catch (_) { hayJson = false; }
+  if (!r.ok) {
+    // Un JSON de la app (E-...) se muestra como siempre; el 503 del pool
+    // también es JSON y ya dice "servidor ocupado". Todo lo demás, genérico.
+    if (hayJson && cuerpo && typeof cuerpo.detail === 'string') {
+      throw errorServidor(textoError(cuerpo), r.status >= 502 && r.status <= 504);
+    }
+    throw errorServidor(textoErrorHttp(r.status), r.status >= 500);
+  }
+  if (!hayJson) throw errorServidor(textoErrorHttp(r.status, true), true);
+  return cuerpo;
+}
+
+// El texto del catch de un paso. Un error de servidor ya viene explicado;
+// cualquier otra excepción es un defecto de esta pantalla (no del servidor):
+// queda en la consola y la persona ve un mensaje de la app, no el del navegador.
+function mensajeDeError(err) {
+  if (err && err.esServidor) return err.message;
+  console.error(err);
+  return 'Algo no salió como esperábamos al mostrar tu recibo. Probá de nuevo.';
 }
 
 // Paso 2 → 3: confirmar y validar
@@ -1789,14 +2080,14 @@ $('continuar').onclick = async () => {
   $('resultado').innerHTML = cargandoIA('Paso 3 de 3 · en curso', 'Verificando los aportes',
     'Un momento: estamos haciendo las cuentas.', [2, 2, 3]);
   try {
-    const r = await fetch('/api/validar', {
+    const d = await pedirJson('/api/validar', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify(datosLeidos)
     });
-    if (!r.ok) { const e = await r.json(); throw new Error(textoError(e)); }
-    renderResultado(await r.json());
+    renderResultado(d);
   } catch (err) {
-    $('resultado').innerHTML = panelError([2, 2, 1], err.message);
+    $('resultado').innerHTML = panelError([2, 2, 1], mensajeDeError(err),
+      err && err.transitorio ? "$('continuar').onclick()" : '');
   }
 };
 
@@ -1876,11 +2167,10 @@ async function reportar(d) {
   const btn = $('rep');
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
   try {
-    const r = await fetch('/api/reportar', {
+    await pedirJson('/api/reportar', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ recibo: datosLeidos.recibo, resultado: d })
     });
-    if (!r.ok) throw new Error();
     // Reemplaza el botón EN EL LUGAR por un check animado: antes se agregaba
     // un cartel más abajo (pasaba desapercibido) y el botón quedaba trabado
     // en "Enviando…" porque `innerHTML +=` reconstruye todo el contenedor y
@@ -1897,7 +2187,7 @@ async function reportar(d) {
   } catch (err) {
     if (btn) { btn.disabled = false; btn.textContent = 'Reportar al sindicato'; }
     $('resultado').insertAdjacentHTML('beforeend',
-      `<div class="banner mal" style="margin-top:12px;">No se pudo enviar el reporte. Probá de nuevo.</div>`);
+      `<div class="banner mal" style="margin-top:12px;">${err && err.esServidor ? err.message : 'No se pudo enviar el reporte. Probá de nuevo.'}</div>`);
   }
 }
 
@@ -1905,15 +2195,20 @@ async function enviarASindicato(d, boton) {
   boton.disabled = true;
   boton.textContent = 'Enviando…';
   try {
-    const r = await fetch('/api/enviar-sindicato', {
+    await pedirJson('/api/enviar-sindicato', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ recibo: datosLeidos.recibo, resultado: d })
     });
-    if (!r.ok) throw new Error();
     boton.textContent = '✓ Enviado a tu sindicato';
   } catch (err) {
     boton.disabled = false;
     boton.textContent = 'No se pudo enviar, probá de nuevo';
+    // Un botón no alcanza para decir "el servidor no respondió" con su código:
+    // el aviso va debajo, igual que el de Reportar.
+    if (err && err.esServidor) {
+      boton.insertAdjacentHTML('afterend',
+        `<div class="banner mal" style="margin-top:12px;">${err.message}</div>`);
+    }
   }
 }
 
@@ -1925,11 +2220,9 @@ $('ver-historial').onclick = async () => {
   $('resultado').innerHTML = '';
   $('historial-contenido').innerHTML = `<div class="cargando" style="padding:30px 0;"><div class="spin"></div></div>`;
   try {
-    const r = await fetch('/api/mis-recibos');
-    if (!r.ok) throw new Error();
-    renderHistorial(await r.json());
+    renderHistorial(await pedirJson('/api/mis-recibos'));
   } catch (err) {
-    $('historial-contenido').innerHTML = `<div class="banner mal">No pudimos cargar tu historial.</div>`;
+    $('historial-contenido').innerHTML = `<div class="banner mal">${err && err.esServidor ? err.message : 'No pudimos cargar tu historial.'}</div>`;
   }
 };
 
@@ -1993,6 +2286,28 @@ function renderHistorialDetalle(detalle) {
 const semCuerpo = document.getElementById('sem-cuerpo');
 let semArcaCargado = false;
 
+// Las acciones para (re)consultar: paso 1 va a ARCA, paso 2 sube la captura.
+// Las usan el estado apagado y el estado con semáforo, así el trabajador
+// siempre puede volver a ARCA para regenerar la consulta.
+function semAcciones(intro) {
+  return `<div class="sem-acciones">
+      <div class="sem-paso">${intro}</div>
+      <div class="th-acc">
+        <a class="th-tile cta externo" href="https://serviciossegsoc.afip.gob.ar/MisAportes/app/basica.aspx" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg>
+          <b>1 · Consultar en ARCA<span class="solo-lector"> (se abre en otra pestaña)</span></b></a>
+        <label class="th-tile" for="arca-file">
+          <svg viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/></svg>
+          <b>2 · Subir captura de ARCA</b></label>
+      </div>
+      <input type="file" id="arca-file" accept="image/*,application/pdf">
+    </div>`;
+}
+function semEnlazarArchivo() {
+  const f = document.getElementById('arca-file');
+  if (f) f.onchange = semSubir;
+}
+
 function semApagado() {
   if (!semCuerpo) return;
   const adv = datosLeidos && datosLeidos.advertencia_deposito;
@@ -2007,19 +2322,8 @@ function semApagado() {
       </div>
     </div>
     ${avisoTemprano}
-    <div class="sem-acciones">
-      <div class="sem-paso"><b>Cómo funciona:</b> abrí ARCA, resolvé el "no soy un robot" y guardá la captura de la tabla. Después subila acá y armamos tu semáforo.</div>
-      <div class="th-acc">
-        <a class="th-tile cta" href="https://serviciossegsoc.afip.gob.ar/MisAportes/app/basica.aspx" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg>
-          <b>1 · Consultar en ARCA ↗</b></a>
-        <label class="th-tile" for="arca-file">
-          <svg viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/></svg>
-          <b>2 · Subir captura de ARCA</b></label>
-      </div>
-      <input type="file" id="arca-file" accept="image/*,application/pdf" capture="environment">
-    </div>`;
-  document.getElementById('arca-file').onchange = semSubir;
+    ${semAcciones('<b>Cómo funciona:</b> abrí ARCA, resolvé el "no soy un robot" y guardá la captura de la tabla. Después subila acá y armamos tu semáforo.')}`;
+  semEnlazarArchivo();
 }
 
 async function semSubir(e) {
@@ -2030,11 +2334,9 @@ async function semSubir(e) {
     <div style="font-weight:500; margin-top:16px;">Leyendo tu comprobante…</div></div>`;
   const fd = new FormData(); fd.append('archivo', archivo);
   try {
-    const r = await fetch('/api/aportes', { method:'POST', body:fd });
-    if (!r.ok) { const err = await r.json(); throw new Error(textoError(err)); }
-    semRender(await r.json());
+    semRender(await pedirJson('/api/aportes', { method:'POST', body:fd }));
   } catch (err) {
-    semCuerpo.innerHTML = `<div style="padding:16px;"><div class="banner mal">${err.message}</div>
+    semCuerpo.innerHTML = `<div style="padding:16px;"><div class="banner mal">${mensajeDeError(err)}</div>
       <button class="btn sec" onclick="semApagado()" style="margin-top:10px;">Volver a intentar</button></div>`;
   }
 }
@@ -2079,10 +2381,8 @@ function semRender(d) {
       <span class="sem-dot" style="background:#d9685c;margin-left:8px;"></span>Impago / No presentada
     </div>
     <div class="sem-fuente">Datos de ARCA · consultado el ${hoy}</div>
-    <div style="padding:0 18px 16px;"><label class="btn sec" for="arca-file2">Actualizar con otra captura</label>
-      <input type="file" id="arca-file2" accept="image/*,application/pdf" style="display:none;"></div>`;
-  const f2 = document.getElementById('arca-file2');
-  if (f2) f2.onchange = semSubir;
+    ${semAcciones('Para actualizarlo, consultá ARCA de nuevo y subí la captura.')}`;
+  semEnlazarArchivo();
 }
 
 {% if semaforo_guardado %}
@@ -2144,14 +2444,12 @@ if (document.getElementById('tp-tramites')) {
       document.getElementById(s).style.display = (s === id) ? 'block' : 'none';
     });
   };
-  const ESTADO_TAG_COLOR = {
-    iniciado: ['#fdf3e7', '#8a5a1a'], en_tratamiento: ['#e8def5', '#5b3d8a'],
-    respondido: ['#e3f2ee', 'var(--agua)'], espera_info: ['#f8e5e2', 'var(--alerta)'],
-    terminado: ['#e3f2ee', 'var(--agua)'],
-  };
+  // Auditoría G3-05: el color de cada estado sale de las clases est-* (y
+  // sus variables, que cada modelo ajusta), no de estilos en línea.
+  const ESTADOS_TRAM = ['iniciado', 'en_tratamiento', 'respondido', 'espera_info', 'terminado'];
+  const claseEstado = (estado) => 'est est-' + (ESTADOS_TRAM.includes(estado) ? estado : 'iniciado');
   function tagEstado(estado, label) {
-    const c = ESTADO_TAG_COLOR[estado] || ['#eee', '#888'];
-    return `<span class="tag" style="background:${c[0]}; color:${c[1]};">${label}</span>`;
+    return `<span class="tag ${claseEstado(estado)}">${escTram(label)}</span>`;
   }
   function escTram(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
 
@@ -2198,8 +2496,26 @@ if (document.getElementById('tp-tramites')) {
   };
   const ETIQUETA_CORTA = { espera_info: 'Esperan tu respuesta' };
   function tagEstadoTh(estado, label) {
-    const c = ESTADO_TAG_COLOR[estado] || ['#eee', '#888'];
-    return `<span class="th-tag" style="background:${c[0]}; color:${c[1]};">${escTram(ETIQUETA_CORTA[estado] || label)}</span>`;
+    return `<span class="th-tag ${claseEstado(estado)}">${escTram(ETIQUETA_CORTA[estado] || label)}</span>`;
+  }
+  // Auditoría G3-07: la barra con el nombre de cada tramo debajo. Solo en
+  // "Necesita tu atención" y en el detalle; en la lista alcanza la pastilla.
+  const TRAMOS = ['Iniciado', 'En tratamiento', 'Respondido', 'Terminado'];
+  const TRAMO_ACTUAL = { iniciado: 0, en_tratamiento: 1, espera_info: 1, respondido: 2, terminado: 3 };
+  function progresoTram(estado) {
+    const seg = (PROGRESO_TRAM[estado] || PROGRESO_TRAM.iniciado).map(c => `<i class="${c}"></i>`).join('');
+    const aqui = TRAMO_ACTUAL[estado] ?? 0;
+    const nombres = TRAMOS.map((n, k) => `<span${k === aqui ? ' class="aqui"' : ''}>${n}</span>`).join('');
+    return `<div class="th-prog" aria-hidden="true">${seg}</div><div class="th-prog-n" aria-hidden="true">${nombres}</div>`;
+  }
+  // Auditoría G3-04: primero lo que te toca mirar (novedad del sindicato,
+  // respondido o esperan tu respuesta) y, adentro de cada grupo, por la
+  // fecha del último movimiento, la misma que muestra cada fila: la más
+  // nueva arriba.
+  function ordenarTramites(lista) {
+    const pide = t => (t.novedad || t.estado === 'respondido' || t.estado === 'espera_info') ? 0 : 1;
+    const cuando = t => t.actualizado || t.creado || '';
+    return lista.slice().sort((a, b) => pide(a) - pide(b) || cuando(b).localeCompare(cuando(a)));
   }
   // "AAAA-MM-DD HH:MM" -> "hoy 07:40" / "ayer 16:20" / "26/08"
   function fmtCuando(s) {
@@ -2244,6 +2560,7 @@ if (document.getElementById('tp-tramites')) {
         <div class="k"><i class="th-punto"></i>Necesita tu atención</div>
         <div class="tit">${escTram(t.tipo_titulo)}</div>
         <div class="exp">${escTram(t.numero_expediente)} · ${escTram(t.estado_label)}</div>
+        ${progresoTram(t.estado)}
         ${msg}
         <div class="bts">
           ${puedeResponder ? `<button type="button" class="cta" onclick="responderTramiteDesdeInicio('${escTram(t.numero_expediente)}')">Responder</button>` : ''}
@@ -2274,7 +2591,6 @@ if (document.getElementById('tp-tramites')) {
       filtroTram === 'todos' || (filtroTram === 'curso' ? t.estado !== 'terminado' : t.estado === 'terminado'));
     if (!visibles.length) { cont.innerHTML = '<p class="muted" style="margin-top:14px;">Nada que mostrar con este filtro.</p>'; return; }
     cont.innerHTML = visibles.map(t => {
-      const seg = (PROGRESO_TRAM[t.estado] || PROGRESO_TRAM.iniciado).map(c => `<i class="${c}"></i>`).join('');
       const u = t.ultimo_mensaje;
       let pie;
       if (t.novedad) pie = '<b class="nov">Hay novedades del sindicato</b>';
@@ -2286,10 +2602,9 @@ if (document.getElementById('tp-tramites')) {
           <div class="fila-t">
             <div style="flex:1; min-width:0;"><div class="tit">${t.novedad ? '<span class="punto-novedad" title="Hay novedades"></span>' : ''}${escTram(t.tipo_titulo)}</div>
               <div class="exp">${escTram(t.numero_expediente)}</div></div>
-            ${tagEstadoTh(t.estado, t.estado_label)}
+            <div class="der">${tagEstadoTh(t.estado, t.estado_label)}<span class="cuando">${fmtCuando(t.actualizado || t.creado)}</span></div>
           </div>
-          <div class="th-prog">${seg}</div>
-          <div class="pie"><span>${pie}</span><span>${fmtCuando(t.actualizado || t.creado)}</span></div>
+          <div class="pie msg"><span>${pie}</span></div>
         </div>`;
     }).join('');
   }
@@ -2301,7 +2616,7 @@ if (document.getElementById('tp-tramites')) {
     try {
       const r = await fetch('/api/tramites/mios');
       const data = await r.json();
-      tramitesCache = data.tramites || [];
+      tramitesCache = ordenarTramites(data.tramites || []);
       renderTramites();
     } catch (e) {
       cont.innerHTML = '<div class="banner mal">No pudimos cargar tus trámites.</div>';
@@ -2898,6 +3213,7 @@ if (document.getElementById('tp-tramites')) {
 
       document.getElementById('tram-det-contenido').innerHTML = `
         <div class="fila" style="border:none; padding:0 0 14px;"><span class="muted">Estado</span><span>${tagEstado(d.estado, d.estado_label)}</span></div>
+        <div class="tram-det-prog">${progresoTram(d.estado)}</div>
         <h2 style="font-size:13px; font-weight:600; color:var(--gris); text-transform:uppercase; letter-spacing:.4px; padding:14px 0 8px; border-top:1px solid #f0eee8;">Datos presentados</h2>
         <div>${respuestasHtml}</div>
         <h2 style="font-size:13px; font-weight:600; color:var(--gris); text-transform:uppercase; letter-spacing:.4px; margin-top:18px; padding:0 0 8px;">Conversación</h2>
@@ -3083,7 +3399,9 @@ function pintarListaEncuestas() {
   const badge = document.getElementById('badge-encuestas');
   if (badge) { badge.textContent = pendientes || ''; badge.style.display = pendientes ? 'flex' : 'none'; }
   if (!encuestasTrab.length) {
-    cont.innerHTML = '<p class="muted" style="font-size:13.5px;">Tu sindicato todavía no te invitó a ninguna encuesta.</p>';
+    cont.innerHTML = `<div class="vacio-tab"><span class="vacio-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-encuestas"/></svg></span>
+      <div class="vacio-t">Todavía no hay encuestas</div>
+      <p class="vacio-x">Cuando tu sindicato te invite a responder una, la vas a ver acá y te va a llegar un aviso.</p></div>`;
     return;
   }
   cont.innerHTML = encuestasTrab.map(htmlTarjetaEncuesta).join('');
@@ -3464,5 +3782,10 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>
 {% endif %}
 <script src="/static/modales.js?v={{ sello_static('modales.js') }}"></script>
+{% if grilla_convenio_disponible %}
+<script src="/static/numeros_ar.js?v={{ sello_static('numeros_ar.js') }}"></script>
+<script defer src="/static/grilla_app.js?v={{ sello_static('grilla_app.js') }}"></script>
+{% endif %}
+<script defer src="/static/flota.js?v={{ sello_static('flota.js') }}"></script>
 </body>
 </html>

@@ -134,7 +134,7 @@
     {
       "id": "github-disparador",
       "nombre": "Token de GitHub del disparador del colector",
-      "vence": "2026-10-18",
+      "vence": "2027-01-31",
       "aviso_dias": 7,
       "como": "Crear un token de grano fino (github.com/settings/personal-access-tokens/new: solo el repo MITRABAJOC, permiso Actions: read and write) y correr GITHUB_DISPATCH_TOKEN=... GRAFANA_TOKEN=... python observabilidad/aplicar_disparador.py",
       "_ayuda": "Vencimientos de tokens. `aplicar_vencimientos.py` crea una alerta que manda un mail `aviso_dias` antes (y lo repite cada 24 h hasta que se renueve), y la pestaña Observabilidad de /entornos los muestra. Al renovar un token, actualizar `vence` y volver a correr el script. Falta agregar el token de metrics:write del colector: su vencimiento hay que confirmarlo en grafana.com (Security > Access policies)."

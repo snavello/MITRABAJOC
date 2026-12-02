@@ -1,0 +1,338 @@
+<section class="capitulo continua" id="cap-5b">
+
+<h3 id="cap-5-tramites"><span class="n">5.5</span>Trámites</h3>
+
+<p class="lead">Un trámite es un pedido formal del afiliado (o de una empresa) al sindicato: el kit escolar, un reintegro, una ayuda por nacimiento. Colm3na reemplaza la planilla, el mail y el mostrador por un formulario que arma el propio sindicato, un número de expediente y un chat donde las dos partes se entienden hasta cerrar el caso.</p>
+
+<div class="nota"><span class="rot">Para entender</span><p>El módulo <code>tramites</code> es opt-in: lo enciende Colm3na por sindicato. Apagado, el afiliado no ve la pestaña y el servidor rechaza las rutas con 403.</p></div>
+
+<h4>Qué es un trámite y cómo se numera</h4>
+<p>Cada sindicato define sus <b>tipos de trámite</b> (por ejemplo «F01 – Solicitud de reintegro») con un código corto. Al presentar uno nace un expediente como <code>F01AEFIP-2026-000123</code>: código del formulario, año y un correlativo de seis dígitos por tipo que <b>no se reinicia con el año</b>. El número es único en toda la plataforma: se genera en la misma transacción que crea el trámite, con reintento ante colisión.</p>
+<p>Un trámite recorre cinco estados, iguales en el panel y en la app, con colores fijos (nunca los de la marca del sindicato):</p>
+
+<figure class="fig diagrama">
+<svg viewBox="0 0 860 296" role="img" aria-label="Ciclo de vida de un trámite: Iniciado, En tratamiento, Respondido, En espera y Terminado; el afiliado presenta y escribe, solo el sindicato mueve el estado">
+<defs>
+<marker id="f5b1-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker>
+<marker id="f5b1-fla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#e0951a"/></marker>
+</defs>
+<rect x="16" y="16" width="828" height="160" rx="12" fill="#eef2f6" stroke="none"/>
+<text x="32" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">ESTADOS DEL TRÁMITE</text>
+<rect x="32" y="92" width="140" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="102.0" y="119" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Iniciado</text>
+<text x="102.0" y="137" text-anchor="middle" font-size="12" fill="#5b6778">recién presentado</text>
+<rect x="196" y="92" width="140" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="266.0" y="119" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">En tratamiento</text>
+<text x="266.0" y="137" text-anchor="middle" font-size="12" fill="#5b6778">el área lo atiende</text>
+<rect x="360" y="92" width="140" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="430.0" y="119" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Respondido</text>
+<text x="430.0" y="137" text-anchor="middle" font-size="12" fill="#5b6778">hay respuesta</text>
+<rect x="524" y="92" width="140" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="594.0" y="119" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">En espera</text>
+<text x="594.0" y="137" text-anchor="middle" font-size="12" fill="#5b6778">del afiliado</text>
+<rect x="688" y="92" width="140" height="64" rx="8" fill="#ffffff" stroke="#0d7a5f" stroke-width="1.75"/>
+<text x="758.0" y="119" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Terminado</text>
+<text x="758.0" y="137" text-anchor="middle" font-size="12" fill="#5b6778">estado final</text>
+<path d="M102,90 L102,72 L266,72 L266,90" fill="none" stroke="#e0951a" stroke-width="1.5" marker-end="url(#f5b1-fla)"/>
+<text x="184.0" y="66" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">sindicato</text>
+<path d="M266,90 L266,72 L430,72 L430,90" fill="none" stroke="#e0951a" stroke-width="1.5" marker-end="url(#f5b1-fla)"/>
+<text x="348.0" y="66" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">sindicato</text>
+<path d="M430,90 L430,72 L594,72 L594,90" fill="none" stroke="#e0951a" stroke-width="1.5" marker-end="url(#f5b1-fla)"/>
+<text x="512.0" y="66" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">sindicato</text>
+<path d="M594,90 L594,72 L758,72 L758,90" fill="none" stroke="#e0951a" stroke-width="1.5" marker-end="url(#f5b1-fla)"/>
+<text x="676.0" y="66" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">sindicato</text>
+<rect x="32" y="216" width="280" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="172.0" y="243" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Afiliado</text>
+<text x="172.0" y="261" text-anchor="middle" font-size="12" fill="#5b6778">presenta y escribe; no cambia el estado</text>
+<path d="M102,214 L102,158" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b1-fl)"/>
+<text x="110" y="200" text-anchor="start" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">presenta</text>
+<rect x="336" y="216" width="492" height="64" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/>
+<text x="582.0" y="243" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Sindicato (el área a cargo)</text>
+<text x="582.0" y="261" text-anchor="middle" font-size="12" fill="#5b6778">responde y cambia el estado, en un solo acto</text>
+</svg>
+<figcaption>Los cinco estados y quién mueve cada transición. El afiliado presenta (queda «Iniciado») y escribe en el chat; las flechas entre estados son siempre del sindicato. Presentar el formulario crea el trámite «Iniciado»; <b>solo el sindicato mueve el estado</b>, y una respuesta del afiliado no lo cambia. «Terminado» es final: ni el panel ni la app aceptan más cambios ni mensajes.</figcaption>
+</figure>
+
+<div class="nota tecnico"><span class="rot">Para técnicos</span><p>Modelos en <code>db.py</code>: <code>TipoTramite</code>, <code>CampoTramite</code>, <code>Tramite</code>, <code>RespuestaTramite</code> (una fila por campo), <code>NotaTramite</code> (el chat), <code>TramiteLog</code> y <code>PaseTramite</code>. Estados: <code>db.ESTADOS_TRAMITE</code>. En <code>db.agregar_nota_tramite</code> el estado solo cambia si el autor es <code>admin</code>; la nota del afiliado solo marca el trámite como visto.</p></div>
+
+<h4>El recorrido, paso a paso</h4>
+<p>El orden natural: el sindicato arma el formulario (ver «El constructor»), el afiliado lo completa y el sindicato lo atiende. Primero, el lado del afiliado.</p>
+<div class="lado"><div>
+<p>En la app, la pestaña <b>Trámites</b> ofrece dos accesos grandes (iniciar un trámite y buscar un expediente por número, que exige que sea del CUIL logueado), filtros Todos / En curso / Terminados y la lista de expedientes con su último mensaje. Cuando hay un trámite con novedad aparece arriba la tarjeta <b>«Necesita tu atención»</b>, con el último mensaje del sindicato y los botones para responder.</p>
+</div>
+<figure class="fig captura" data-captura="t-tramites"><figcaption>La pestaña Trámites: «Iniciar un trámite» (siete formularios disponibles), «Buscar expediente», los filtros con sus cuentas y la lista, con estado y último mensaje de cada expediente.</figcaption></figure></div>
+
+<div class="par-capturas">
+<figure class="fig captura" data-captura="t-tramite-formulario"><figcaption>Un formulario: carátula con el título y el código, contador «Completaste 0 de 3», campos obligatorios con asterisco y «Enviar trámite». El número de expediente se asigna al enviar.</figcaption></figure>
+<figure class="fig captura" data-captura="t-tramite-detalle"><figcaption>El detalle de un trámite: número de expediente, estado y la barra de cuatro tramos (Iniciado, En tratamiento, Respondido, Terminado), los datos presentados y la conversación con el sindicato.</figcaption></figure>
+</div>
+
+<p>Si el formulario tiene <b>requisitos para iniciar</b> y no se cumplen, la app muestra los motivos en lugar de los campos («ya presentaste este trámite», «menos de seis meses de antigüedad»), así nadie completa algo que será rechazado. Los campos se validan al salir de cada uno y, para las validaciones «en vivo», el servidor responde pasa / no pasa al instante. Al enviar aparece el sello <b>ENVIADO</b> y la app salta al detalle.</p>
+<p>El <b>chat</b> es un hilo único: los mensajes del afiliado en verde, los del sindicato con el logo del gremio como avatar y los cambios de estado como píldoras. Ambas partes pueden adjuntar archivos, y el sindicato puede <b>adjuntar un formulario</b> (trámites encadenados). Al afiliado se le muestra siempre el <i>área</i> que escribió, nunca la persona.</p>
+<p>Cuando el sindicato responde o cambia el estado, el afiliado ve el globo de novedad en Trámites y, si instaló la app y aceptó los avisos, recibe un <b>push</b> que abre ese expediente. Un cambio en un trámite <b>no crea una notificación</b> en la bandeja de Notificaciones.</p>
+
+<div class="nota tecnico"><span class="rot">Para técnicos</span><p><code>POST /api/tramite</code> lee <code>request.form()</code> crudo (<code>campo_{id}</code> / <code>archivo_{id}</code>) porque el esquema varía por formulario, y valida todo en el servidor. Requisitos al abrir: <code>GET /api/tramite/requisitos/{id}</code>. Validación en vivo: <code>POST /api/tramite/validar-campo</code> (diez intentos por sesión y formulario, para que nadie enumere una lista). El push sale de <code>push.notificar_tramite</code> (Web Push, apagado sin claves VAPID); el aviso in-app es el globo (visto vs. no visto).</p></div>
+
+<h4>Del lado de la empresa</h4>
+<p>Con el módulo <code>empleadores</code>, las empresas tienen su pestaña de Trámites en <code>/empresa</code>: formularios pensados para ellas (una declaración, un convenio de pago), con el mismo número de expediente y chat. Es un <b>espejo aislado</b> (<code>TipoTramiteEmpleador</code>, rutas <code>/api/empresa/tramite*</code> y <code>/admin/tramite-empresa*</code>), duplicado a propósito para que nada del lado del afiliado se filtre al de la empresa. Sus formularios son más simples: sin funciones ni campos calculados.</p>
+
+<h4>Del lado del sindicato: la bandeja</h4>
+<p>En el panel, la pestaña <b>Trámites</b> tiene dos sub-pestañas: <b>Ver trámites</b> (la bandeja, con un globo rojo de trámites nuevos que nadie tocó) y <b>Crear / editar formularios</b>. La bandeja se filtra por nombre o CUIL, expediente, formulario, estado y seccional (solo si el operador ve más de una), o con las pastillas «Sin terminar», «Le toca al sindicato», «Esperando al afiliado», «Terminados» y «Todos».</p>
+<figure class="fig captura" data-captura="s-tramites"><figcaption>La bandeja de Trámites: las dos sub-pestañas arriba, las pastillas con sus cuentas, los filtros, «Descargar CSV» y la lista con expediente, nombre, CUIL, tipo, estado y fecha de actualización.</figcaption></figure>
+<p><b>Descargar CSV</b> baja <i>exactamente lo que quedó a la vista</i>: una fila por trámite y, con un formulario elegido, una columna por pregunta. Como esos listados tienen nombres y documentos de familiares, el CSV respeta el alcance del operador y <b>cada descarga queda registrada</b> (quién, cuándo, filtros y filas) en <code>DescargaListado</code>.</p>
+<p>Al tocar «Ver» se abre el trámite: respuestas, adjuntos, las advertencias que dejaron las validaciones «avisa» y el chat. El operador <b>responde y cambia el estado en un solo acto</b>: no existe una ruta de cambio de estado suelta, para que el chat nunca diga una cosa y el estado otra.</p>
+<figure class="fig captura" data-captura="s-tramite-modal"><figcaption>El mismo expediente de la figura anterior, abierto en el panel: respuestas del formulario, la conversación (mensajes del sindicato a la derecha, el del afiliado a la izquierda, los cambios de estado como píldoras) y el botón «Responder…».</figcaption></figure>
+
+<h4>Ruteo al área y pase entre áreas</h4>
+<p>Cada formulario declara a qué <b>área</b> le cae el trámite: un mapa seccional por seccional («lo de Rosario lo atiende Legales Rosario») y un <b>área por defecto obligatoria</b> para las seccionales que nadie mapeó, porque sin ella una seccional nueva dejaría trámites sin dueño. El área se resuelve <b>al crear</b> el trámite y queda escrita: si el mapa cambia, los ya presentados no se mudan de bandeja. El <b>pase</b> es opcional: solo si el formulario lo habilita y solo hacia una <b>lista cerrada</b> de áreas; el área que derivó conserva lectura y el pase se anota en el chat nombrando áreas, nunca personas.</p>
+
+<figure class="fig diagrama">
+<svg viewBox="0 0 860 372" role="img" aria-label="Ruteo de un trámite al área por la seccional del afiliado o por el área por defecto, y pase opcional hacia una lista cerrada de áreas">
+<defs>
+<marker id="f5b2-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker>
+<marker id="f5b2-fla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#e0951a"/></marker>
+</defs>
+<rect x="16" y="16" width="828" height="212" rx="12" fill="#eef2f6" stroke="none"/>
+<text x="32" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">AL PRESENTAR EL TRÁMITE</text>
+<rect x="32" y="56" width="176" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="120.0" y="83" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Afiliado presenta</text>
+<text x="120.0" y="101" text-anchor="middle" font-size="12" fill="#5b6778">desde su seccional</text>
+<rect x="252" y="56" width="208" height="64" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/>
+<text x="356.0" y="83" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">¿Seccional mapeada?</text>
+<text x="356.0" y="101" text-anchor="middle" font-size="12" fill="#5b6778">seccional → área</text>
+<rect x="592" y="56" width="236" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="710.0" y="83" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Área a cargo</text>
+<text x="710.0" y="101" text-anchor="middle" font-size="12" fill="#5b6778">queda escrita en el trámite</text>
+<path d="M210,88 L250,88" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b2-fl)"/>
+<path d="M462,88 L590,88" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b2-fl)"/>
+<text x="526" y="80" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">sí: la del mapa</text>
+<rect x="252" y="148" width="208" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="356.0" y="175" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Área por defecto</text>
+<text x="356.0" y="193" text-anchor="middle" font-size="12" fill="#5b6778">la del formulario</text>
+<path d="M356,122 L356,146" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b2-fl)"/>
+<text x="364" y="138" text-anchor="start" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">no</text>
+<path d="M462,180 L710,180 L710,122" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b2-fl)"/>
+<text x="586" y="172" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">siempre hay una</text>
+<rect x="16" y="244" width="828" height="112" rx="12" fill="#eef2f6" stroke="none"/>
+<text x="32" y="266" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">PASE ENTRE ÁREAS</text>
+<rect x="32" y="280" width="176" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="120.0" y="307" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Se anota en el chat</text>
+<text x="120.0" y="325" text-anchor="middle" font-size="12" fill="#5b6778">áreas, nunca personas</text>
+<rect x="252" y="280" width="208" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="356.0" y="307" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Lista cerrada</text>
+<text x="356.0" y="325" text-anchor="middle" font-size="12" fill="#5b6778">áreas fijadas en el formulario</text>
+<rect x="592" y="280" width="236" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="710.0" y="307" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Pase a otra área</text>
+<text x="710.0" y="325" text-anchor="middle" font-size="12" fill="#5b6778">el que deriva conserva lectura</text>
+<path d="M590,312 L462,312" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b2-fl)"/>
+<text x="526" y="304" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">solo hacia</text>
+<path d="M250,312 L210,312" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b2-fl)"/>
+<text x="230" y="304" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round"></text>
+<path d="M800,122 L800,278" fill="none" stroke="#7a8799" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#f5b2-fl)"/>
+<text x="792" y="262" text-anchor="end" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">pase, si el formulario lo permite</text>
+</svg>
+<figcaption>Cómo llega un trámite a su bandeja y cómo se puede derivar. El área y la seccional son dos ejes: el área dice qué hace el operador, la seccional sobre quiénes.</figcaption>
+</figure>
+
+<div class="nota tecnico"><span class="rot">Para técnicos</span><p><code>TipoTramite.area_destino_default_id</code> (obligatorio al publicar), <code>DestinoTipoTramite</code>, <code>PaseTipoTramite</code>, <code>PaseTramite</code>; <code>Tramite.area_a_cargo_id</code> se escribe al crear (<code>db.area_destino_para</code>). El alcance se impone dentro de la consulta (<code>db.listado_tramites</code>). Áreas y alcance, en <a href="#cap-5-perfiles">5.12</a>.</p></div>
+
+<h4>El constructor de formularios</h4>
+<p>Los formularios los arma el propio sindicato, sin programar, desde <b>Trámites → Crear / editar formularios</b>. Es una <b>hoja de trabajo</b>: a la izquierda un riel con cuatro pasos y su estado, en el centro la hoja y a la derecha una vista previa permanente de cómo lo verá el afiliado.</p>
+<ol class="pasos">
+<li><b>El trámite</b>Título, código (da el prefijo del expediente), si está activo y visible para el afiliado.</li>
+<li><b>Quién lo recibe</b>El área, a qué seccionales alcanza, si permite pase y el mapa seccional por seccional.</li>
+<li><b>Los campos</b>Una fila por campo (número, etiqueta, tipo, ingreso, validación), reordenable arrastrando; cada campo elige su ancho y solo uno está abierto a la vez.</li>
+<li><b>Validar antes de abrir</b>Los requisitos para iniciar, evaluados al abrir el formulario y otra vez al enviar.</li>
+</ol>
+<p>Los tipos de campo son texto, número, fecha, archivo, selección, opción única, múltiple, sí/no, separador y el campo calculado. El constructor permite guardar un <b>borrador</b> (sin campos obligatorios ni área, invisible para el afiliado); publicar exige todo. Un banco de pruebas, el botón «Probar con un CUIL», ensaya el formulario contra un afiliado real del padrón. Borrar un formulario con trámites presentados está bloqueado: se lo desactiva.</p>
+<figure class="fig captura" data-captura="s-constructor"><figcaption>El constructor editando «Reintegro de obra social»: el riel de pasos a la izquierda, los pasos 1 a 4 en la hoja (con la tabla de campos) y, a la derecha, la vista del afiliado con el campo «Probar con un CUIL». Abajo, la tabla de los siete tipos cargados.</figcaption></figure>
+
+<h4>Ingreso y validación, dos cosas distintas</h4>
+<p>Cada campo tiene dos preguntas separadas. El <b>ingreso</b>: <i>¿de dónde sale el valor?</i> Lo carga el afiliado, se <b>extrae</b> de un dato que Colm3na ya conoce (edad, número de credencial, una columna de una lista) o se <b>calcula</b> con una fórmula. La <b>validación</b>, opcional: <i>¿cumple lo que pide el sindicato?</i> Contra un valor fijo, un rango, otro campo, un dato del afiliado, una lista o una fórmula; puede <b>bloquear</b> (frena el envío con un mensaje) o <b>avisar</b> (pasa y deja una advertencia para quien evalúa).</p>
+
+<figure class="fig diagrama">
+<svg viewBox="0 0 860 300" role="img" aria-label="Un campo tiene un ingreso (lo carga el afiliado, se extrae o se calcula) y, aparte, validaciones opcionales que bloquean o avisan">
+<defs>
+<marker id="f5b3-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker>
+<marker id="f5b3-fla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#e0951a"/></marker>
+</defs>
+<rect x="16" y="16" width="256" height="268" rx="12" fill="#eef2f6" stroke="none"/>
+<text x="32" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">INGRESO · DE DÓNDE SALE</text>
+<rect x="32" y="52" width="224" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="144.0" y="79" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Lo carga el afiliado</text>
+<text x="144.0" y="97" text-anchor="middle" font-size="12" fill="#5b6778">escribe, elige o adjunta</text>
+<rect x="32" y="128" width="224" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="144.0" y="155" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Se extrae</text>
+<text x="144.0" y="173" text-anchor="middle" font-size="12" fill="#5b6778">de un dato o una lista</text>
+<rect x="32" y="204" width="224" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="144.0" y="231" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Se calcula</text>
+<text x="144.0" y="249" text-anchor="middle" font-size="12" fill="#5b6778">con una fórmula</text>
+<rect x="336" y="128" width="168" height="64" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/>
+<text x="420.0" y="155" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Valor del campo</text>
+<text x="420.0" y="173" text-anchor="middle" font-size="12" fill="#5b6778">el afiliado puede corregirlo</text>
+<path d="M258,84 L296,84 L296,146 L334,146" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b3-fl)"/>
+<path d="M258,160 L334,160" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b3-fl)"/>
+<path d="M258,236 L296,236 L296,174 L334,174" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b3-fl)"/>
+<rect x="560" y="16" width="284" height="268" rx="12" fill="#eef2f6" stroke="none"/>
+<text x="576" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">VALIDACIÓN · OPCIONAL</text>
+<rect x="576" y="60" width="252" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="702.0" y="87" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Se compara contra</text>
+<text x="702.0" y="105" text-anchor="middle" font-size="12" fill="#5b6778">valor, campo, lista, padrón, fórmula</text>
+<path d="M506,160 L540,160 L540,92 L574,92" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b3-fl)"/>
+<rect x="576" y="204" width="120" height="64" rx="8" fill="#ffffff" stroke="#c0392b" stroke-width="1.75"/>
+<text x="636.0" y="231" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Bloquea</text>
+<text x="636.0" y="249" text-anchor="middle" font-size="12" fill="#5b6778">frena el envío</text>
+<rect x="708" y="204" width="120" height="64" rx="8" fill="#ffffff" stroke="#b8860b" stroke-width="1.75"/>
+<text x="768.0" y="231" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Avisa</text>
+<text x="768.0" y="249" text-anchor="middle" font-size="12" fill="#5b6778">pasa y deja aviso</text>
+<path d="M702,126 L702,164 L636,164 L636,202" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b3-fl)"/>
+<path d="M702,164 L768,164 L768,202" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b3-fl)"/>
+<text x="694" y="156" text-anchor="end" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">si no cumple</text>
+</svg>
+<figcaption>Un campo tiene un ingreso (de dónde sale su valor) y, aparte, cero o más validaciones (si cumple lo que el sindicato pide).</figcaption>
+</figure>
+
+<figure class="fig captura" data-captura="s-constructor-campo"><figcaption>Un campo abierto («Monto a reintegrar», de tipo Número): el dato con su etiqueta, tipo, ancho y obligatoriedad; el ingreso con las tres opciones («Lo carga el afiliado», «Extraer un dato», «Calcular con una fórmula»); y el desplegable «+ Validar…».</figcaption></figure>
+
+<p>El afiliado puede corregir un dato propuesto (la edad extraída del padrón): si es propio de la persona, actualiza su perfil; si es del sindicato o un cálculo, queda como advertencia del trámite.</p>
+<p>Los requisitos y las validaciones «por función» usan <b>nombres cerrados</b> (<code>sistema.afiliado.edad</code>, <code>antiguedad_meses</code>, <code>credencial_vigente</code>, <code>tramites_de_este_tipo</code>, entre otros), y el catálogo se ve en el propio constructor, con buscador y ejemplos. Así, «una sola vez por afiliado» no necesita desarrollo: es el requisito <code>tramites_de_este_tipo == 0</code>.</p>
+
+<div class="nota ejemplo"><span class="rot">Ejemplo</span><p>Kit escolar. Requisito: <code>sistema.afiliado.antiguedad_meses &gt;= 6 y sistema.afiliado.tramites_de_este_tipo == 0</code>. El campo «DNI del hijo/a» se valida contra la lista Grupo familiar y frena el envío si no está. La «Edad del hijo/a» se calcula desde la fecha de nacimiento de esa lista y, si se pasa del rango, puede configurarse para que solo avise.</p></div>
+
+<div class="nota tecnico"><span class="rot">Para técnicos</span><p>El motor es <code>validaciones_tramite.py</code>, puro: <code>evaluar_envio()</code> es la única implementación (envío real, su espejo de empresa, el banco de pruebas y el espejo JS en vivo). Fuentes: <code>fija</code> y <code>funcion</code> (origen <code>lista</code> o <code>sistema</code>); <code>externa</code> sigue en el BACKLOG. Las fórmulas se parsean con <code>ast</code>: <b>no hay <code>eval</code></b>. Espacios de nombres <code>campo.*</code>, <code>lista.*</code>, <code>sistema.afiliado.*</code>. El CUIL de la sesión es siempre la primera clave de una búsqueda en lista: un afiliado no consulta la familia de otro. Un dato faltante nunca vale 0.</p></div>
+
+<h4>El Asistente de trámites</h4>
+<p>Los sindicatos traen el trámite contado en palabras («con seis meses pueden pedir el kit escolar, hay que presentar el DNI del hijo…»). El <b>Asistente de trámites</b> es una herramienta interna de Colm3na, en <code>/entornos</code> → Herramientas (existe en Pruebas, no en la demo), que convierte ese relato en un formulario listo para el constructor, en cuatro pasos: el relato, lo que entendió, los datos y el veredicto.</p>
+<figure class="fig captura" data-captura="x-asistente-tramites"><figcaption>El Asistente en su paso 1: el riel con los cuatro pasos y la lista de «trámites tratados» a la izquierda, el cuadro del relato y la elección del sindicato al centro, y a la derecha «Así lo ve el afiliado» (una vista previa que todavía muestra solo los campos de nombre y CUIL).</figcaption></figure>
+
+<figure class="fig diagrama">
+<svg viewBox="0 0 860 252" role="img" aria-label="Flujo del Asistente de trámites: el relato, la IA propone, el código decide contra el catálogo, veredicto e importación como borrador">
+<defs>
+<marker id="f5b4-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker>
+<marker id="f5b4-fla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#e0951a"/></marker>
+</defs>
+<rect x="168" y="16" width="500" height="124" rx="12" fill="#eef2f6" stroke="none"/>
+<text x="184" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">ASISTENTE</text>
+<rect x="16" y="52" width="132" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="82.0" y="79" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">El relato</text>
+<text x="82.0" y="97" text-anchor="middle" font-size="12" fill="#5b6778">texto libre</text>
+<rect x="184" y="52" width="132" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="250.0" y="79" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">La IA propone</text>
+<text x="250.0" y="97" text-anchor="middle" font-size="12" fill="#5b6778">respuestas, campos</text>
+<rect x="352" y="52" width="132" height="64" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/>
+<text x="418.0" y="79" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">El código decide</text>
+<text x="418.0" y="97" text-anchor="middle" font-size="12" fill="#5b6778">motor determinista</text>
+<rect x="520" y="52" width="132" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="586.0" y="79" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Veredicto</text>
+<text x="586.0" y="97" text-anchor="middle" font-size="12" fill="#5b6778">seis preguntas</text>
+<rect x="688" y="52" width="156" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="766.0" y="79" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Importar</text>
+<text x="766.0" y="97" text-anchor="middle" font-size="12" fill="#5b6778">tipo como borrador</text>
+<path d="M150,84 L182,84" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b4-fl)"/>
+<path d="M318,84 L350,84" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b4-fl)"/>
+<path d="M486,84 L518,84" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b4-fl)"/>
+<path d="M654,84 L686,84" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b4-fl)"/>
+<rect x="310" y="172" width="216" height="64" rx="8" fill="#0a1421" stroke="none"/>
+<text x="418.0" y="199" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#ffffff">Catálogo de Colm3na</text>
+<text x="418.0" y="217" text-anchor="middle" font-size="12" fill="#aeb9c8">campos, validaciones, funciones</text>
+<path d="M418,170 L418,118" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b4-fl)"/>
+<text x="426" y="150" text-anchor="start" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">contra</text>
+</svg>
+<figcaption>El Asistente: la IA entiende el relato, pero lo que se muestra, se advierte y se importa lo decide código propio.</figcaption>
+</figure>
+
+<p>El <b>veredicto</b> son seis preguntas: ¿ya se puede importar?, ¿conviene terminarlo a mano?, ¿hay que preparar algo (área, módulo, lista)?, ¿hace falta desarrollar y de qué complejidad?, ¿se completa un formulario existente?, ¿hay que construir otro antes? Lo que Colm3na todavía no hace se lista como <b>brecha</b>, con tamaño y salida provisoria. Al <b>importar</b>, crea el tipo como <i>borrador</i> en el sindicato elegido (áreas, campos, requisitos y pases por nombre; lo no resuelto queda listado). Nada se publica solo: una persona lo revisa en el constructor. El trabajo se guarda como caso, sin nombres de personas.</p>
+
+<div class="nota tecnico"><span class="rot">Para técnicos</span><p>Motor puro <code>asistente_tramites.py</code> (<code>resolver</code>, <code>veredicto</code>, <code>plan_importacion</code>, <code>BRECHAS</code>); IA en <code>asistente_tramites_ia.py</code> con herramienta de esquema cerrado, y todo pasa por <code>sanear_propuesta</code>, que descarta lo que no está en el catálogo. Cuarto uso de IA configurable (<code>db.modelo_ia("asistente_tramites")</code>), registrado en <code>UsoIA</code>. Un test compara su catálogo con el del constructor. Importador: <code>main._importar_tramite</code>; casos: <code>CasoHerramienta</code>.</p></div>
+
+<div class="nota pendiente"><span class="rot">Pendiente</span><p>Probarlo de punta a punta con un trámite real acordado con La Bancaria, sumar la entrada por foto o PDF y habilitarlo desde el panel del sindicato. Hoy es una herramienta del equipo de Colm3na.</p></div>
+
+
+<h3 id="cap-5-padron"><span class="n">5.6</span>Padrón, seccionales y listas</h3>
+
+<p class="lead">Los trámites, las notificaciones y los reportes necesitan saber quién es quién. Esta sección explica el padrón, las seccionales con su mapa, las listas que sube el sindicato y el padrón de empresas.</p>
+
+<h4>El padrón de afiliados</h4>
+<p>La pestaña <b>Trabajadores</b> es el padrón, con tres sub-pestañas: <b>Listado</b> (paginado, con buscador y recortado al alcance del operador), <b>Alta manual</b> y <b>Alta masiva</b> por CSV. Un administrador de seccional solo ve y da de alta gente de la suya; una fila de otra seccional en la carga masiva se omite con aviso.</p>
+<figure class="fig captura" data-captura="s-trabajadores"><figcaption>El padrón: arriba, la explicación de qué datos son de la persona y cuáles del sindicato; las sub-pestañas Listado, Alta manual y Alta masiva; y la tabla con CUIL, nombre, ubicación, seccional, CUIT del empleador, estado, nivel de fiabilidad y credencial.</figcaption></figure>
+<p>Hay una idea que ordena todo: <b>la persona y el empadronamiento son dos cosas distintas</b>.</p>
+<ul>
+<li>La <b>persona</b> (una fila por CUIL en toda la plataforma) es dueña de sus datos personales: nombre, domicilio, teléfono, mail, fecha de nacimiento. Si un administrador corrige uno, se corrige para esa persona en todos sus gremios, y la pantalla lo avisa.</li>
+<li>El <b>empadronamiento</b> es lo que cambia de un sindicato a otro: seccional, credencial, CUIT del empleador, si está activo y la <b>fecha de afiliación</b>, que escribe solo el sindicato.</li>
+</ul>
+<p>La persona existe desde que su CUIL entra al padrón, no desde que se registra: sin clave elegida no puede entrar. Un afiliado con pluriempleo tiene una persona y dos empadronamientos. El detalle de este modelo está en <a href="#cap-2-identidad">2.5</a>.</p>
+
+<figure class="fig diagrama">
+<svg viewBox="0 0 860 300" role="img" aria-label="Relación entre la persona, su empadronamiento por sindicato, la seccional, las listas del sindicato, los trámites y el servicio de mapas">
+<defs>
+<marker id="f5b5-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7a8799"/></marker>
+<marker id="f5b5-fla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#e0951a"/></marker>
+</defs>
+<rect x="16" y="16" width="828" height="124" rx="12" fill="#eef2f6" stroke="none"/>
+<text x="32" y="38" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">PADRÓN</text>
+<rect x="32" y="52" width="200" height="64" rx="8" fill="#fff8ec" stroke="#e0951a" stroke-width="1.75"/>
+<text x="132.0" y="79" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Persona</text>
+<text x="132.0" y="97" text-anchor="middle" font-size="12" fill="#5b6778">datos personales, por CUIL</text>
+<rect x="330" y="52" width="200" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="430.0" y="79" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Empadronamiento</text>
+<text x="430.0" y="97" text-anchor="middle" font-size="12" fill="#5b6778">uno por sindicato</text>
+<rect x="628" y="52" width="200" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="728.0" y="79" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Seccional</text>
+<text x="728.0" y="97" text-anchor="middle" font-size="12" fill="#5b6778">acota qué ve cada operador</text>
+<path d="M234,84 L328,84" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b5-fl)"/>
+<text x="281" y="76" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">1 a N</text>
+<path d="M532,84 L626,84" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b5-fl)"/>
+<text x="579" y="76" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">en una</text>
+<rect x="16" y="168" width="530" height="116" rx="12" fill="#eef2f6" stroke="none"/>
+<text x="32" y="190" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">TRÁMITES Y LISTAS</text>
+<rect x="32" y="204" width="200" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="132.0" y="231" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Listas del sindicato</text>
+<text x="132.0" y="249" text-anchor="middle" font-size="12" fill="#5b6778">se buscan por CUIL</text>
+<rect x="330" y="204" width="200" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="430.0" y="231" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Trámite del afiliado</text>
+<text x="430.0" y="249" text-anchor="middle" font-size="12" fill="#5b6778">usa el CUIL de la sesión</text>
+<path d="M234,236 L328,236" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b5-fl)"/>
+<text x="281" y="228" text-anchor="middle" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#eef2f6" stroke-width="4" stroke-linejoin="round">consulta</text>
+<path d="M430,118 L430,202" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b5-fl)"/>
+<text x="438" y="158" text-anchor="start" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">consulta el padrón</text>
+<rect x="592" y="168" width="252" height="116" rx="12" fill="none" stroke="#b8c3d1" stroke-width="1.25" stroke-dasharray="5 4"/>
+<text x="608" y="190" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5b6778">EXTERNO</text>
+<rect x="608" y="204" width="220" height="64" rx="8" fill="#ffffff" stroke="#b8c3d1" stroke-width="1.25"/>
+<text x="718.0" y="231" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="16" fill="#0a1421">Georef y Nominatim</text>
+<text x="718.0" y="249" text-anchor="middle" font-size="12" fill="#5b6778">ubican la seccional</text>
+<path d="M728,118 L728,202" fill="none" stroke="#7a8799" stroke-width="1.5" marker-end="url(#f5b5-fl)"/>
+<text x="736" y="158" text-anchor="start" font-size="11.5" fill="#5b6778" paint-order="stroke" stroke="#f8fafc" stroke-width="4" stroke-linejoin="round">ubica</text>
+</svg>
+<figcaption>Cómo se relacionan la persona, su empadronamiento en un sindicato, la seccional y las listas. Los datos personales tienen un solo dueño; lo que cambia de un gremio a otro vive en el empadronamiento.</figcaption>
+</figure>
+
+<p>En cada fila el sindicato ve el <b>nivel de fiabilidad</b> de la cuenta (de 1, solo el CUIL en el padrón, a 4, identidad confirmada por el sindicato) y puede confirmarla o restablecer una clave temporal, pero solo si la persona ya estaba en <i>su</i> padrón cuando la creó (ver <a href="#cap-5-cuentas">5.13</a>). «Dar usuario del panel» abre el alta de un operador con CUIL, nombre y seccional ya cargados; padrón y equipo del gremio son pestañas separadas a propósito: estar afiliado no es trabajar en el sindicato.</p>
+
+<div class="nota tecnico"><span class="rot">Para técnicos</span><p><code>CuentaTrabajador</code> (persona) y <code>Trabajador</code> (empadronamiento). La escritura de datos personales pasa por <code>db.guardar_datos_personales</code> / <code>db.asegurar_cuenta</code>; la lectura del padrón, por <code>db.padron_del_sindicato(s, sid, alcance)</code> o un JOIN por CUIL. El CUIL se valida con módulo 11 (<code>cuit.py</code>) donde nace y no se cambia desde una edición.</p></div>
+
+<h4>Seccionales y mapa</h4>
+<p>Una <b>seccional</b> es una delegación: domicilio, teléfono, WhatsApp, mail y horario. Se administra en la pestaña <b>Seccionales</b> con un alta guiada en tres pasos (dirección, confirmar en el mapa, contacto y guardar). Para la seccional se exige la dirección completa y el <b>globo en la puerta</b>: o se ubicó con precisión o alguien movió el globo a mano y responde por el punto, porque un centroide de localidad mandaría al afiliado al centro de la ciudad. Nace una «Sede Central» que ve todas las seccionales; las demás acotan lo que ve cada operador.</p>
+<figure class="fig captura" data-captura="s-seccionales"><figcaption>El alta de una seccional: los tres pasos arriba, los campos de dirección y la casilla «Sus usuarios ven todas las seccionales» (lo que hace «central» a una sede). Abajo empieza la lista de seccionales cargadas, con su estado de ubicación y su alcance.</figcaption></figure>
+<p>La ubicación se resuelve <b>siempre en el servidor</b>, con dos servicios públicos y gratuitos: Georef (provincia y localidad, también para sugerencias al escribir) y Nominatim de OpenStreetMap (calle y altura, solo cuando alguien aprieta «Buscar»). <b>Ninguna caída de esas APIs bloquea un alta</b>: la fila queda «sin ubicar» y el panel la marca como pendiente; si no responden, el asistente igual abre el mapa para marcar el punto a mano. Del afiliado solo se pide provincia y localidad; las altas masivas se ubican después con «Georreferenciar pendientes», en segundo plano.</p>
+
+<div class="lado izq"><figure class="fig captura" data-captura="t-seccionales"><figcaption>«Seccionales cerca de mí» en la app del afiliado: cada delegación con su dirección, horario y los botones «Llamar», «WhatsApp» y «Cómo llegar». La propia está marcada «tu seccional». Sin ubicación ni domicilio, se ordenan por provincia.</figcaption></figure>
+<div>
+<p>El afiliado tiene <b>«Seccionales cerca de mí»</b>. El permiso de ubicación se pide recién al tocar el enlace, la distancia la calcula el propio teléfono y la posición <b>no viaja al servidor ni se guarda</b>. Si la niega, nada se rompe: se mide desde el domicilio declarado y, sin domicilio, se ordena por provincia. El Panel Sindical usa las mismas coordenadas para su mapa de burbujas, que devuelve solo agregados.</p>
+</div></div>
+
+<div class="nota tecnico"><span class="rot">Para técnicos</span><p><code>geo.py</code> (Georef, Nominatim, caché <code>GeoCache</code> de 90 días, <code>geo.USER_AGENT</code>); <code>geo.CAMPOS_DOMICILIO</code> compartidos por <code>Seccional</code> y <code>CuentaTrabajador</code>; <code>OBLIGATORIOS_SECCIONAL</code> / <code>OBLIGATORIOS_AFILIADO</code>. Precisiones <code>exacta</code>, <code>aproximada</code>, <code>manual</code>, <code>sin_geo</code> (sin coordenadas válidas se fuerza <code>sin_geo</code>). Leaflet vendoreado, nunca CDN. Avance en lote: <code>GeoPadron</code>.</p></div>
+
+<h4>Listas del sindicato</h4>
+<p>Muchos sindicatos tienen datos en planillas que Colm3na no conoce: el grupo familiar, una categoría, los beneficiarios de una campaña. La pestaña <b>Listas</b> permite subirlos para que las validaciones de Trámites los consulten.</p>
+<figure class="fig captura" data-captura="s-listas"><figcaption>La pestaña Listas: las tres plantillas (Grupo familiar, Datos del afiliado, Lista simple), cada una con sus columnas y «Descargar modelo», y abajo el formulario «Subir una lista» (plantilla, nombre, alcance y archivo CSV).</figcaption></figure>
+<p>Cada lista parte de una <b>plantilla tipada</b> con columnas de tipo fijo (CUIL, DNI, texto, fecha). El sindicato descarga el CSV modelo, lo completa y lo sube. Siempre hay un <b>ensayo</b> que muestra qué filas entran y cuáles se rechazan con su línea y motivo; al confirmar, la carga <b>reemplaza la lista entera</b>. El CUIL se exige con dígito verificador válido y las fechas entran como AAAA-MM-DD o DD/MM/AAAA.</p>
+
+<div class="nota tecnico"><span class="rot">Para técnicos</span><p><code>listas.py</code> (plantillas y <code>parsear_csv</code>, puro: ensayo y carga comparten parseo), tablas <code>ListaSindicato</code> y <code>FilaLista</code> (JSONB), permiso <code>listas</code>, consulta por <code>db.buscar_en_lista</code>. Una plantilla nueva es una entrada en <code>listas.PLANTILLAS</code>.</p></div>
+
+<h4>Empleadores</h4>
+<p>Con el módulo <code>empleadores</code>, la pestaña <b>Empleadores</b> es el padrón de empresas (razón social, CUIT, domicilio, contacto), con alta, edición y baja lógica, y un botón que importa los CUIT que ya aparecen en los conceptos de recibos. Las empresas se autorregistran en <code>/ingresar-empresa</code> (el CUIT debe estar en algún padrón) y desde ahí reciben notificaciones y presentan trámites externos. El administrador de seccional no ve esta pestaña: las empresas no tienen seccional.</p>
+<figure class="fig captura" data-captura="s-empleadores"><figcaption>La pestaña Empleadores: sub-pestañas Empresas, Notificaciones y Trámites, el formulario de alta, «Importar CUIT de Conceptos» y la lista con el nivel de cuenta de cada empresa («sin cuenta» si aún no se registró).</figcaption></figure>
+
+<div class="nota tecnico"><span class="rot">Para técnicos</span><p>Dos niveles, como el afiliado: <code>CuentaEmpleador</code> (CUIT y clave, global) y <code>Empleador</code> (uno por sindicato), con tablas y rutas duplicadas a propósito. El empleador todavía no unifica sus datos en la cuenta (sigue con un bloque por sindicato y el domicilio como texto libre; ver BACKLOG.md).</p></div>
+
+</section>

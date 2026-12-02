@@ -29,15 +29,19 @@ import time
 from dataclasses import dataclass, field
 
 import enmascarado as E
+import imagenes
 import lectores
 from extractor import preparar_imagen
 
 MODOS = ("apagado", "sombra", "activo")
 # Una página de PDF con menos palabras que esto es un escaneo: la lee el OCR.
 MINIMO_PALABRAS_PDF = 5
-# La IA achica internamente lo que pasa de ~1.600 px; mandar más no suma
-# lectura y sí peso (el límite de la API es 5 MB por imagen).
-LADO_MAXIMO_ENVIO = 3000
+# La IA achica internamente lo que pasa de ~1.568 px; mandar más no suma
+# lectura y sí peso (el límite de la API es 5 MB por imagen). Es el mismo lado
+# con el que `lectores` abre la foto: lo que se lee, se tapa y se manda es UNA
+# sola imagen, así que acá `_codificar` ya no tiene nada que achicar (queda como
+# red por si alguien le pasa una imagen más grande).
+LADO_MAXIMO_ENVIO = lectores.LADO_MAXIMO_OCR
 
 
 def modo() -> str:
@@ -60,9 +64,11 @@ class Preparado:
     analisis: E.Analisis | None = None
     pertenece: bool | None = None
     registro: dict = field(default_factory=dict)
-    # La página tal como se leyó (PIL, derecha y sin tapar). Solo vive en
-    # memoria durante el request: la usa el diagnóstico de Pruebas.
-    pagina: object = None
+    # (original, enviada) en JPEG para el diagnóstico de Pruebas, o None. Se
+    # arman DENTRO de `preparar`, mientras la imagen está en memoria, y son bytes
+    # de ~0,5 MB: así `preparar` no devuelve ninguna imagen PIL (9 MB cada una)
+    # y el diagnóstico no vuelve a decodificar nada.
+    diagnostico: tuple[bytes, bytes] | None = None
 
 
 def _codificar(img, content_type: str) -> tuple[str, str]:
@@ -77,7 +83,8 @@ def _codificar(img, content_type: str) -> tuple[str, str]:
     else:
         img.save(buf, format="PNG", optimize=True)
         media = "image/png"
-    return base64.standard_b64encode(buf.getvalue()).decode(), media
+    # getbuffer() en vez de getvalue(): no copia los bytes del búfer.
+    return base64.standard_b64encode(buf.getbuffer()).decode(), media
 
 
 def _leer(contenido: bytes, content_type: str):
@@ -98,11 +105,16 @@ def _leer(contenido: bytes, content_type: str):
 
 def preparar(contenido: bytes, content_type: str, conocidos: E.Conocidos | None = None,
              modo_: str | None = None) -> Preparado:
-    """Nunca levanta excepciones por el enmascarado: un archivo que no se
-    puede abrir falla recién en el extractor, igual que hoy."""
+    """Nunca levanta excepciones por el enmascarado: un archivo admitido que no
+    se puede abrir falla recién en el extractor. Lo único que levanta es
+    `imagenes.FormatoNoAdmitido`, para un archivo que no es JPG, PNG, WEBP ni PDF."""
     m = modo_ or modo()
     if m == "apagado":
         return Preparado(m)
+    # El tipo sale del contenido, no de lo que declaró el cliente. Un archivo
+    # que no es JPG, PNG, WEBP ni PDF levanta FormatoNoAdmitido: no se lee, no
+    # se tapa y no se manda.
+    content_type = imagenes.MIME_DE_TIPO[imagenes.tipo_de_documento(contenido)]
     inicio = time.perf_counter()
     reg = {"modo": m, "camino": "", "motivo": "ok", "cajas": 0, "fugas": 0,
            "espera_ms": 0, "lectura_ms": 0, "total_ms": 0, "cuil_encontrado": None,
@@ -110,7 +122,9 @@ def preparar(contenido: bytes, content_type: str, conocidos: E.Conocidos | None 
     prep = Preparado(m, registro=reg)
     try:
         img, palabras, camino, lectura = _leer(contenido, content_type)
-        prep.pagina = img
+        # Solo si el diagnóstico está prendido, y ANTES de tapar (la original
+        # tiene que verse sin tapones): ver `Preparado.diagnostico`.
+        original_jpeg = _jpeg_o_none(img) if img is not None and guardar_imagenes_habilitado() else None
         reg["camino"] = camino
         if lectura is not None:
             reg.update(motivo=lectura.motivo, espera_ms=lectura.espera_ms,
@@ -129,15 +143,26 @@ def preparar(contenido: bytes, content_type: str, conocidos: E.Conocidos | None 
                 prep.pertenece = E.pertenece(an, conocidos.cuil)
                 reg["pertenece"] = prep.pertenece
             if m == "activo" and an.cajas:
-                prep.imagen = _codificar(E.tapar(img, an.cajas),
-                                         "image/png" if content_type == "application/pdf" else content_type)
+                # Se tapa sobre la MISMA imagen (`en_lugar`): `img` no se usa
+                # más después de esto, y una copia son 9 MB al pedo.
+                tapada = E.tapar(img, an.cajas, en_lugar=True)
+                prep.imagen = _codificar(tapada, "image/png" if content_type == "application/pdf" else content_type)
                 prep.tapado = True
                 reg["tapado"] = True
+                if original_jpeg is not None:
+                    enviada_jpeg = _jpeg_o_none(tapada)
+                    prep.diagnostico = (original_jpeg, enviada_jpeg) if enviada_jpeg else None
+                del tapada
+        if original_jpeg is not None and prep.diagnostico is None and not prep.tapado:
+            # Nada que tapar (o sombra): lo que se manda es el original.
+            prep.diagnostico = (original_jpeg, original_jpeg)
+        del img
     except Exception as e:
         # Mejor esfuerzo: el recibo sigue como hoy. El tipo de error va al
         # registro (sin el mensaje, que podría traer texto del documento).
         reg["motivo"] = f"error:{type(e).__name__}"[:40]
         prep.imagen, prep.tapado, reg["tapado"] = None, False, False
+        prep.diagnostico = None
     reg["total_ms"] = int((time.perf_counter() - inicio) * 1000)
     if prep.imagen is None:
         # Sin tapar (sombra, nada que tapar o un problema): viaja el original,
@@ -145,6 +170,8 @@ def preparar(contenido: bytes, content_type: str, conocidos: E.Conocidos | None 
         # el extractor con su código de siempre, no acá.
         try:
             prep.imagen = preparar_imagen(contenido, content_type)
+        except imagenes.FormatoNoAdmitido:
+            raise
         except Exception:
             prep.imagen = None
     return prep
@@ -169,7 +196,9 @@ def guardar_imagenes_habilitado() -> bool:
 
 
 def _jpeg(img) -> bytes:
-    img = img.convert("RGB")
+    # Sin convert() si ya es RGB (devolvería una copia entera de la imagen).
+    if img.mode != "RGB":
+        img = img.convert("RGB")
     lado = max(img.size)
     if lado > LADO_IMAGEN_DIAGNOSTICO:
         f = LADO_IMAGEN_DIAGNOSTICO / lado
@@ -179,18 +208,30 @@ def _jpeg(img) -> bytes:
     return buf.getvalue()
 
 
+def _jpeg_o_none(img):
+    """Un diagnóstico que no se puede armar no es motivo para frenar un recibo."""
+    try:
+        return _jpeg(img)
+    except Exception:
+        return None
+
+
 def imagenes_diagnostico(prep: Preparado, contenido: bytes, content_type: str):
     """(original, enviada) en JPEG, o None. La original es la página tal como
-    la vio el lector; la enviada, lo que efectivamente recibió la IA (tapado
-    en activo, el original en sombra). Nunca levanta: es diagnóstico."""
+    la vio el lector (ya achicada a `lectores.LADO_MAXIMO_OCR`); la enviada, lo
+    que efectivamente recibió la IA (tapado en activo, el original en sombra).
+    Casi siempre ya está armada por `preparar` (`prep.diagnostico`): acá solo
+    se arma, abriendo de nuevo el archivo, cuando `preparar` no pudo (modo
+    apagado o un error). Nunca levanta: es diagnóstico."""
     from PIL import Image
+    if prep.diagnostico is not None:
+        return prep.diagnostico
     try:
-        original = prep.pagina
-        if original is None:
-            original = (lectores.imagen_pdf(contenido, 0) if content_type == "application/pdf"
-                        else lectores.abrir_imagen(contenido))
+        content_type = imagenes.MIME_DE_TIPO[imagenes.tipo_de_documento(contenido)]
+        original = (lectores.imagen_pdf(contenido, 0) if content_type == "application/pdf"
+                    else lectores.abrir_imagen(contenido))
         if prep.imagen is not None:
-            enviada = Image.open(io.BytesIO(base64.b64decode(prep.imagen[0])))
+            enviada = imagenes.abrir_imagen(base64.b64decode(prep.imagen[0]), imagenes.FORMATOS_FOTO)
         else:
             enviada = original
         return _jpeg(original), _jpeg(enviada)

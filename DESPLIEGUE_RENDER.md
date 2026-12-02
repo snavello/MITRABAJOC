@@ -50,6 +50,7 @@ corre solo en cada deploy** (Pre-Deploy Command), ya no a mano.
 |----------|------|---------|-------|
 | `DATABASE_URL` | Internal URL de `mitrabajo-db` | Internal URL de `mitrabajo-pruebas-db` | Si está, la app usa Postgres. |
 | `ENTORNO` | `demo` | `pruebas` | En `pruebas` la app muestra un distintivo fijo con entorno y versión; en `demo` no muestra nada. Sin la variable tampoco muestra nada. Ver `entorno.py`. |
+| `COOKIES_HTTP_EN_PRUEBAS` | no se carga | no se carga | Solo del arnés de tests (`conftest.py`, que habla HTTP): apaga la marca `Secure` de las cookies y el HSTS en `pruebas`. **No se carga en Render**; en `demo` y `prod` se ignora siempre. |
 | `ANTHROPIC_API_KEY` | clave del Workspace "Demo" | clave del Workspace "Pruebas" | Nunca la misma en los dos. |
 | `PLATAFORMA_CUIT` | `20000000000` | `20000000000` | |
 | `PLATAFORMA_PASSWORD` | propia | **distinta** de la de demo | |
@@ -62,9 +63,15 @@ corre solo en cada deploy** (Pre-Deploy Command), ya no a mano.
 | `TELEGRAM_CHAT_ID` | — | Id numérico del chat del equipo | Adónde van los avisos. No es secreto. Con `TELEGRAM_RESUMEN_HORA` (HH:MM, opcional, 21:00 por defecto) se cambia la hora del resumen. |
 | `SENTRY_AUTH_TOKEN` | — | Token personal de Sentry, solo lectura (Project, Issue & Event y Organization: Read) | Lo usa la pestaña Observabilidad para MOSTRAR los errores (`observabilidad/sentry_panel.py`). Sin él se siguen enviando errores pero la pestaña dice "falta el token". No vence: revocarlo si se deja de usar. Reemplaza a la vieja `SENTRY_URL`, que ya no se lee. |
 | `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` / `VAPID_CLAIM_EMAIL` | propias | propias (o ninguna: el push queda apagado) | Las suscripciones push son por origen; no se comparten entre URLs. |
+| `ESCALAS_AUTO` | — | `1` para prender el proceso diario que actualiza la grilla salarial | Solo corre en `pruebas` (en otro entorno el hilo no arranca aunque esté en 1). Sin la variable, apagado; el botón «Buscar ahora» de la vista de estado (`/entornos/herramientas/convenio-escalas/estado`) anda igual. Para LEER el PDF necesita `ANTHROPIC_API_KEY` y `MOCK_EXTRACTOR` en `0` (con el mock, la lectura no corre y la vista lo dice); para avisar necesita `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` (sin ellos el proceso anda pero no avisa). Cada mes gasta ocho llamadas de IA (dos lecturas de cuatro). Ver `escalas_proceso.py`. |
+| `ESCALAS_HORAS` | — | Pasadas del proceso, `HH:MM` separadas por coma, hora de Buenos Aires | Opcional; default `10:00,16:00`. Una hora mal escrita se ignora; si ninguna sirve, vale el default. |
 | `RESEND_API_KEY` | clave del equipo "Demo" de Resend | clave del equipo "Pruebas" | Canal de mail del registro y la recuperación de clave (`correo.py`, PLAN_REGISTRO.md). Sin ella y sin `MAIL_REMITENTE` el canal queda apagado en silencio: el registro cae a nivel 1 visible y la recuperación deriva al sindicato (D9). Rotar en Resend → API Keys. |
 | `MAIL_REMITENTE` | `Colm3na <no-responder@avisos.colm3na.com.ar>` | ídem | Remitente de los códigos. El subdominio `avisos.colm3na.com.ar` tiene que estar verificado en Resend (DKIM/SPF en Cloudflare); el dominio raíz queda para el mail humano (Google Workspace). No es secreto. |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` | sitio Turnstile "demo" | sitio Turnstile "pruebas" | Captcha de Cloudflare en los dos registros y en la recuperación (`captcha.py`). Sin las dos, apagado en silencio. La `SITE_KEY` se imprime en el HTML (no es secreta); el `SECRET` no sale nunca. Cambiarlas exige reiniciar el servicio: la CSP y el widget se fijan al arrancar. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | cliente OAuth "Demo" de Google Cloud | cliente OAuth "Pruebas" | «Continuar con Google» en `/ingresar`, `/ingresar-empresa` y `/admin` (`google_auth.py`). Sin las dos, apagado en silencio: el botón no se dibuja y las rutas dan 404. Un cliente por entorno (cada uno con su URI de retorno). El `SECRET` no sale nunca. Pasos en «Ingreso con Google» más abajo. |
+| `DASHSCOPE_API_KEY` | — | clave de Alibaba Cloud Model Studio (región Singapur) | Solo para el **Laboratorio de modelos** de `/entornos` → Herramientas (`laboratorio_modelos.py`, ficha `docs/LABORATORIO_MODELOS.md`): lee recibos con Qwen 3.8 para compararlo con Claude. No la usa ninguna ruta de la app. Sin ella, los modelos de Qwen se ven pero no se pueden elegir. Opcional `DASHSCOPE_BASE_URL` con el host del Workspace (si no, el host legado `dashscope-intl`). |
+| `MOONSHOT_API_KEY` | — | clave de platform.kimi.ai (plataforma internacional) | Ídem, para Kimi K3 / K3.1 Pro. Opcional `MOONSHOT_BASE_URL`. Las lecturas de estos proveedores NO van a Uso de IA de `/plataforma` (eso es el consumo de Anthropic): quedan en los ensayos del laboratorio. |
+| `OPENAI_API_KEY` | — | clave de platform.openai.com (prepago, mínimo US$ 5) | Ídem, para GPT-6.1 Sol / Terra y GPT-6 Luna / Astra. Opcional `OPENAI_BASE_URL`. Las tres claves se pueden pegar también desde la pantalla del laboratorio (quedan en `ConfiguracionPlataforma.claves_laboratorio`); la variable de Render manda. |
 
 `DATABASE_URL` es obligatoria en los dos servicios: la app no tiene otro motor.
 
@@ -90,6 +97,69 @@ que entrar en el límite de conexiones del plan de Postgres; con el cupo en 4 y
 un solo worker no se llega ni a la mitad de un pool de 10. Si un script de
 carga masiva (`cargar_lote_*`, `--limpiar`) necesita consultas de más de 15 s,
 correrlo con `DB_STATEMENT_TIMEOUT_MS=0`.
+
+## Ingreso con Google (opcional)
+
+«Continuar con Google» deja ingresar con Google a quien YA tiene cuenta (afiliado
+o empresa) cuyo mail ya está cargado en la app. No crea cuentas, no reemplaza la
+clave y no alcanza al panel del sindicato. Es un flujo de servidor (OAuth 2.0 /
+OpenID Connect): la CSP no cambia y no se carga nada de Google en las pantallas.
+
+**Crear el cliente OAuth** (una vez por entorno, en https://console.cloud.google.com):
+
+1. Elegir o crear un proyecto (por ejemplo «Colm3na»).
+2. *APIs y servicios → Pantalla de consentimiento de OAuth*: tipo **Externo**,
+   nombre «Colm3na», mail de soporte, dominio autorizado. Scopes: solo `openid`
+   y `email` (no sensibles, no hace falta verificación de Google). Mientras
+   esté en «Pruebas» solo entran los mails cargados como usuarios de prueba:
+   para abrirlo a todos hay que **publicar** la app.
+3. *Credenciales → Crear credenciales → ID de cliente de OAuth*: tipo
+   **Aplicación web**.
+   - *Orígenes de JavaScript autorizados*: no hace falta ninguno (no se usa
+     JavaScript de Google).
+   - *URIs de redireccionamiento autorizados* — EXACTAS, con `https` y sin barra
+     final:
+     - Pruebas: `https://mitrabajo-pruebas.onrender.com/ingresar/google/callback`
+     - Demo: `https://mitrabajo.onrender.com/ingresar/google/callback`
+     - Local: `http://localhost:8000/ingresar/google/callback`
+4. Copiar el ID de cliente y el secreto a `GOOGLE_CLIENT_ID` y
+   `GOOGLE_CLIENT_SECRET` del servicio de Render (en local, al `.env`) y
+   reiniciar. La URL de retorno que la app manda sale de `entorno.URLS` según
+   `ENTORNO`: tiene que coincidir letra por letra con la registrada, si no
+   Google responde `redirect_uri_mismatch`.
+
+**Sin las variables** (o con una sola) el ingreso con Google no existe: el botón
+no se muestra y `/ingresar/google`, `/ingresar-empresa/google` y
+`/ingresar/google/callback` responden 404. Es el estado de hoy en todos los
+entornos hasta que se creen los clientes.
+
+**Panel del sindicato** (`/admin`, «Continuar con Google» debajo de la clave): la
+vuelta es la MISMA `/ingresar/google/callback`, así que las URIs de Google no
+cambian. El mail del operador es de su cuenta (`CuentaPanel.mail`): lo carga
+quien da el alta (campo «Mail (opcional)» de Áreas y Usuarios y del alta de
+plataforma, solo si la cuenta no tenía uno) o la persona en «Tu cuenta» → «Tu
+mail»; además vale el mail que el sindicato cargó en el padrón
+(`mail_padron`) si la persona está empadronada en alguno de sus sindicatos. Con
+una clave transitoria (alta o restablecimiento) Google no entra: hay que elegir
+la clave primero. **Una persona, una identidad**: el panel también reconoce a la
+operadora por su cuenta de afiliado del mismo CUIL (su `sub` de Google o su mail
+declarado y confirmado), si esa cuenta prueba la identidad: mail del padrón,
+recibo propio leído por la IA o confirmación presencial del sindicato. Con una
+cuenta de afiliado de nivel 1 o con un mail solo tipeado, no: hay que cargar el
+mail en «Tu cuenta» del panel. El afiliado respaldado que entra con Google ata
+también su cuenta del panel.
+
+**Cómo identifica**: la verificación del mail la hace Google (`email_verified`);
+la app lo busca en la ficha de las cuentas ya registradas (con clave), en
+cualquiera de sus mails: el declarado (confirmado o no), el del padrón y el de
+contacto (en la empresa, los de sus altas por sindicato). Tiene que ser de UNA
+sola cuenta entre todas las del rol: sin cuenta, o en más de una, vuelve al login
+con un aviso. **No hace falta el canal de mail** (Resend): Google es la
+confirmación. Al entrar, el mail queda como declarado y confirmado (salvo que ya
+haya otro declarado distinto) y se guarda el `sub` de Google; desde entonces se
+reconoce a la cuenta por él aunque el mail cambie. Cuando el sindicato restablece
+la clave de una cuenta, se corta el vínculo con Google y se borran sus mails
+declarado (y, en el afiliado, el de contacto): la persona los vuelve a cargar.
 
 ## Paso a paso — crear Pruebas (una vez)
 
@@ -328,6 +398,76 @@ permite seguirlo hasta el nuevo. Un CUIL/CUIT ya cargado tampoco se cambia
 desde las ediciones del panel (E-IDENT-03): cambiarlo en una sola tabla
 cortaba la cuenta, los recibos y los trámites de la persona. Esta herramienta
 es la única vía.
+
+## Achicar las imágenes ya cargadas
+
+Desde el 2026-11-05 toda imagen que se sube se achica en el servidor
+(`imagenes.py`). Lo que ya estaba guardado sigue pesando lo que pesaba (el
+logo de La Bancaria, ~1 MB, viaja en cada pantalla). `achicar_imagenes.py` lo
+pasa por la misma función con el perfil de cada columna: logos y firma de
+sindicato, logo de Colm3na (claro y oscuro), foto de perfil de afiliado y de
+empresa, imágenes de noticias y beneficios y adjuntos que son imagen
+(notificaciones, notas y respuestas de trámites, de afiliado y de empresa).
+
+**Qué hace y qué no**
+- Solo toca lo que supera el peso objetivo de su perfil (logo y perfil 100 KB,
+  firma 150 KB, publicación y adjunto 400 KB) y solo escribe si el resultado
+  pesa a lo sumo el 90 % del original: una segunda corrida no cambia nada.
+- SVG, PDF y todo lo que `ImagenInvalida` rechaza (una imagen que no se abre,
+  de más de 8 MB) queda como está y se lista al final.
+- Noticias y beneficios: se regenera la versión normalizada (`*_norm`) desde la
+  achicada. El sello de versión de los logos (`logo_v`) sale del largo en
+  bytes, así que cambia solo y rompe el caché del navegador.
+- Una transacción por fila, con su commit (un Job no puede dejar una
+  transacción abierta más de 30 s). No hay tabla de trazas: **el log del Job es
+  la traza** (una línea por fila, `peso antes -> después`). Guardarlo.
+
+**Respaldo**: antes de escribir, confirmar que existe el backup diario de la
+base en Render (consola → la base → Recovery) y anotar su fecha. Si hubiera que
+volver atrás: «Recovery» → recuperación a un punto en el tiempo anterior a la
+corrida (crea una base nueva; no pisa la actual) y, con ella, copiar las
+columnas afectadas. Las imágenes originales no se guardan en otro lado.
+
+**Cómo se corre** (en cada entorno, con el código ya desplegado; en Pruebas es
+un Job de Render dentro del servicio, como `regularizar_cuit.py`). Desde
+`render_admin.crear_job`:
+```
+python achicar_imagenes.py diagnostico
+python achicar_imagenes.py aplicar                      # ensayo, no escribe
+python achicar_imagenes.py aplicar --si --quien SDN     # escribe
+python achicar_imagenes.py diagnostico                  # el después
+```
+`--tabla sindicato` (o `sindicato.logo_datos`) limita la corrida a una tabla o
+columna. Al empezar imprime contra qué base va: mirarla antes de seguir.
+
+**Demo**: no se toca hasta que su código llegue con la próxima promoción
+(`promover_demo.py`); recién ahí se corre el mismo Job (los cuatro comandos,
+en ese orden) en el servicio `mitrabajo-demo`.
+
+## Primera clave de un usuario inicial de plataforma
+
+Los usuarios iniciales de plataforma nacen sin clave utilizable (`clave_hash`
+vacío: no entran por ninguna puerta). En una base nueva, o en una ya desplegada
+cuando la migración `a8c1e5d3b7f9` anula la clave sembrada que seguía vigente,
+la primera clave sale de uno de dos caminos:
+
+1. **Lo normal**: otro superadmin entra a `/plataforma/usuarios` y usa
+   «Resetear clave» sobre ese usuario. La clave que escribe es transitoria (vence a
+   los 7 días) y se pasa por fuera de la app.
+2. **Arranque** (ningún superadmin puede entrar): desde la Shell o un Job del
+   servicio de Render, o en local:
+
+   ```
+   python clave_inicial_plataforma.py snavello                     # ensayo, no escribe
+   python clave_inicial_plataforma.py snavello --si --quien NOMBRE # aplica
+   ```
+
+   Necesita las variables del servicio (`DATABASE_URL`, `SESSION_SECRET`,
+   `PLATAFORMA_PASSWORD`): la Shell de Render ya las tiene; en local, el `.env`.
+   Genera una clave al azar, la muestra **una sola vez** por pantalla (copiarla
+   en ese momento), obliga a elegir una propia en el primer ingreso y deja el
+   hecho en la bitácora de plataforma, sin la clave. Solo sirve para un usuario
+   de plataforma existente y activo.
 
 ## Backup manual de la base de demo
 Desde la PC de desarrollo, con el Docker local levantado (trae `pg_dump`

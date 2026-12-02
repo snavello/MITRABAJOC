@@ -35,6 +35,26 @@ db.crear_tablas()
 
 # Públicas a propósito: (método, path) -> por qué.
 PUBLICAS = {
+    # Fiesta de Fin de Año (PLAN_FIESTA.md): subproducto con login propio; solo
+    # existe donde existe /entornos. Estas son públicas a propósito.
+    ("GET", "/fiesta"): "página del afiliado (login + inicio)",
+    ("GET", "/fiesta/sindicato"): "página del sindicato (login + app)",
+    ("GET", "/fiesta/pago/vuelta"): "back_url de MercadoPago: redirige a /fiesta",
+    ("GET", "/fiesta/foto/{evento_id}"): "foto de fondo del evento (decorado, como el logo)",
+    ("GET", "/fiesta/entrada/{reserva_id}"): "el ticket: sesión del afiliado o token de la reserva; sin ninguno va a /fiesta",
+    ("GET", "/api/fiesta/entrada/{reserva_id}/qr"): "renovación del QR: sesión del afiliado o token; sin ninguno 404",
+    ("GET", "/fiesta/e/{token}"): "verificación pública del QR; sin código vigente no muestra nada",
+    ("POST", "/api/fiesta/entrar"): "login del afiliado (legajo + DNI), con freno por IP",
+    ("POST", "/api/fiesta/salir"): "cierra la sesión",
+    ("POST", "/api/fiesta/sindicato/entrar"): "login del personal del sindicato, con freno por IP",
+    ("POST", "/api/fiesta/sindicato/salir"): "cierra la sesión",
+    # Mesa de implementación (bloque 2): el ingreso del sindicato es anterior a
+    # toda sesión; el cambio de clave exige el token firmado y todo da 404 en demo.
+    ("GET", "/implementacion/ingresar"): "login del sindicato en la mesa de implementación",
+    ("POST", "/implementacion/ingresar"): "login del sindicato (mail + clave), con freno por IP; mismo aviso exista o no el mail",
+    ("GET", "/implementacion/cambiar-clave"): "primer ingreso a la mesa: pantalla del token firmado",
+    ("POST", "/implementacion/cambiar-clave"): "primer ingreso a la mesa: elegir la clave (token firmado + transitoria)",
+    ("POST", "/implementacion/salir"): "cierra la sesión",
     ("GET", "/"): "landing con las tres entradas",
     ("GET", "/sw.js"): "service worker de la PWA",
     ("GET", "/healthz"): "health check de Render, no toca la base",
@@ -42,14 +62,20 @@ PUBLICAS = {
     ("GET", "/api/version"): "versión de cada app, la lee /entornos de otro entorno",
     ("GET", "/api/push/clave-publica"): "clave VAPID pública",
     ("GET", "/v/{token}"): "verificación pública de la credencial por QR",
+    ("GET", "/documento-integrador"): "puerta del Documento integrador: sin el pase del PIN muestra solo el formulario; sin INTEGRADOR_PIN, 404",
+    ("POST", "/documento-integrador/pin"): "PIN del Documento integrador, con freno por IP propio; sin INTEGRADOR_PIN, 404",
     ("GET", "/ingresar"): "login del trabajador",
     ("GET", "/ingresar-empresa"): "login de la empresa",
     ("GET", "/logo/{sindicato_id}"): "logo del gremio, va en los logins",
+    ("GET", "/foto-tema/{foto_id}"): "foto publicada de un modelo de diseño (decorado, como el logo); un borrador da 404 sin sesión de plataforma",
+    ("GET", "/foto-tema/{foto_id}/color"): "la misma foto en su versión en color, misma puerta que la normalizada",
     ("GET", "/firma/{sindicato_id}"): "firma de la credencial, la muestra /v/",
     ("GET", "/logo-plataforma"): "logo de Colm3na",
     ("GET", "/logo-plataforma-oscuro"): "logo de Colm3na",
     ("GET", "/noticia-imagen/{noticia_id}/{n}"): "imagen de noticia (contenido público del gremio)",
+    ("GET", "/noticia-imagen/{noticia_id}/{n}/normalizada"): "la misma en gris normalizado (ídem)",
     ("GET", "/beneficio-imagen/{beneficio_id}"): "imagen de beneficio (ídem)",
+    ("GET", "/beneficio-imagen/{beneficio_id}/normalizada"): "la misma en gris normalizado (ídem)",
     # Pasos 1 y 2 del registro (PLAN_REGISTRO.md): son anteriores a toda sesión
     # por definición, con captcha y freno por IP; no entregan datos de nadie.
     ("POST", "/trabajador/registro/iniciar"): "paso 1 del registro del afiliado",
@@ -63,11 +89,21 @@ PUBLICAS = {
     ("GET", "/ingresar/recuperar"): "pantalla de recuperación del afiliado",
     ("POST", "/ingresar/recuperar/iniciar"): "paso 1 de la recuperación del afiliado",
     ("POST", "/ingresar/recuperar"): "paso 3 de la recuperación del afiliado",
+    # Primer ingreso al panel del sindicato (2026-11-06): la puerta es el token
+    # firmado de /admin/login; sin él, muestra «el pedido venció» y no cambia nada.
+    ("GET", "/admin/cambiar-clave"): "primer ingreso al panel: elegir la clave propia (token firmado)",
+    ("POST", "/admin/cambiar-clave"): "primer ingreso al panel: elegir la clave propia (token firmado)",
     ("GET", "/ingresar/cambiar-clave"): "cambio de la clave temporal del afiliado",
     ("POST", "/ingresar/cambiar-clave"): "cambio de la clave temporal del afiliado",
     ("GET", "/ingresar-empresa/recuperar"): "pantalla de recuperación de la empresa",
     ("POST", "/ingresar-empresa/recuperar/iniciar"): "paso 1 de la recuperación de la empresa",
     ("POST", "/ingresar-empresa/recuperar"): "paso 3 de la recuperación de la empresa",
+    # Ingreso con Google: anterior a toda sesión por definición; el `state` va
+    # firmado y atado al navegador, y sin GOOGLE_CLIENT_ID/SECRET dan 404.
+    ("GET", "/ingresar/google"): "ingreso del afiliado con Google (redirección a Google)",
+    ("GET", "/ingresar/google/callback"): "vuelta de Google: abre sesión solo con state válido",
+    ("GET", "/admin/google"): "ingreso del panel del sindicato con Google (redirección a Google)",
+    ("GET", "/ingresar-empresa/google"): "ingreso de la empresa con Google (redirección a Google)",
     ("GET", "/ingresar-empresa/cambiar-clave"): "cambio de la clave temporal de la empresa",
     ("POST", "/ingresar-empresa/cambiar-clave"): "cambio de la clave temporal de la empresa",
 }
@@ -78,7 +114,6 @@ DEVUELVEN_LOGIN = {
     "/admin": "/admin/login",
     "/admin/inicio": "/admin/login",
     "/admin/dashboard": "/admin/login",
-    "/admin/dashboard-v2": "/admin/login",   # la v2 del panel (PLAN_DASHBOARD_V2.md)
     "/admin/encuesta/{encuesta_id}/resultados": "/admin/login",
     "/plataforma": "/plataforma/login",
     "/plataforma/inicio": "/plataforma/login",
@@ -102,12 +137,19 @@ ADJUNTOS = {
 DESTINOS_VALIDOS = {"/admin", "/plataforma", "/plataforma/inicio", "/ingresar",
                     "/ingresar-empresa", "/app/inicio", "/empresa/inicio", "/entornos"}
 
+# Direcciones viejas que solo redirigen a otra pantalla, que es la que pone
+# la puerta (y que figura arriba en DEVUELVEN_LOGIN). /admin/dashboard-v2 fue
+# la dirección del piloto de la v2 del panel; desde el 2026-10-25 la v2 es
+# /admin/dashboard.
+ALIAS = {"/admin/dashboard-v2": "/admin/dashboard"}
+
 COOKIES_FALSAS = {
     "cuil_trab": "20111111119", "cuit_emp": "30111222339",
     "sind_elegido": "1", "sind_elegido_emp": "1",
     "pase_entornos": "falso.falso",
     "sesion_trabajador": "x.y", "sesion_sindicato": "abc",
     "sesion_plataforma": "1", "sesion_empleador": "e30.firma",
+    "sesion_implementacion": "x.y",
 }
 
 
@@ -173,7 +215,9 @@ def _problema(ruta, metodo, r):
         return None
     if s in (302, 303, 307):
         destino = r.headers.get("location", "").split("?")[0].split("#")[0]
-        return None if destino in DESTINOS_VALIDOS else f"redirige a {destino!r}"
+        if destino in DESTINOS_VALIDOS or ALIAS.get(ruta.path) == destino:
+            return None
+        return f"redirige a {destino!r}"
     if s == 404 and ruta.path in ADJUNTOS:
         return None
     if s == 200 and metodo == "GET" and ruta.path in DEVUELVEN_LOGIN:

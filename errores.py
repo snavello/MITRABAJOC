@@ -35,6 +35,17 @@ MENSAJES = {
     "E-RECIBO-02": (422, "La imagen no es lo bastante clara para leerla con seguridad. "
                          "Sacá la foto de nuevo con buena luz, o subí el PDF."),
 
+    # Una imagen con más píxeles de los que se pueden abrir (se mira en la
+    # cabecera, sin decodificarla). No es un error de lectura y no dice "foto":
+    # lo que hay que cambiar es el tamaño, y el PDF es la salida.
+    "E-IMAGEN-01": (400, "La imagen es demasiado grande para procesarla. Usá una de menor "
+                         "resolución, o subí el PDF del documento."),
+
+    # El archivo no es una foto JPG, PNG o WEBP ni un PDF (se decide por su
+    # contenido). No dice "probá con otra foto": el problema es el formato.
+    "E-IMAGEN-02": (400, "Ese archivo no es una imagen JPG, PNG o WEBP ni un PDF. "
+                         "Subilo en uno de esos formatos."),
+
     # --- Verificación del recibo ------------------------------------------
     "E-RECIBO-03": (500, "No pudimos terminar de verificar este recibo. El recibo se "
                          "leyó bien: el problema está de nuestro lado."),
@@ -102,9 +113,28 @@ MENSAJES = {
     "E-SERVIDOR-01": (503, "El servidor está ocupado y no pudo atender el pedido. "
                            "Esperá unos segundos y probá de nuevo."),
     "E-SERVIDOR-03": (503, "El panel está ocupado, reintentá en unos segundos."),
+    # Cupo de lecturas simultáneas (main._preparar_con_cupo): se esperó el turno
+    # y no llegó. No dice "foto": no es un error de lectura.
+    "E-SERVIDOR-04": (503, "Estamos leyendo muchos documentos a la vez y no hubo lugar a "
+                           "tiempo. Esperá un minuto y probá de nuevo."),
     "E-SERVIDOR-02": (503, "La consulta tardó más de lo permitido y se cortó. "
                            "Probá de nuevo con un rango de fechas más corto o menos "
                            "filtros; si sigue pasando, avisá a tu sindicato."),
+
+    # --- Fiesta de Fin de Año: entradas (PLAN_FIESTA.md) --------------------
+    # Ninguno habla de la foto. El 01 no dice cuál de los dos datos está mal.
+    "E-FIESTA-01": (401, "El legajo o el DNI no coinciden con el padrón del sindicato. "
+                         "Revisalos; si siguen sin entrar, consultá en tu sindicato."),
+    "E-FIESTA-02": (409, "No quedan tantas entradas disponibles."),
+    "E-FIESTA-03": (409, "Con esa cantidad pasás el máximo de entradas por afiliado."),
+    "E-FIESTA-04": (502, "MercadoPago no respondió y no se reservó nada. Probá de nuevo."),
+    "E-FIESTA-05": (503, "El cobro no está configurado todavía. Avisale al sindicato."),
+    "E-FIESTA-06": (403, "La entrada todavía no está habilitada."),
+    "E-FIESTA-07": (403, "El código del QR venció: que la persona renueve la pantalla."),
+    "E-FIESTA-08": (409, "Ya ingresaron todas las personas de esta entrada."),
+    "E-FIESTA-09": (409, "Esta reserva no está pagada: no habilita el ingreso."),
+    "E-FIESTA-10": (401, "Usuario o clave incorrectos."),
+    "E-FIESTA-11": (422, "Hay una fila del padrón con datos inválidos."),
 
     # --- Red de seguridad --------------------------------------------------
     "E-INTERNO-00": (500, "Se produjo un error inesperado y no pudimos completar la "

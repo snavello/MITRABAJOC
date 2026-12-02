@@ -6,6 +6,7 @@ Correr con: .venv/Scripts/python.exe -m pytest test_noticias.py -q
 
 
 import db
+from ayuda_imagenes import imagen_real
 import auth
 from db import Sindicato, UsuarioSindicato, Trabajador, Noticia
 from modulos import MODULOS_INICIALES
@@ -132,10 +133,7 @@ def test_miniatura_se_ve_en_el_feed_si_tiene_imagen1():
     # Bug real: la imagen se veía bien al abrir el detalle, pero la tarjeta
     # del feed (portada y pestaña Novedades) nunca mostraba una miniatura --
     # faltaba el <img> en el template, aunque tiene_imagen1 ya viajaba en el dict.
-    png_1x1 = bytes.fromhex(
-        "89504e470d0a1a0a0000000d494844520000000100000001080600000"
-        "01f15c4890000000a4944415478da6360000002000155"
-    )
+    png_1x1 = imagen_real()
     admin_client.post("/admin/noticia", data={
         "titulo": "Con miniatura", "bajada": "", "texto_completo": "",
         "fecha_desde": "2020-01-01", "fecha_hasta": "2030-12-31",
@@ -146,14 +144,15 @@ def test_miniatura_se_ve_en_el_feed_si_tiene_imagen1():
         nid = n.id
 
     r_portada = trab_client.get("/app/inicio")
-    assert f'src="/noticia-imagen/{nid}/1"' in r_portada.text
+    # En la tapa va la normalizada (el nivel por defecto es 0, "Normalizada").
+    assert f'src="/noticia-imagen/{nid}/1/normalizada"' in r_portada.text
 
     r_novedades = trab_client.get("/app?tab=novedades")
     assert f'src="/noticia-imagen/{nid}/1"' in r_novedades.text
 
     r_img = trab_client.get(f"/noticia-imagen/{nid}/1")
     assert r_img.status_code == 200
-    assert r_img.headers["content-type"] == "image/png"
+    assert r_img.headers["content-type"] == "image/webp"
     print("OK  test_miniatura_se_ve_en_el_feed_si_tiene_imagen1")
 
 
@@ -214,3 +213,41 @@ if __name__ == "__main__":
     test_borrar_noticia()
     test_formulario_para_iniciar_en_noticia()
     print("\nTodo OK — noticias.")
+
+
+def test_on_top_va_primera_mientras_este_vigente():
+    """SDN, 2026-10-26: una noticia «On top» va primera mientras esté vigente;
+    las demás, de la más nueva a la más vieja. Sin ninguna marcada, en orden."""
+    with Session(db.engine) as s:
+        for titulo, creada, arriba, hasta in (
+            ("OT vieja", "2026-01-01 09:00", False, "2999-12-31"),
+            ("OT marcada", "2026-01-02 09:00", True, "2999-12-31"),
+            ("OT nueva", "2026-01-03 09:00", False, "2999-12-31"),
+            ("OT marcada vencida", "2026-01-04 09:00", True, "2001-12-31"),
+        ):
+            s.add(Noticia(sindicato_id=SID_FEGA, titulo=titulo, fecha_desde="2000-01-01",
+                          fecha_hasta=hasta, creada=creada, on_top=arriba))
+        s.commit()
+    titulos = [n["titulo"] for n in db.noticias_vigentes(SID_FEGA) if n["titulo"].startswith("OT ")]
+    assert titulos == ["OT marcada", "OT nueva", "OT vieja"]
+    with Session(db.engine) as s:
+        n = s.exec(select(Noticia).where(Noticia.titulo == "OT marcada")).one()
+        n.on_top = False
+        s.add(n); s.commit()
+    titulos = [n["titulo"] for n in db.noticias_vigentes(SID_FEGA) if n["titulo"].startswith("OT ")]
+    assert titulos == ["OT nueva", "OT marcada", "OT vieja"]
+
+
+def test_on_top_desde_el_alta_y_la_edicion():
+    datos = {"titulo": "OT desde el panel", "fecha_desde": "2020-01-01", "fecha_hasta": "2030-12-31"}
+    assert admin_client.post("/admin/noticia", data={**datos, "on_top": "1"},
+                             follow_redirects=False).status_code == 303
+    with Session(db.engine) as s:
+        n = s.exec(select(Noticia).where(Noticia.titulo == "OT desde el panel")).one()
+        assert n.on_top
+        nid = n.id
+    # editar sin la casilla la desmarca (un checkbox sin tildar no viaja)
+    admin_client.post("/admin/noticia", data={**datos, "id": str(nid)}, follow_redirects=False)
+    with Session(db.engine) as s:
+        assert not s.get(Noticia, nid).on_top
+    assert 'id="not-on-top"' in admin_client.get("/admin").text

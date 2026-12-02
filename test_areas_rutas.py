@@ -128,15 +128,24 @@ def test_las_exentas_son_solo_entrar_salir_y_las_pantallas():
     /admin/dashboard está acá por esa razón y no por descuido -- sus
     endpoints de datos (/admin/dashboard/*) sí están todos gateados, y eso
     lo fija test_los_datos_del_dashboard_si_estan_gateados.
-    /admin/dashboard-v2 es la misma pantalla en su versión nueva
-    (PLAN_DASHBOARD_V2.md): mismo chequeo adentro, mismos endpoints.
+    /admin/dashboard-v2 fue la dirección del piloto de la v2: desde que la v2
+    es EL panel (2026-10-25) solo redirige a /admin/dashboard, que chequea.
     /admin/elegir y /admin/cambiar-sindicato son parte de ENTRAR: el
     selector de quien trabaja en más de un sindicato (una persona, una
-    clave), que todavía no tiene sesión o la está cambiando."""
+    clave), que todavía no tiene sesión o la está cambiando.
+    /admin/apariencia/mia (PLAN_TEMAS.md) es la única que no es pantalla:
+    guarda el modelo de diseño de la PROPIA persona en su cuenta, no toca
+    nada del sindicato, y cualquier operador tiene que poder elegirlo.
+    /admin/cambiar-clave y /admin/cuenta/clave (2026-11-06) son de la propia
+    persona sobre su propia clave: la primera es el primer ingreso (todavía
+    sin sesión, la puerta es un token firmado de 10 minutos) y la segunda
+    «Cambiar mi clave» de Tu cuenta, que pide la clave actual."""
     assert main.RUTAS_ADMIN_SIN_PERMISO == {
-        "/admin", "/admin/inicio", "/admin/login", "/admin/salir",
+        "/admin", "/admin/inicio", "/admin/login", "/admin/salir", "/admin/google",
         "/admin/dashboard", "/admin/dashboard-v2",
-        "/admin/elegir", "/admin/cambiar-sindicato"}
+        "/admin/elegir", "/admin/cambiar-sindicato",
+        "/admin/apariencia/mia",
+        "/admin/cambiar-clave", "/admin/cuenta/clave", "/admin/cuenta/mail"}
     print("OK  test_las_exentas_son_solo_entrar_salir_y_las_pantallas")
 
 

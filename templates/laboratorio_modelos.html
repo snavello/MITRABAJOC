@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Colm3na — Laboratorio de modelos</title>
+<style>
+  @font-face {
+    font-family: 'Barlow Condensed'; font-weight: 700; font-style: normal;
+    src: url('/static/fonts/barlow-condensed-bold.woff2?v={{ sello_static('fonts/barlow-condensed-bold.woff2') }}') format('woff2');
+  }
+  /* Herramientas de /entornos (2026-10-29): el Laboratorio de modelos. Misma
+     "colmena nocturna" que la Calculadora bancaria y la landing, standalone,
+     sin marca.css: existe solo donde existe /entornos. Lo que difiere entre
+     modelos va en rojo; lo que coincide, en tinta normal. */
+  :root {
+    --tinta: {{ marca_plataforma.color_primario if marca_plataforma else '#152238' }};
+    --agua: {{ marca_plataforma.color_secundario if marca_plataforma else '#1a7a6b' }};
+    --ambar: #ffb020;
+    --bien: #3ecfae;
+    --mal: #ff6b6b;
+    --leve: #ffd27a;
+    --celeste: #8ecbff;
+    --linea: rgba(255,255,255,.12);
+    --suave: rgba(255,255,255,.62);
+    --fuente-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+    --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  }
+  * { box-sizing:border-box; margin:0; font-family:system-ui,sans-serif; }
+  html { background:#0d1626; }
+  body { min-height:100vh; padding:22px 16px 70px; color:#fff;
+    background:radial-gradient(900px 480px at 78% -10%, color-mix(in srgb, var(--agua) 22%, transparent), transparent 62%),
+               linear-gradient(160deg, #0d1626 20%, var(--tinta) 75%, color-mix(in srgb, var(--tinta) 72%, #4a6da8)); }
+  a { color:var(--ambar); }
+  .pagina { max-width:1240px; margin:0 auto; }
+  .cab { display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
+  .cab .volver { font-size:13px; text-decoration:none; color:var(--suave); display:block; margin-bottom:6px; }
+  .cab .volver:hover { color:#fff; }
+  .cab h1 { font-family:var(--fuente-display); font-size:42px; line-height:1; letter-spacing:2px; text-transform:uppercase; }
+  .cab .lede { font-size:13.5px; color:var(--suave); margin-top:6px; max-width:720px; line-height:1.45; }
+  .aviso { border:1px solid rgba(255,176,32,.5); background:rgba(255,176,32,.1); border-radius:12px; padding:10px 14px; font-size:13px; margin-bottom:14px; line-height:1.4; }
+  .aviso.rojo { border-color:rgba(255,107,107,.5); background:rgba(255,107,107,.1); }
+  .aviso b { color:var(--ambar); }
+  .aviso.rojo b { color:var(--mal); }
+
+  .pestanas { display:flex; gap:6px; border-bottom:1px solid var(--linea); margin-bottom:18px; }
+  .pestana { background:none; border:0; color:var(--suave); font:600 14px system-ui; padding:10px 14px; cursor:pointer;
+    border-bottom:3px solid transparent; margin-bottom:-1px; }
+  .pestana[aria-selected="true"] { color:#fff; border-bottom-color:var(--ambar); }
+  .pestana .cuenta { font-family:var(--mono); font-size:12px; background:rgba(255,255,255,.12); border-radius:999px; padding:1px 7px; margin-left:4px; }
+  [hidden] { display:none !important; }
+
+  .grid { display:grid; grid-template-columns:360px 1fr; gap:18px; align-items:start; }
+  @media (max-width:960px) { .grid { grid-template-columns:1fr; } }
+  .tarjeta { background:rgba(9,15,26,.55); border:1px solid var(--linea); border-radius:16px; padding:18px; }
+  .tarjeta + .tarjeta { margin-top:14px; }
+  .tarjeta h2 { font-family:var(--fuente-display); font-size:22px; letter-spacing:1px; text-transform:uppercase; margin-bottom:12px; }
+  .tarjeta h3 { font-size:12px; color:var(--suave); text-transform:uppercase; letter-spacing:.06em; margin:14px 0 8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .tarjeta h3 .falta { font-family:var(--mono); font-size:11px; color:var(--mal); text-transform:none; letter-spacing:0; }
+  .tarjeta h3 .lista { font-weight:400; text-transform:none; letter-spacing:0; }
+  .campo { display:flex; flex-direction:column; gap:5px; margin-bottom:13px; }
+  .campo > span { font-size:12px; color:var(--suave); letter-spacing:.02em; }
+  input[type=file], input[type=text], textarea {
+    width:100%; background:rgba(255,255,255,.07); color:#fff; border:1px solid rgba(255,255,255,.18);
+    border-radius:9px; padding:9px 10px; font-size:14px; }
+  textarea { min-height:64px; resize:vertical; }
+  input:focus-visible, button:focus-visible, select:focus-visible { outline:2px solid var(--ambar); outline-offset:1px; }
+  .segmentos { display:flex; gap:4px; background:rgba(255,255,255,.06); border-radius:10px; padding:3px; }
+  .segmentos button { flex:1; background:none; border:0; color:var(--suave); padding:8px 4px; border-radius:8px; font:600 13px system-ui; cursor:pointer; }
+  .segmentos button[aria-pressed="true"] { background:var(--ambar); color:#1b1508; }
+  .tilde { display:flex; align-items:flex-start; gap:9px; font-size:14px; margin-bottom:9px; cursor:pointer; line-height:1.3; }
+  .tilde input { width:17px; height:17px; accent-color:var(--ambar); margin-top:1px; flex:none; }
+  .tilde small { color:var(--suave); display:block; font-size:12px; }
+  .tilde.apagado { opacity:.5; cursor:not-allowed; }
+  .modelo-precio { font-family:var(--mono); font-size:11.5px; color:var(--suave); }
+  .clave { display:flex; gap:6px; align-items:center; margin:2px 0 10px; font-size:12.5px; color:var(--suave); flex-wrap:wrap; }
+  .clave input { flex:1; min-width:180px; font-family:var(--mono); font-size:12.5px; padding:6px 8px; }
+  .clave button { background:rgba(255,255,255,.12); color:#fff; border:0; border-radius:8px; padding:6px 10px; font:600 12.5px system-ui; cursor:pointer; }
+  .clave code { font-family:var(--mono); color:#fff; }
+  .separa { border:0; border-top:1px solid var(--linea); margin:14px 0; }
+  .boton { display:inline-block; background:var(--ambar); color:#1b1508; border:0; border-radius:10px; padding:10px 16px; font:700 14px system-ui; cursor:pointer; text-decoration:none; }
+  .boton:disabled { opacity:.5; cursor:wait; }
+  .boton.suave { background:rgba(255,255,255,.1); color:#fff; }
+  .estado { font-size:13px; color:var(--suave); margin-top:10px; min-height:18px; }
+  .estado.mal { color:var(--mal); }
+
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-size:11.5px; color:var(--suave); font-weight:600; text-transform:uppercase; letter-spacing:.05em;
+    padding:6px 8px; border-bottom:1px solid var(--linea); white-space:nowrap; }
+  td { padding:8px; border-bottom:1px solid rgba(255,255,255,.06); vertical-align:top; }
+  td.num, th.num { text-align:right; font-family:var(--mono); white-space:nowrap; }
+  td.dif { color:var(--mal); font-weight:700; }
+  td.signo { color:var(--leve); }
+  td.signo::after { content:' ±'; font-weight:700; }
+  td.minoria, span.minoria { color:var(--leve); }
+  td.minoria-ref { color:var(--leve); font-style:italic; }
+  td.minoria-ref::after { content:' · los demás coinciden'; font-weight:700; font-style:normal; }
+  .analisis { margin:12px 0 0; padding-left:18px; font-size:13.5px; line-height:1.5; color:#e8edf6; }
+  .analisis li + li { margin-top:4px; }
+  .progreso { list-style:none; padding:0; margin:0; }
+  .progreso li { display:grid; grid-template-columns:22px 1fr auto auto; gap:10px; align-items:center; padding:9px 0; border-bottom:1px solid rgba(255,255,255,.06); font-size:14px; }
+  .progreso .detener { background:rgba(255,107,107,.15); color:var(--mal); border:1px solid rgba(255,107,107,.4); border-radius:8px; padding:4px 9px; font:600 12px system-ui; cursor:pointer; }
+  .progreso .detener:disabled { opacity:.5; cursor:default; }
+  .progreso li.listo .detener, .progreso li.fallo .detener { visibility:hidden; }
+  .progreso .aro { width:16px; height:16px; border-radius:50%; border:2px solid rgba(255,255,255,.18); border-top-color:var(--ambar); animation:gira .8s linear infinite; }
+  .progreso .tilde-ok { color:var(--bien); font-weight:700; }
+  .progreso .tilde-mal { color:var(--mal); font-weight:700; }
+  .progreso .reloj { font-family:var(--mono); font-size:12.5px; color:var(--suave); }
+  .progreso li.listo .reloj { color:#fff; }
+  .progreso .barra-t { height:3px; background:rgba(255,255,255,.08); border-radius:2px; overflow:hidden; grid-column:2 / 5; }
+  .progreso .barra-t span { display:block; height:100%; width:30%; background:var(--ambar); animation:corre 1.4s ease-in-out infinite; }
+  .progreso li.listo .barra-t span { animation:none; width:100%; background:var(--bien); }
+  .progreso li.fallo .barra-t span { animation:none; width:100%; background:var(--mal); }
+  @keyframes gira { to { transform:rotate(360deg); } }
+  @keyframes corre { 0% { margin-left:0; } 50% { margin-left:70%; } 100% { margin-left:0; } }
+  @media (prefers-reduced-motion: reduce) { .progreso .aro, .progreso .barra-t span { animation:none; } }
+  td.falta { color:var(--suave); font-style:italic; }
+  td.err { color:var(--mal); font-size:12.5px; }
+  .tabla-ancha { overflow:auto; }
+  .muted { color:var(--suave); font-size:13px; line-height:1.45; }
+  details { margin-top:10px; }
+  summary { cursor:pointer; color:var(--ambar); font-size:13px; }
+  pre { background:rgba(0,0,0,.35); border:1px solid var(--linea); border-radius:8px; padding:12px; overflow:auto; font-size:11.5px; max-height:340px; font-family:var(--mono); color:#dfe6f3; white-space:pre-wrap; }
+  .chip { display:inline-block; font-size:11.5px; border-radius:999px; padding:2px 8px; margin:1px 3px 1px 0; background:rgba(255,255,255,.1); }
+  .chip.ok { background:rgba(62,207,174,.18); color:var(--bien); }
+  .chip.mal { background:rgba(255,107,107,.18); color:var(--mal); }
+  .chip.ref { outline:1px solid var(--ambar); }
+  select.estado-sel { background:rgba(255,255,255,.07); color:#fff; border:1px solid rgba(255,255,255,.18); border-radius:8px; padding:4px 6px; font-size:12.5px; }
+  select.estado-sel option { background:#13213a; color:#fff; }
+  .enlace { background:none; border:0; color:var(--ambar); cursor:pointer; font-size:13px; padding:0; text-decoration:underline; }
+  .barra { height:6px; background:rgba(255,255,255,.1); border-radius:3px; overflow:hidden; min-width:80px; }
+  .barra span { display:block; height:100%; background:var(--bien); }
+  tr.igual-todas { }
+  .filtro-lineas { font-size:12.5px; color:var(--suave); display:flex; gap:8px; align-items:center; margin:6px 0 8px; }
+  .filtro-lineas input { accent-color:var(--ambar); }
+  table.solo-dif tr.igual-todas { display:none; }
+</style>
+</head>
+<body>
+<div class="pagina">
+  <header class="cab">
+    <div>
+      <a class="volver" href="/entornos#herramientas">← Volver a Herramientas</a>
+      <h1>Laboratorio de modelos</h1>
+      <p class="lede">El mismo recibo leído por varios modelos, de Anthropic y de otros proveedores, con el <b>mismo prompt</b> de la app:
+        qué leyó cada uno, cuánto tardó y cuánto costó. Cada corrida queda como ensayo para comparar después con números.
+        Aislado de la app real: nada de lo que se elija acá cambia qué modelo usan los afiliados.</p>
+    </div>
+  </header>
+
+  <div id="avisos"></div>
+
+  <div class="pestanas" role="tablist">
+    <button class="pestana" role="tab" aria-selected="true" data-vista="ensayar">Ensayar</button>
+    <button class="pestana" role="tab" aria-selected="false" data-vista="ensayos">Ensayos guardados <span class="cuenta" id="cuenta-ensayos">…</span></button>
+    <button class="pestana" role="tab" aria-selected="false" data-vista="resumen">Resumen por modelo</button>
+  </div>
+
+  <!-- Ensayar -->
+  <section data-vista="ensayar">
+    <div class="grid">
+      <div>
+        <div class="tarjeta">
+          <h2>El archivo</h2>
+          <label class="campo"><span>Recibo o comprobante (JPG, PNG o PDF, hasta 10 MB)</span>
+            <input type="file" id="archivo" accept="image/*,application/pdf"></label>
+          <div class="campo"><span>Qué es</span>
+            <div class="segmentos" id="tipo">
+              <button type="button" data-tipo="recibo" aria-pressed="true">Recibo de sueldo</button>
+              <button type="button" data-tipo="aportes" aria-pressed="false">Comprobante de ARCA</button>
+            </div></div>
+          <hr class="separa">
+          <h2>Los modelos</h2>
+          <div id="modelos"><p class="muted">Leyendo el catálogo…</p></div>
+          <hr class="separa">
+          <label class="tilde" id="tilde-tapar"><input type="checkbox" id="tapar">
+            <span>Tapar datos personales antes de mandar<small>Cubre nombre, CUIL, legajo y CUIT (como la app en Pruebas) y la identidad se rearma acá. Pensado para cuando el archivo sale hacia un proveedor nuevo.</small></span></label>
+          <label class="campo"><span>Nota (opcional: de dónde salió el recibo, qué se quiere mirar)</span>
+            <textarea id="nota" maxlength="4000"></textarea></label>
+          <button class="boton" id="correr" type="button">Correr el ensayo</button>
+          <div class="estado" id="estado"></div>
+        </div>
+      </div>
+      <div id="resultado">
+        <div class="tarjeta">
+          <h2>Cómo leer la comparación</h2>
+          <p class="muted">La referencia es el <b>modelo de producción</b> (el que hoy lee los recibos en la app, elegido en /plataforma) si está entre los elegidos; si no, el primero que contestó en el orden de la lista. Lo que otro modelo leyó distinto va en rojo; si los demás coinciden entre sí y la referencia se aparta, va en ámbar: la referencia no es la verdad.
+            Que coincidan no prueba que estén bien, prueba que leyeron lo mismo; por eso conviene incluir siempre el modelo que hoy corre en producción.
+            Un CUIL o CUIT con guiones no cuenta como diferencia (la app los normaliza), y la tabla línea por línea es la que importa:
+            dos modelos pueden dar el mismo neto y clasificar distinto una línea, y esa clasificación alimenta la cuota sindical y el tope del 2%.</p>
+          <p class="muted" style="margin-top:8px;">El costo es de lista, con la fecha de lectura de cada proveedor. El tiempo se mide alrededor de la llamada a la API, no del request: pasar el PDF a imagen tarda lo mismo con cualquier modelo.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Ensayos guardados -->
+  <section data-vista="ensayos" hidden>
+    <div class="tarjeta">
+      <h2>Ensayos guardados <a class="boton suave" style="float:right; font-size:13px; padding:7px 12px;" href="/entornos/herramientas/laboratorio/ensayos.csv">Descargar CSV</a></h2>
+      <p class="muted" style="margin-bottom:12px;">Cada corrida, con sus modelos y cómo les fue. Lo guardado no tiene nombre ni CUIL: solo importes, códigos, clasificaciones y los números de cada llamada. «Descartado» lo saca del resumen por modelo.</p>
+      <div class="tabla-ancha"><table id="tabla-ensayos"><tbody><tr><td class="muted">Leyendo…</td></tr></tbody></table></div>
+    </div>
+    <div id="detalle-ensayo"></div>
+  </section>
+
+  <!-- Resumen -->
+  <section data-vista="resumen" hidden>
+    <div class="tarjeta">
+      <h2>Resumen por modelo</h2>
+      <p class="muted" style="margin-bottom:12px;">Sobre todos los ensayos no descartados. <b>Coincidencia</b> es qué parte de los campos del resumen (período, totales, cantidad de líneas, CUIT…) dio igual que la referencia de cada ensayo: es una medida de acuerdo, no de verdad.
+        Con pocos ensayos no dice nada; con treinta recibos distintos empieza a decir algo.</p>
+      <div class="tabla-ancha"><table id="tabla-resumen"><tbody><tr><td class="muted">Leyendo…</td></tr></tbody></table></div>
+    </div>
+  </section>
+</div>
+
+<script>
+const API = {{ api | tojson }};
+const ESTADOS = {{ estados | list | tojson }};
+let CAT = null, TIPO = 'recibo';
+
+function escHTML(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const num = n => Number(n || 0).toLocaleString('es-AR');
+
+/* ---------- pestañas ---------- */
+document.querySelectorAll('.pestana').forEach(b => b.addEventListener('click', () => mostrar(b.dataset.vista)));
+function mostrar(v) {
+  document.querySelectorAll('.pestana').forEach(b => b.setAttribute('aria-selected', String(b.dataset.vista === v)));
+  document.querySelectorAll('section[data-vista]').forEach(s => s.hidden = s.dataset.vista !== v);
+  if (v !== 'ensayar') cargarEnsayos();
+  history.replaceState(null, '', '#' + v);
+}
+
+/* ---------- tipo ---------- */
+document.querySelectorAll('#tipo button').forEach(b => b.addEventListener('click', () => {
+  TIPO = b.dataset.tipo;
+  document.querySelectorAll('#tipo button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+}));
+
+/* ---------- catálogo ---------- */
+async function cargarCatalogo() {
+  const r = await fetch(API + '/catalogo', {cache: 'no-store'});
+  if (!r.ok) { document.getElementById('modelos').innerHTML = '<p class="muted">No se pudo leer el catálogo (' + r.status + ').</p>'; return; }
+  CAT = await r.json();
+  const avisos = [];
+  if (CAT.mock) avisos.push('<div class="aviso rojo"><b>Extractor simulado.</b> Este entorno tiene <code>MOCK_EXTRACTOR=1</code>: las lecturas de los modelos de Anthropic devuelven un recibo fijo y no llaman a la API. Los otros proveedores sí se llaman de verdad. Para comparar en serio hay que apagar el mock en Render.</div>');
+  if (!CAT.enmascarado) avisos.push('<div class="aviso"><b>Enmascarado apagado</b> en este entorno (<code>ENMASCARADO</code>): el archivo sale tal cual a cada proveedor. Si el recibo es de una persona real, pensarlo antes de mandarlo a un proveedor nuevo.</div>');
+  document.getElementById('avisos').innerHTML = avisos.join('');
+  const tapar = document.getElementById('tapar');
+  tapar.checked = CAT.enmascarado; tapar.disabled = !CAT.enmascarado;
+  document.getElementById('tilde-tapar').classList.toggle('apagado', !CAT.enmascarado);
+  document.getElementById('modelos').innerHTML = CAT.proveedores.map(p => {
+    const cab = '<h3>' + escHTML(p.nombre) +
+      (p.configurado ? '' : ' <span class="falta">sin clave</span>') +
+      (p.leido ? ' <span class="lista">· precios leídos el ' + escHTML(p.leido) + '</span>' : '') + '</h3>' +
+      bloqueClave(p);
+    const ms = p.modelos.length ? p.modelos.map(m =>
+      '<label class="tilde' + (p.configurado ? '' : ' apagado') + '" title="' + escHTML(m.resumen) + '">' +
+      '<input type="checkbox" class="modelo" value="' + escHTML(m.clave) + '"' + (p.configurado ? '' : ' disabled') + (m.clave === CAT.produccion && p.configurado ? ' checked' : '') + '>' +
+      '<span>' + escHTML(m.nombre) + (m.clave === CAT.produccion ? ' <span class="chip ref" title="El modelo que hoy lee los recibos en la app (se elige en /plataforma → Uso de IA → Modelos). Va de referencia.">producción hoy</span>' : '') + '<small><span class="modelo-precio">' + escHTML(m.precio_txt) + '</span>' +
+      (m.contexto ? ' · ' + escHTML(m.contexto) : '') + '</small></span></label>').join('')
+      : '<p class="muted">Sin modelos en el catálogo todavía.</p>';
+    return cab + ms;
+  }).join('');
+  pintarResumen(CAT.resumen);
+}
+
+/* La clave de cada proveedor se pega acá y se guarda en la base (solo
+   evaluación). Si Render ya trae la variable, manda esa y no se edita. */
+function bloqueClave(p) {
+  if (!p.editable) return '';
+  if (p.origen === 'entorno') return '<div class="clave">clave del entorno de Render (' + escHTML(p.variable) + ')</div>';
+  if (p.configurado) return '<div class="clave">clave guardada <code>' + escHTML(p.pista) + '</code> <button type="button" data-quitar="' + escHTML(p.id) + '">Quitar</button></div>';
+  return '<div class="clave"><input type="password" placeholder="Pegá la clave de ' + escHTML(p.nombre) + '" data-clave="' + escHTML(p.id) + '" autocomplete="off"><button type="button" data-guardar="' + escHTML(p.id) + '">Guardar</button></div>';
+}
+document.getElementById('modelos').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-guardar],button[data-quitar]');
+  if (!b) return;
+  const proveedor = b.dataset.guardar || b.dataset.quitar;
+  const clave = b.dataset.guardar ? document.querySelector('input[data-clave="' + proveedor + '"]').value.trim() : '';
+  if (b.dataset.guardar && !clave) return;
+  if (b.dataset.quitar && !confirm('¿Quitar la clave guardada?')) return;
+  const r = await fetch(API + '/claves', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({proveedor, clave})});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(d.detail || 'No se pudo guardar.'); return; }
+  cargarCatalogo();
+});
+
+/* ---------- correr ---------- */
+document.getElementById('correr').addEventListener('click', correr);
+async function correr() {
+  const inp = document.getElementById('archivo'), estado = document.getElementById('estado'), btn = document.getElementById('correr');
+  // El de producción primero: es la referencia (el servidor también lo ordena así).
+  const elegidos = [...document.querySelectorAll('.modelo:checked')].map(c => c.value).sort((a, b) => (a === CAT.produccion ? -1 : 0) - (b === CAT.produccion ? -1 : 0));
+  estado.className = 'estado';
+  if (!inp.files.length) { estado.textContent = 'Elegí un archivo primero.'; return; }
+  if (!elegidos.length) { estado.textContent = 'Tildá al menos un modelo.'; return; }
+  const tapar = document.getElementById('tapar').checked;
+  if (!confirm('Se va a llamar a ' + elegidos.length + (elegidos.length === 1 ? ' API' : ' APIs') + ' con ese archivo' +
+    (tapar ? ', con los datos personales tapados' : ', SIN tapar los datos personales') +
+    '. Cada llamada gasta créditos de verdad y el ensayo queda guardado. ¿Seguimos?')) return;
+  const fd = new FormData();
+  fd.append('archivo', inp.files[0]); fd.append('tipo', TIPO);
+  elegidos.forEach(m => fd.append('modelos', m));
+  if (tapar) fd.append('tapar', '1');
+  fd.append('nota', document.getElementById('nota').value);
+  btn.disabled = true;
+  estado.textContent = 'Leyendo con ' + elegidos.length + (elegidos.length === 1 ? ' modelo…' : ' modelos en paralelo…');
+  const prog = new Progreso(document.getElementById('resultado'));
+  try {
+    const r = await fetch(API + '/correr-en-vivo', {method: 'POST', body: fd});
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || ('el servidor contestó ' + r.status)); }
+    let data = null;
+    for await (const ev of lineasJson(r.body)) {
+      if (ev.evento === 'inicio') prog.arrancar(ev.modelos, ev.tapado, ev.corrida, ev.limite_s);
+      else if (ev.evento === 'modelo') prog.termino(ev);
+      else if (ev.evento === 'error') throw new Error(ev.detail);
+      else if (ev.evento === 'fin') data = ev;
+    }
+    if (!data) throw new Error('la respuesta se cortó antes de terminar');
+    prog.parar();
+    pintarResultado(data, document.getElementById('resultado'), true);
+    estado.textContent = 'Ensayo #' + data.id + ' guardado.';
+    document.getElementById('cuenta-ensayos').textContent = '…';
+  } catch (e) {
+    prog.parar();
+    estado.textContent = 'No se pudo: ' + e.message; estado.className = 'estado mal';
+  } finally { btn.disabled = false; }
+}
+
+/* Una línea JSON por evento (NDJSON), leída a medida que llega. */
+async function* lineasJson(body) {
+  const lector = body.getReader(), dec = new TextDecoder(); let resto = '';
+  while (true) {
+    const {value, done} = await lector.read();
+    if (done) break;
+    resto += dec.decode(value, {stream: true});
+    const partes = resto.split('\n'); resto = partes.pop();
+    for (const p of partes) if (p.trim()) yield JSON.parse(p);
+  }
+  if (resto.trim()) yield JSON.parse(resto);
+}
+
+/* El progreso por modelo mientras se lee: aro que gira, reloj que corre y la
+   barra que recorre; al terminar cada uno, tilde o cruz con su tiempo y costo. */
+class Progreso {
+  constructor(destino) { this.destino = destino; this.filas = {}; this.t0 = {}; this.timer = null; }
+  arrancar(modelos, tapado, corrida, limite) {
+    const ahora = performance.now(); this.corrida = corrida;
+    this.destino.innerHTML = '<div class="tarjeta"><h2>Leyendo' + (tapado ? ' (datos personales tapados)' : '') + '</h2>' +
+      '<p class="muted">Cada modelo se espera hasta ' + (limite || 180) + ' s; el que no vuelve queda como «no terminó» y el ensayo sigue con los demás. «Detener» deja de esperar a ese modelo.</p>' +
+      '<ul class="progreso">' + modelos.map(m => '<li data-clave="' + escHTML(m.clave) + '"><span class="aro"></span><span>' + escHTML(m.nombre) +
+      '</span><span class="reloj">0,0 s</span><button type="button" class="detener" data-detener="' + escHTML(m.clave) + '">Detener</button><div class="barra-t"><span></span></div></li>').join('') + '</ul></div>';
+    this.destino.querySelectorAll('button[data-detener]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true; b.textContent = 'deteniendo…';
+      await fetch(API + '/correr/' + encodeURIComponent(corrida) + '/detener', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({clave: b.dataset.detener})}).catch(() => {});
+    }));
+    modelos.forEach(m => { this.filas[m.clave] = this.destino.querySelector('li[data-clave="' + CSS.escape(m.clave) + '"]'); this.t0[m.clave] = ahora; });
+    this.destino.scrollIntoView({behavior: 'smooth', block: 'start'});
+    this.timer = setInterval(() => {
+      const t = performance.now();
+      for (const [clave, li] of Object.entries(this.filas)) if (!li.classList.contains('listo') && !li.classList.contains('fallo'))
+        li.querySelector('.reloj').textContent = ((t - this.t0[clave]) / 1000).toFixed(1).replace('.', ',') + ' s';
+    }, 100);
+  }
+  termino(ev) {
+    const li = this.filas[ev.clave]; if (!li) return;
+    li.classList.add(ev.ok ? 'listo' : 'fallo');
+    li.querySelector('.aro').outerHTML = ev.ok ? '<span class="tilde-ok">✓</span>' : '<span class="tilde-mal">✕</span>';
+    li.querySelector('.reloj').textContent = ev.ok ? ev.duracion_txt + ' · ' + ev.costo_txt : 'falló';
+    if (!ev.ok) li.querySelector('span:nth-child(2)').insertAdjacentHTML('beforeend', '<br><span class="err" style="font-size:12px;">' + escHTML(ev.error) + '</span>');
+  }
+  parar() { if (this.timer) clearInterval(this.timer); this.timer = null; }
+}
+
+/* ---------- la comparación (sirve para el resultado vivo y para un ensayo guardado) ---------- */
+function pintarResultado(data, destino, vivo) {
+  const ms = data.modelos || [];
+  const fila = (rot, celdas, clase) => '<tr><td>' + rot + '</td>' + celdas.map(c => '<td class="' + (clase || '') + '">' + c + '</td>').join('') + '</tr>';
+  const cab = '<tr><th></th>' + ms.map(m => '<th>' + escHTML(m.nombre) + (m.nombre === data.referencia ? ' <span class="chip ref">referencia</span>' : '') + '<br><span class="muted" style="font-weight:400; text-transform:none; letter-spacing:0;">' + escHTML(m.proveedor_nombre) + '</span></th>').join('') + '</tr>';
+  const filas = [
+    fila('Estado', ms.map(m => m.ok ? '<span class="chip ok">leyó el archivo</span>' : '<span class="err">' + escHTML(m.error) + '</span>')),
+    fila('Costo de la llamada', ms.map(m => escHTML(m.costo_txt || '—')), 'num'),
+    fila('Tiempo', ms.map(m => escHTML(m.duracion_txt || '—')), 'num'),
+    fila('Tokens entrada / salida', ms.map(m => (m.ok || m.tokens_entrada) ? num(m.tokens_entrada) + ' / ' + num(m.tokens_salida) : '—'), 'num'),
+    fila('Precio de lista', ms.map(m => '<span class="muted">' + escHTML(m.precio_txt) + '</span>')),
+    fila('Confianza declarada', ms.map(m => m.ok ? escHTML(m.confianza || '—') : '—')),
+  ];
+  const ref = ms.find(m => m.ok && m.resumen);
+  if (ref) ref.resumen.forEach((r, i) => filas.push(fila(escHTML(r.etiqueta), ms.map(m => {
+    if (!m.ok || !m.resumen) return '—';
+    const c = m.resumen[i];
+    const inv = c.invalido ? ' <span class="dif" title="No pasa el dígito verificador (módulo 11): un dígito mal leído">· no pasa el verificador</span>' : '';
+    // La referencia sola: los demás coinciden entre sí y ella se aparta. Ni los
+    // demás en rojo ni ella como verdad: ámbar en todos y el aviso en la suya.
+    if (c.ref_sola && m === ref) return '<span class="minoria" title="Los demás coinciden entre sí: la que se aparta es la referencia">' + escHTML(c.valor) + ' · los demás coinciden</span>' + inv;
+    return (c.igual ? (c.signo ? '<span class="signo" style="color:var(--leve);">' + escHTML(c.valor) + ' ±</span>' : escHTML(c.valor))
+      : '<span class="' + (c.ref_sola ? 'minoria' : 'dif') + '">' + escHTML(c.valor) + '</span>') + inv;
+  }))));
+  const crudos = vivo ? ms.filter(m => m.ok && m.json).map(m =>
+    '<details><summary>Lo que leyó ' + escHTML(m.nombre) + ', completo</summary><pre>' + escHTML(m.json) + '</pre></details>').join('') : '';
+  const guardados = !vivo ? ms.filter(m => m.ok && m.lectura).map(m =>
+    '<details><summary>Lo que leyó ' + escHTML(m.nombre) + ' (sin identidad)</summary><pre>' + escHTML(JSON.stringify(m.lectura, null, 1)) + '</pre></details>').join('') : '';
+  const enm = data.enmascarado ? '<p class="muted" style="margin-top:8px;">Tapado: ' + (data.tapado ? 'sí, ' + (data.enmascarado.cajas ?? 0) + ' zonas cubiertas, ' + (data.enmascarado.fugas ?? 0) + ' fugas, ' + ((data.enmascarado.total_ms || 0) / 1000).toFixed(1).replace('.', ',') + ' s' : 'no se pudo (' + escHTML(data.enmascarado.motivo || '') + '); el archivo salió tal cual') + '.</p>' : '';
+  const mock = data.mock ? '<p class="aviso rojo" style="margin-top:10px;"><b>Simulado:</b> los modelos de Anthropic no llamaron a la API en este ensayo.</p>' : '';
+  destino.innerHTML = '<div class="tarjeta"><h2>Comparación' + (data.id ? ' · ensayo #' + data.id : '') + (data.archivo ? ' <span class="muted" style="font-family:system-ui; text-transform:none; letter-spacing:0; font-size:13px;">' + escHTML(data.archivo) + '</span>' : '') + '</h2>' +
+    '<p class="muted">' + (data.referencia ? 'En rojo, lo que ese modelo leyó distinto de <b>' + escHTML(data.referencia) + '</b> (el primero que contestó). En ámbar con ±, el mismo importe escrito con otro signo.' : 'Ningún modelo pudo leer el archivo.') + '</p>' + mock + enm +
+    ((data.analisis || []).length ? '<h3 style="margin-top:14px;">Qué implica</h3><ol class="analisis">' + data.analisis.map(l => '<li>' + escHTML(l) + '</li>').join('') + '</ol>' : '') +
+    '<div class="tabla-ancha" style="margin-top:10px;"><table>' + cab + filas.join('') + '</table></div></div>' +
+    tablaLineas(data.lineas, ms.filter(m => m.ok)) +
+    ((crudos || guardados) ? '<div class="tarjeta">' + crudos + guardados + '</div>' : '');
+}
+
+function tablaLineas(L, columnas) {
+  if (!L || !L.filas || !L.filas.length) return '';
+  const cab = '<tr><th>Código</th><th>Descripción</th><th class="num">Importe</th>' + columnas.map(m => '<th>' + escHTML(m.nombre) + '</th>').join('') + '</tr>';
+  const filas = L.filas.map(f => '<tr class="' + ((f.difiere || f.signo) ? '' : 'igual-todas') + (f.ref_sola ? ' ref-sola' : '') + '"><td class="num">' + escHTML(f.codigo) + '</td><td>' + escHTML(f.descripcion) + '</td><td class="num">' + escHTML(f.importe) + '</td>' +
+    f.celdas.map((c, i) => {
+      // Referencia sola (los demás coinciden entre sí): ámbar, no rojo, y el aviso en su celda.
+      if (f.ref_sola && i === 0) return '<td class="minoria-ref" title="Los demás coinciden entre sí: la que se aparta es la referencia">' + escHTML(c.valor) + '</td>';
+      return '<td class="' + (c.falta ? 'falta' : (c.igual ? (c.signo ? 'signo' : '') : (f.ref_sola ? 'minoria' : 'dif'))) + '">' + escHTML(c.valor) + '</td>';
+    }).join('') + '</tr>').join('');
+  return '<div class="tarjeta"><h2>Línea por línea</h2><p class="muted">' + L.total + ' líneas, <b>' + L.distintas + '</b> leídas distinto por algún modelo' + (L.signos ? ' y <b>' + L.signos + '</b> solo con el signo distinto (ámbar, ±: la app usa el valor absoluto)' : '') + (L.contra_referencia ? '; en <b>' + L.contra_referencia + '</b> la que se aparta es la referencia y los demás coinciden entre sí (ámbar: la referencia no es la verdad)' : '') + '. En cada celda: tipo · categoría · sección, y lo que difiera del renglón (importe o código).</p>' +
+    '<label class="filtro-lineas"><input type="checkbox" checked onchange="this.closest(\'.tarjeta\').querySelector(\'table\').classList.toggle(\'solo-dif\', this.checked)"> Mostrar solo las que difieren</label>' +
+    '<div class="tabla-ancha"><table class="solo-dif">' + cab + filas + '</table></div></div>';
+}
+
+/* ---------- ensayos guardados ---------- */
+async function cargarEnsayos() {
+  const r = await fetch(API + '/ensayos', {cache: 'no-store'});
+  if (!r.ok) return;
+  const d = await r.json();
+  document.getElementById('cuenta-ensayos').textContent = d.ensayos.length;
+  const tb = document.querySelector('#tabla-ensayos tbody');
+  if (!d.ensayos.length) { tb.innerHTML = '<tr><td class="muted">Todavía no hay ensayos. El primero se corre desde «Ensayar».</td></tr>'; }
+  else tb.innerHTML = '<tr><th>#</th><th>Cuándo</th><th>Tipo</th><th>Archivo</th><th>Modelos</th><th class="num">Distintos</th><th>Estado</th><th></th></tr>' +
+    d.ensayos.map(e => '<tr><td class="num">' + e.id + '</td><td style="white-space:nowrap;">' + escHTML(e.creado) + (e.tapado ? ' <span class="chip">tapado</span>' : '') + (e.mock ? ' <span class="chip mal">simulado</span>' : '') + '</td><td>' + escHTML(e.tipo) + '</td><td>' + escHTML(e.archivo) + (e.nota ? '<br><span class="muted" style="font-size:12px;">' + escHTML(e.nota) + '</span>' : '') + '</td><td>' +
+      e.modelos.map(m => '<span class="chip ' + (m.ok ? 'ok' : 'mal') + '" title="' + escHTML(m.ok ? m.costo_txt + ' · ' + m.duracion_txt : m.error) + '">' + escHTML(m.nombre) + (m.ok && m.campos ? ' ' + m.iguales + '/' + m.campos : '') + '</span>').join('') +
+      '</td><td class="num">' + e.distintos + '</td><td><select class="estado-sel" data-id="' + e.id + '">' + ESTADOS.map(s => '<option' + (s === e.estado ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></td>' +
+      '<td><button class="enlace" data-ver="' + e.id + '">Ver</button></td></tr>').join('');
+  tb.querySelectorAll('select.estado-sel').forEach(s => s.addEventListener('change', async () => {
+    await fetch(API + '/ensayos/' + s.dataset.id + '/estado', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({estado: s.value})});
+    cargarEnsayos();
+  }));
+  tb.querySelectorAll('button[data-ver]').forEach(b => b.addEventListener('click', () => verEnsayo(b.dataset.ver)));
+  pintarResumen(d.resumen);
+}
+
+async function verEnsayo(id) {
+  const r = await fetch(API + '/ensayos/' + id, {cache: 'no-store'});
+  if (!r.ok) return;
+  const e = await r.json();
+  const data = {id: e.id, archivo: e.archivo, referencia: (e.real || {}).referencia, modelos: (e.real || {}).lecturas || [], analisis: e.analisis,
+                lineas: (e.diferencias || {}).lineas, tapado: e.tapado, enmascarado: (e.entrada || {}).enmascarado, mock: e.mock};
+  pintarResultado(data, document.getElementById('detalle-ensayo'), false);
+  document.getElementById('detalle-ensayo').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+function pintarResumen(res) {
+  const tb = document.querySelector('#tabla-resumen tbody');
+  if (!res || !res.length) { tb.innerHTML = '<tr><td class="muted">Sin ensayos todavía.</td></tr>'; return; }
+  tb.innerHTML = '<tr><th>Modelo</th><th>Proveedor</th><th class="num">Ensayos</th><th class="num">Leyó</th><th class="num">Tiempo mediano</th><th class="num">Costo promedio</th><th>Coincidencia con la referencia</th></tr>' +
+    res.map(m => '<tr><td>' + escHTML(m.nombre) + '</td><td class="muted">' + escHTML(m.proveedor_nombre) + '</td><td class="num">' + m.ensayos + '</td><td class="num">' + m.ok + ' / ' + m.ensayos + '</td><td class="num">' + escHTML(m.tiempo_mediano_txt) + '</td><td class="num">' + escHTML(m.costo_promedio_txt) + '</td>' +
+      '<td>' + (m.coincidencia == null ? '<span class="muted">—</span>' : '<div style="display:flex; gap:8px; align-items:center;"><div class="barra"><span style="width:' + m.coincidencia + '%"></span></div><span class="num" style="font-family:var(--mono);">' + m.coincidencia + '%</span></div>') + '</td></tr>').join('');
+}
+
+cargarCatalogo().then(() => { cargarEnsayos(); });
+if (['ensayos', 'resumen'].includes(location.hash.slice(1))) mostrar(location.hash.slice(1));
+</script>
+</body>
+</html>

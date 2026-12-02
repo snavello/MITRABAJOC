@@ -34,6 +34,14 @@ MODULOS = {
     # permisos.py -- armar la encuesta y leer los resultados no es lo mismo,
     # igual que en Trámites.
     "encuestas": "Encuestas",
+    # "Tu día" (docs/chat/2026-10-24-pedido-tu-dia.md): la franja de clima y
+    # datos útiles de la portada del afiliado. Prendido por defecto (está en
+    # MODULOS_INICIALES): reemplazó al widget de datos útiles, que veían todos.
+    "tu_dia": "Tu día en la portada",
+    # Grilla salarial y texto del convenio en la app del afiliado
+    # (PLAN_CONVENIO_ESCALAS.md, D42). Opt-in, fuera de MODULOS_INICIALES; el
+    # convenio que ve cada sindicato lo asigna plataforma (Sindicato.convenio_grilla).
+    "grilla_convenio": "Grilla salarial y convenio",
 }
 
 # Lo que existe HOY, para dar de alta un sindicato nuevo con todo tildado
@@ -41,4 +49,5 @@ MODULOS = {
 # antes de este sistema (ver migración b... tabla de módulos).
 MODULOS_INICIALES = [
     "recibos", "aportes", "credencial", "capacitacion", "noticias", "beneficios",
+    "tu_dia",
 ]

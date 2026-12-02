@@ -534,11 +534,18 @@ def test_plataforma_usuario_primer_admin_rechaza_cuil_invalido_y_no_escribe():
 
 def test_plataforma_completar_exige_el_verificador_del_cuil():
     db.sembrar_superadmins_iniciales()
+    clave_prueba = "prueba-sna-2026"          # los iniciales nacen sin clave: la fija el test
+    with Session(db.engine) as s:
+        u = s.exec(select(db.UsuarioPlataforma).where(
+            db.UsuarioPlataforma.usuario == "snavello")).first()
+        u.clave_hash = auth.hashear_clave(clave_prueba)
+        s.add(u)
+        s.commit()
     base = {"clave_nueva": "claveLarga2026", "clave_repetir": "claveLarga2026",
             "dni": "20279041", "email": "sna@example.com", "direccion": "Mitre 100",
             "telefono": "341555"}
     c = TestClient(main.app)
-    r = c.post("/plataforma/login", data={"usuario": "snavello", "clave": "snaSandro"},
+    r = c.post("/plataforma/login", data={"usuario": "snavello", "clave": clave_prueba},
                follow_redirects=False)
     assert r.headers["location"] == "/plataforma/completar", r.headers
     r = c.post("/plataforma/completar", data={**base, "cuil": CUIL_MAL})
@@ -701,6 +708,11 @@ REFERENCIAS = {
     "admin_empleador_confirmar_identidad", "admin_empleador_restablecer_clave",
     # Recuperación de clave autoservicio: busca la cuenta tal cual, no da de alta.
     "recuperar_iniciar", "empresa_recuperar_iniciar",
+    # Herramienta de verificación de identidad (Entornos): no da de alta nada; el
+    # CUIL es el dato que se está verificando y el motor informa si no es válido.
+    "api_identidad_verificar",
+    # Afiliación en línea de prueba (Entornos): igual, no da de alta nada.
+    "api_afiliacion_verificar",
 }
 # Un campo llamado `usuario` que no es un CUIL: el alias de un usuario nominal
 # de plataforma ("jperez").
@@ -720,8 +732,14 @@ def _rutas_post_de_main():
 
 
 def _nombres_llamados(nodo):
-    return {n.func.id for n in ast.walk(nodo)
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    """Los nombres que una ruta llama, o que le pasa como argumento con nombre a
+    quien los llama (`padron_carga.procesar(..., cuil_mal=_cuil_mal)`: la alta
+    masiva delegó su lógica por fila y le entrega el verificador de la casa)."""
+    llamados = {n.func.id for n in ast.walk(nodo)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    llamados |= {k.value.id for n in ast.walk(nodo) if isinstance(n, ast.Call)
+                 for k in n.keywords if isinstance(k.value, ast.Name)}
+    return llamados
 
 
 def test_toda_ruta_con_un_campo_de_cuil_o_cuit_esta_clasificada():
@@ -1024,11 +1042,11 @@ def test_los_criterios_de_notificacion_comparan_normalizado():
 ESCRITURAS_DE_IDENTIDAD = {
     "main.api_validar": "lectura: concepto PENDIENTE con el CUIT que leyó la IA (se valida al confirmar)",
     "main.admin_trabajador_alta": "puerta",
-    "main.admin_trabajador_masivo": "puerta",
+    "padron_carga.procesar": "puerta (la lógica por fila de la alta masiva y de PAD-02 de XSII)",
     "main.admin_usuario_alta": "puerta",
     "main.abm_concepto": "puerta",
     "main.admin_empleador_alta": "puerta",
-    "main.aprender_aplicar": "puerta",
+    "conceptos_carga.aplicar": "puerta (el alta en lote de /admin/aprender/aplicar y de la asistida REC-04 de XSII)",
     "main.plataforma_alta_sindicato": "puerta",
     "main.plataforma_alta_usuario": "puerta",
     "main.plataforma_editar_sindicato": "puerta",
@@ -1044,12 +1062,12 @@ ESCRITURAS_DE_IDENTIDAD = {
 _MODELOS_DE_IDENTIDAD = {"Trabajador", "CuentaTrabajador", "UsuarioSindicato", "UsuarioPlataforma",
                          "Empleador", "CuentaEmpleador", "Sindicato", "Concepto"}
 _CAMPOS_DE_IDENTIDAD = {"cuil", "cuit", "cuit_empleador", "usuario"}
-_VERIFICADORES = {"_cuil_mal", "_cuit_mal", "_cuit_empresa_mal", "es_valido"}
+_VERIFICADORES = {"_cuil_mal", "_cuit_mal", "_cuit_empresa_mal", "es_valido", "cuil_mal"}
 
 
 def _escrituras_de_identidad():
     encontradas = {}
-    for archivo in ("main.py", "db.py"):
+    for archivo in ("main.py", "db.py", "padron_carga.py", "conceptos_carga.py"):
         arbol = ast.parse((RAIZ / archivo).read_text(encoding="utf-8"))
         for fn in ast.walk(arbol):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):

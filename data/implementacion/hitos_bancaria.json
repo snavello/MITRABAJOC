@@ -1,0 +1,185 @@
+{
+  "proyecto": "La Bancaria",
+  "fuente": "Revisados por SDN el 2026-11-14 sobre los propuestos en docs/implementacion/diferencias.md (I7)",
+  "fases": [
+    {
+      "etapa": "Preparar",
+      "desde": "2026-12-01",
+      "hasta": "2026-12-04",
+      "hitos": [
+        {
+          "texto": "Reunión estratégica con las autoridades realizada y acta cargada. Se informa que se van a pedir recibos, contactos, usuarios para la implementación y el primer padrón de afiliados.",
+          "tarjeta_inicial": true
+        },
+        {
+          "texto": "Plan de acción acordado según la reunión estratégica y el plan inicial."
+        },
+        {
+          "texto": "Nueva demo mostrada en el espacio de La Bancaria en Pruebas (su marca, sus conceptos del CCT 18/75 y recibos de ejemplo), para ver avances y refrescar conceptos."
+        },
+        {
+          "texto": "Proyecto abierto en la Mesa y usuarios del sindicato dados de alta."
+        },
+        {
+          "texto": "Autoridad responsable y referente operativo nombrados."
+        },
+        {
+          "texto": "Fecha del lanzamiento y convocados fijados."
+        }
+      ]
+    },
+    {
+      "etapa": "Acordar",
+      "desde": "2026-12-07",
+      "hasta": "2026-12-11",
+      "hitos": [
+        {
+          "texto": "Todos los referentes nombrados (técnico, convenio y liquidación, comunicación, legal, seccionales)."
+        },
+        {
+          "texto": "Día fijo de la reunión semanal y de la demostración quincenal."
+        },
+        {
+          "texto": "Funcionalidades del piloto y de «después» acordadas."
+        },
+        {
+          "texto": "Piloto definido: seccionales, empleadores, cantidad y perfil de afiliados."
+        },
+        {
+          "texto": "Canal seguro y fechas de entrega del padrón acordados: el canal es la Mesa de implementación (XS TIK); explicarla y capacitar."
+        },
+        {
+          "texto": "Forma de verificación de identidad del afiliado decidida."
+        },
+        {
+          "texto": "Nuevo plan completo acordado y aprobado por el sindicato (tarjeta de Aprobación)."
+        }
+      ]
+    },
+    {
+      "etapa": "Relevar",
+      "desde": "2026-12-14",
+      "hasta": "2026-12-23",
+      "hitos": [
+        {
+          "texto": "Taller de padrón y alta de afiliados hecho."
+        },
+        {
+          "texto": "Taller de trámites y comunicación hecho, con los formularios actuales recibidos."
+        },
+        {
+          "texto": "Taller de estructura hecho: seccionales con domicilio, áreas y operadores."
+        },
+        {
+          "texto": "Taller de convenio y liquidación hecho: conceptos, escalas y acuerdos vigentes."
+        },
+        {
+          "texto": "Taller de diseño de imagen hecho: páginas, apariencia, colores, noticias, beneficios y notificaciones."
+        },
+        {
+          "texto": "Taller de metodología y uso de la Mesa de implementación (XS TIK) hecho: comunicación de datos, tarjetas y actividades."
+        },
+        {
+          "texto": "Lista de empleadores con CUIT y mail recibida (el mail, para mejor autenticación)."
+        },
+        {
+          "texto": "De 30 a 60 recibos de muestra de distintos bancos recibidos (consentimiento o anonimizados)."
+        },
+        {
+          "texto": "Padrón recibido y revisado, con las filas con error informadas."
+        }
+      ]
+    },
+    {
+      "etapa": "Configurar",
+      "desde": "2027-01-04",
+      "hasta": "2027-01-29",
+      "hitos": [
+        {
+          "texto": "Alta del sindicato con logo, colores y módulos; primer administrador con su clave elegida."
+        },
+        {
+          "texto": "Seccionales cargadas desde el archivo ya confeccionado, con la lista confirmada y ubicadas en el mapa; áreas y usuarios con permisos cargados."
+        },
+        {
+          "texto": "Padrón y listas cargados y conciliados contra los totales del sindicato."
+        },
+        {
+          "texto": "Catálogo de conceptos y reglas de control con su fuente aprobado por el sindicato."
+        },
+        {
+          "texto": "Escalas con vigencia cargadas, y responsable de actualizarlas en cada paritaria."
+        },
+        {
+          "texto": "Al menos 20 recibos reales de 4 bancos con resultado correcto revisado a mano."
+        },
+        {
+          "texto": "Primeros dos o tres trámites armados con el Asistente, publicados y probados."
+        },
+        {
+          "texto": "El sindicato recorrió el entorno con sus datos; operadores capacitados y aceptación firmada (tarjeta de Aprobación)."
+        }
+      ]
+    },
+    {
+      "etapa": "Piloto",
+      "desde": "2027-02-01",
+      "hasta": "2027-03-12",
+      "hitos": [
+        {
+          "texto": "Configuración aceptada pasada al entorno definitivo."
+        },
+        {
+          "texto": "Grupo piloto elegido (variedad de bancos) y delegados que acompañan el primer ingreso."
+        },
+        {
+          "texto": "Presentación del piloto y capacitación, empezando por Sede Central y siguiendo por las seccionales piloto."
+        },
+        {
+          "texto": "Primer grupo de unos 50 afiliados con acceso."
+        },
+        {
+          "texto": "Revisión semanal de recibos dudosos y conceptos nuevos en marcha."
+        },
+        {
+          "texto": "Ampliación a más afiliados tras el primer grupo (500 o 1.000, a definir)."
+        },
+        {
+          "texto": "Dos cierres de mes cubiertos."
+        },
+        {
+          "texto": "Informe de resultados presentado a las autoridades y decisión de seguir (tarjeta de Aprobación)."
+        }
+      ]
+    },
+    {
+      "etapa": "Implementación total",
+      "desde": "2027-03-15",
+      "hasta": "2027-05-14",
+      "hitos": [
+        {
+          "texto": "Orden de las oleadas de seccionales y comunicación institucional acordados."
+        },
+        {
+          "texto": "Primera oleada invitada, con capacitación previa."
+        },
+        {
+          "texto": "Segunda y tercera oleadas invitadas."
+        },
+        {
+          "texto": "Funcionalidades que quedaron para después sumadas según prioridad."
+        },
+        {
+          "texto": "Primer informe mensual de indicadores presentado."
+        },
+        {
+          "texto": "Guías finales y respaldo de la configuración entregados."
+        },
+        {
+          "texto": "Acta de cierre y acuerdo de soporte y evolución firmados (tarjetas de Aprobación)."
+        }
+      ]
+    }
+  ],
+  "fechas_nota": "Fechas tentativas; las definitivas se acuerdan en las fases Preparar y Acordar."
+}
