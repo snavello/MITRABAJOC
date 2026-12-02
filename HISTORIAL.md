@@ -8672,7 +8672,7 @@ abiertas), las de observabilidad, `RENDER_API_KEY` y
 `/readyz` en 200; `/entornos` y la v2 del Panel en 404 en la demo; los mismos
 logins dan el mismo resultado en los dos. Lo que queda abierto: el tag
 `demo-2026-10-23-v0.47.01` hay que pushearlo desde la PC (desde la nube se
-rechaza); `arsantagati` sigue con `debe_cambiar_clave` (H-0019) y ahora la
+rechaza); H-0019 sigue abierto (detalle en el registro privado) y ahora la
 demo comparte las claves de Pruebas; y hay que borrar el respaldo cuando ya no
 haga falta.
 

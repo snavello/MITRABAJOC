@@ -1296,7 +1296,7 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     3 Parcial, 8 Pendiente, 2 Aceptado; bloquean 3**. Trabajador 0.39.03,
     Admin 0.42.04, Plataforma 0.30.02. **Primera pasada dinámica hecha**
     (HTTP real, uvicorn local): AUT-02 confirmó H-0004 (verificado), IDS-01
-    el freno de H-0008, DIS-04 H-0018 abierto. Lo que queda son piezas
+    el freno de H-0008, y H-0018 sigue abierto. Lo que queda son piezas
     grandes: sub-sprint R1 (H-0002/H-0003/H-0016), perímetro INF-05 (H-0008,
     necesita dominio+Cloudflare), y lotes menores (H-0018, H-0014+H-0015,
     H-0010+H-0012), más carga (DIS-01/02) y repetir la dinámica contra Pruebas.
@@ -1314,7 +1314,7 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     **Verificación del 2026-10-12** (`corridas/2026-10-12-2215-VERIFICACION.md`):
     re-corridos los tests de regresión, todo lo corregido pasó a
     `verificado`. Estado: 10 Solucionado, 5 Parcial, 4 Pendiente, 3
-    Aceptado (22 hallazgos); bloquean 3: H-0019 (claves semilla públicas),
+    Aceptado (22 hallazgos); bloquean 3: H-0019,
     H-0008 (perímetro) y H-0020 (regularizar la Demo). La solapa Seguridad
     ya no tiene "Cómo seguir": lo pendiente se lee en "Estado de resolución".
     **XSSK (plan acordado el 2026-12-01, rama `sprint/xssk`)**:
