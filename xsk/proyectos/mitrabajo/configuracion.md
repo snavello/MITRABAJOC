@@ -5,10 +5,14 @@ repositorio: snavello/MITRABAJOC
 entornos_dinamicos: pruebas, demo
 entornos_destructivos: local, descartable
 plazos_desde: 2026-12-01
-actualizado: 2026-12-01
+registro_privado: si
+reservado_desde: 2026-12-01
+actualizado: 2026-12-02
 ---
 
 # Etapa 0 — Configuración
+
+**Registro privado.** Este repositorio es público. Con `registro_privado: si`, el detalle de todo hallazgo que no está verificado vive en el repositorio privado `snavello/colm3na-seguridad` y acá queda una **ficha reservada**: número, eje, estado, probabilidad, daño y complejidad, sin título, test ni cuerpo. Desde `reservado_desde` rige para todo lo nuevo; lo abierto de antes también se reserva. Cuando un hallazgo queda verificado, su detalle vuelve acá. El motor lo exige: un hallazgo abierto o nuevo sin reservar hace fallar la lectura del registro.
 
 `plazos_desde` es el día en que se fijaron los plazos de corrección por nivel (7, 30 y 90 días para Crítico, Alto y Medio): el plazo de un hallazgo cuenta desde que se encontró o desde esa fecha, lo que sea más tarde.
 
