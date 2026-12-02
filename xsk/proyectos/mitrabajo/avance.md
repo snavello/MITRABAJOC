@@ -23,11 +23,8 @@ Solucionado — .github/workflows/ci.yml corre cada test_*.py + pip-audit).
 
 Estado del kit: 9 Solucionado, 3 Parcial, 5 Pendiente, 2 Aceptado; bloquean 1.
 
-2026-09-23, durante la portación a la demo: **H-0019 abierto** — las claves
-semilla de los dos superadmin de plataforma están en el repositorio, que es
-público, y `arsantagati` todavía no hizo su primer ingreso ni en Pruebas ni
-en Demo, así que esa clave sirve hoy. SDN decidió dejarlo anotado sin tocar
-los usuarios.
+2026-09-23, durante la portación a la demo: **H-0019 abierto**
+(detalle en el registro privado). SDN decidió dejarlo anotado.
 
 2026-10-10: arranca la serie para regularizar las observaciones, con el
 CUIL/CUIT (`PLAN_CUIT_MOD11.md`): test **IDS-06** nuevo en el catálogo,
@@ -49,8 +46,8 @@ iteración 2 (ver `alcance.md`).
 El único que bloquea es H-0008 (rate-limit de login), que cierra con el
 **perímetro (INF-05, Cloudflare + dominio propio)** — depende de infra de SDN.
 
-Pendientes que quedan: H-0019 (claves semilla públicas), follow-up de H-0014
-(fastapi/starlette 1.x), H-0018 (panel cross-entorno público), H-0010/H-0012 (con un cambio de sesión), carga
+Pendientes que quedan: H-0019, follow-up de H-0014
+(fastapi/starlette 1.x), H-0018, H-0010/H-0012, carga
 DIS-01/02, INF-02/03/05 (accesos, backups, perímetro), y la iteración 2
 (ENT/IA/OBS/LEY).
 
@@ -87,8 +84,7 @@ Seguridad de `/entornos` dejó de mostrar esta sección (pedido de SDN): lo
 pendiente se lee en "Estado de resolución".
 
 Estado del kit: 10 Solucionado (todos verificados), 5 Parcial, 4 Pendiente,
-3 Aceptado; bloquean producción 3: **H-0019** (claves semilla públicas: que
-`arsantagati` entre o se le resetee la clave en Pruebas y Demo), **H-0008**
+3 Aceptado; bloquean producción 3: **H-0019** (reservado), **H-0008**
 (cierra con el perímetro INF-05) y **H-0020** (regularizar la Demo en la
 próxima promoción).
 

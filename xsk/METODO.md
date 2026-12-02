@@ -208,6 +208,32 @@ eje, nivel, estado, fechas). Un hallazgo pasa al registro público completo
 recién cuando está `verificado`. Y un test del catálogo dice **qué se
 verifica y cómo**, nunca qué está mal hoy en el sistema.
 
+## Registro público y registro privado
+
+Un proyecto cuyo repositorio es público declara en `configuracion.md`
+`registro_privado: si` y `reservado_desde: AAAA-MM-DD`. Desde entonces el
+detalle de todo hallazgo sin verificar vive en el registro privado, y en el
+público queda una **ficha reservada** (`reservado: si`).
+
+- **Lleva**: id, eje, estado, probabilidad, daño, complejidad y fecha de
+  hallazgo. Si hay explotación conocida, `explotacion_activa`. Si está
+  aceptado, quién y hasta cuándo.
+- **No lleva**: título, test, referencias, aclaración, motivo ni cuerpo. El
+  motor rechaza cualquier otra clave y cualquier texto debajo de la cabecera.
+- **Cuenta igual**: su riesgo, su nivel, su plazo, su lugar en el ranking y si
+  bloquea la salida salen de esos mismos campos. En la página se ve como
+  «Hallazgo reservado» y el nombre del eje.
+- **Lo que el motor exige**: un hallazgo abierto, o encontrado desde
+  `reservado_desde` y sin verificar, que no sea ficha reservada hace fallar la
+  lectura del registro.
+- **Cuándo vuelve el detalle**: al quedar `verificado`. Ahí la ficha deja de
+  ser reservada y el archivo pasa a la plantilla común, con todo su cuerpo.
+- **Las corridas**: no se publican las que traen resultados que fallan. En el
+  público solo queda lo que no revela qué falla hoy.
+
+Sin `registro_privado`, nada de esto rige: el kit sirve igual a un proyecto
+que guarda todo en un repositorio privado.
+
 ## Criterio de salida a producción
 
 Son siete criterios. Cada uno está en `cumple`, `no_cumple` o `sin_dato` (los

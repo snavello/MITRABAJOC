@@ -73,6 +73,9 @@
   .xsk-res td .et.parcial { background:#ffd23f; color:#1b1508; }
   .xsk-res td .et.pendiente { background:#ff8c42; color:#1b1508; }
   .xsk-res td .et.aceptado { background:rgba(255,255,255,.2); color:#fff; }
+  .xsk-rsv { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:999px; font-size:10.5px;
+    font-weight:700; letter-spacing:.5px; text-transform:uppercase; background:rgba(255,255,255,.2); color:#fff; }
+  .xsk-nota-rsv { font-size:12.5px; color:rgba(255,255,255,.65); margin:0 0 20px; }
   .xsk-res .acl { font-size:12px; color:rgba(255,255,255,.6); margin-top:3px; }
 </style>
 
@@ -90,6 +93,7 @@
 <template id="xsk-plantilla">
   <div class="xsk-banner"><span class="n"></span><span class="txt"></span></div>
   <ul class="xsk-crit"></ul>
+  <p class="xsk-nota-rsv" hidden>El detalle de los hallazgos reservados está en el registro privado del proyecto y vuelve acá cuando quedan verificados.</p>
 
   <h3 class="planes-titulo">Avance del método</h3>
   <div class="xsk-etapas"></div>
@@ -157,6 +161,10 @@
       lista.appendChild(li);
     });
 
+    // Hallazgos reservados: una sola línea que lo explica, no una por fila.
+    tpl.querySelector('.xsk-nota-rsv').hidden = !(d.reservados > 0);
+    const rsv = f => f.reservado ? '<span class="xsk-rsv">Reservado</span>' : '';
+
     // Tira de etapas
     const tira = tpl.querySelector('.xsk-etapas');
     d.avance.etapas.forEach((estado, i) => {
@@ -184,10 +192,10 @@
         h += '<tr><td class="id">' + esc(f.id) + '</td>'
           + '<td><span class="xsk-niv ' + esc(f.nivel) + '">' + esc(f.nivel) + ' ' + esc(f.riesgo) + '</span></td>'
 
-          + '<td>' + esc(f.titulo) + (f.explotacion_activa ? '<span class="xsk-expl">explotación activa</span>' : '') + plazo(f) + '</td>'
+          + '<td>' + esc(f.titulo) + rsv(f) + (f.explotacion_activa ? '<span class="xsk-expl">explotación activa</span>' : '') + plazo(f) + '</td>'
           + '<td>' + esc(f.eje) + '</td>'
           + '<td>' + esc(f.complejidad) + '/5</td>'
-          + '<td class="xsk-ref">' + esc(f.owasp) + (f.cwe ? '<br>' + esc(f.cwe) : '') + '</td></tr>';
+          + '<td class="xsk-ref">' + (f.reservado ? '' : esc(f.owasp) + (f.cwe ? '<br>' + esc(f.cwe) : '')) + '</td></tr>';
       });
       rk.innerHTML = h + '</tbody></table>';
     }
@@ -206,7 +214,7 @@
     d.hallazgos.forEach(f => {
       hr += '<tr><td class="id">' + esc(f.id) + '</td>'
         + '<td><span class="et ' + esc(f.resolucion) + '">' + esc(f.resolucion) + '</span></td>'
-        + '<td>' + esc(f.titulo) + (f.aclaracion ? '<div class="acl">' + esc(f.aclaracion) + '</div>' : '') + '</td>'
+        + '<td>' + esc(f.titulo) + rsv(f) + (f.aclaracion ? '<div class="acl">' + esc(f.aclaracion) + '</div>' : '') + '</td>'
         + '<td><span class="xsk-niv ' + esc(f.nivel) + '">' + esc(f.nivel) + ' ' + esc(f.riesgo) + '</span></td></tr>';
     });
     resCont.innerHTML = hr + '</tbody></table>';

@@ -342,6 +342,9 @@ def test_la_pagina_con_un_registro_hostil_no_rompe_el_json_ni_filtra(tmp_path, m
     shutil.copytree(PROY, destino)
     for h in destino.glob("hallazgos/H-*.md"):
         h.unlink()
+    # El registro real declara registro_privado; este caso prueba el escape de una página, no esa regla.
+    cfg = destino / "configuracion.md"
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace("registro_privado: si", "registro_privado: no"), encoding="utf-8")
     (destino / "hallazgos" / "H-0001.md").write_text(
         "---\nid: H-0001\ntitulo: <script>alert(1)</script> & \"comillas\" 'simples'\neje: IDS\ntest: IDS-01\n"
         "estado: abierto\nprobabilidad: 4\ndano: 4\ncomplejidad: 2\nowasp: A07:2025\nasvs: V6.3.1\n"

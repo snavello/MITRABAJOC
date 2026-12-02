@@ -4,6 +4,9 @@ serializar a JSON. La página (en el proyecto evaluado) es solo un lector de
 esto, así que cuando XSK se extraiga a su repo, la página se reescribe pero
 esta función viaja igual.
 
+Las fichas reservadas (el detalle vive en un registro privado) se muestran
+sin título, test ni aclaración: solo eje, estado, riesgo y plazo.
+
 No incluye el cuerpo de los hallazgos (que son un manual de ataque hasta que
 se corrigen): solo el encabezado que hace falta para el ranking y los
 conteos. El detalle de un hallazgo se lee del archivo, no de acá.
@@ -26,21 +29,27 @@ def _hallazgo_publico(h: dict, hoy=None, desde=None) -> dict:
     `hoy`, suma los días que faltan para el plazo (negativo = vencido)."""
     vence = registro.vencimiento(h, desde)
     dias = registro.dias_restantes(h, hoy, desde) if (hoy is not None and vence) else None
+    reservado = registro.es_reservado(h)
+    eje_nombre = registro.EJES.get(h["eje"], h["eje"])
     return {
+        "reservado": reservado,
         "encontrado": h["encontrado"], "vence": vence or "",
         "dias_restantes": dias,
         "vencido": (dias < 0) if dias is not None else None,
         "explotacion_activa": registro.explotacion_activa(h),
-        "id": h["id"], "titulo": h["titulo"], "eje": h["eje"],
-        "eje_nombre": registro.EJES.get(h["eje"], h["eje"]),
-        "test": h["test"], "estado": h["estado"],
+        "id": h["id"], "eje": h["eje"], "eje_nombre": eje_nombre,
+        # Una ficha reservada se nombra por su eje y nada más: el detalle vive
+        # en el registro privado del proyecto.
+        "titulo": f"{registro.TITULO_RESERVADO} · {eje_nombre}" if reservado else h["titulo"],
+        "test": "" if reservado else h["test"], "estado": h["estado"],
         "resolucion": registro.resolucion(h["estado"]),
-        "aclaracion": h.get("aclaracion", ""),
+        "aclaracion": "" if reservado else h.get("aclaracion", ""),
         "riesgo": h["riesgo"], "nivel": h["nivel"],
         "probabilidad": h["probabilidad"], "dano": h["dano"],
         "complejidad": h["complejidad"],
-        "owasp": h.get("owasp", ""), "cwe": h.get("cwe", ""),
-        "corregido_en": h.get("corregido_en", ""),
+        "owasp": "" if reservado else h.get("owasp", ""),
+        "cwe": "" if reservado else h.get("cwe", ""),
+        "corregido_en": "" if reservado else h.get("corregido_en", ""),
         "archivo": h["archivo"],
     }
 
@@ -230,6 +239,8 @@ def tablero(nombre: str, hoy=None) -> dict:
         "bloquean": [pub(h) for h in est["bloquean"]],
         "hallazgos": [pub(h) for h in todos],
         "por_resolucion": por_resolucion,
+        "reservados": registro.reservados(est["hallazgos"]),
+        "registro_privado": est["configuracion"].get("registro_privado", False),
         "catalogo_por_eje": por_eje,
         "ejes": registro.EJES,
         "corridas": corridas,

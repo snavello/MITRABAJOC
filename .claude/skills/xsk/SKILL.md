@@ -17,7 +17,7 @@ registro es `xsk/motor/registro.py`; usalo, no reimplementes el formato.
 | `/xsk estado` | correr `registro.estado_proyecto("mitrabajo")` y resumir: etapa, ranking, qué bloquea producción, última corrida, cómo seguir |
 | `/xsk etapa N` | ejecutar la etapa N según METODO.md; al terminar, actualizar `avance.md` |
 | `/xsk correr EJE` | etapa 5 sobre un eje: correr cada test del catálogo de ese eje, dejar la corrida en `corridas/`, abrir hallazgos por cada `fallo` |
-| `/xsk hallazgo` | registrar un hallazgo nuevo con `registro.proximo_id()`, desde la plantilla |
+| `/xsk hallazgo` | registrar un hallazgo nuevo con `registro.proximo_id()`, desde la plantilla. Si `configuracion.md` dice `registro_privado: si`: el detalle (título, test, pasos, evidencia) se escribe en el registro privado y acá solo la ficha reservada (`_plantilla_reservada.md`, sin cuerpo); nunca título, test, pasos ni evidencia |
 | `/xsk clasificar` | etapa 7: recorrer los hallazgos sin clasificar **con la persona, de a uno** |
 | `/xsk corregir H-NNNN` | etapa 8: rama `fix/xsk-H-NNNN`, corrección, test de regresión, PR, estado `corregido` |
 | `/xsk verificar` | re-correr los tests de los hallazgos `corregido`; los que pasan → `verificado`, los que no → `abierto` con la historia anotada |
@@ -69,7 +69,9 @@ registro es `xsk/motor/registro.py`; usalo, no reimplementes el formato.
     `paso`). `/xsk estado` informa los siete criterios de salida.
 14. **Confidencialidad**: si el repositorio es público, los hallazgos abiertos
     van a un registro privado aparte y acá queda una ficha mínima. Un test del
-    catálogo dice qué se verifica, nunca qué está mal hoy.
+    catálogo dice qué se verifica, nunca qué está mal hoy. Con
+    `registro_privado: si` la ficha es `reservado: si`: solo cabecera mínima y
+    cuerpo vacío; el motor lo exige (METODO.md, «Registro público y privado»).
 15. **Nombre**: el kit es XSANDERS Security Kit; «XSSK» solo hacia adelante,
     nada existente se renombra (`xsk/`, esta skill, los ids `H-0000`).
 

@@ -101,6 +101,22 @@ CLAVES_HALLAZGO = (
 )
 # `explotacion_activa: si|no` (opcional): hay explotación conocida en el mundo.
 # Sube la urgencia en el ranking, no el riesgo.
+#
+# Ficha reservada (`reservado: si`): el hallazgo cuyo detalle vive en un
+# registro privado. En el público queda solo lo que hace falta para contar,
+# ordenar y vencer: ninguna otra clave y el cuerpo vacío. Si `estado` es
+# `aceptado`, además `aceptado_por` y `aceptado_hasta` (el motivo es del
+# registro privado). El nivel sale del riesgo, así que "bloquea la salida a
+# producción" no necesita una clave propia.
+CLAVES_RESERVADA = (
+    "id", "eje", "estado", "probabilidad", "dano", "complejidad", "encontrado", "reservado",
+)
+CLAVES_RESERVADA_OPCIONALES = ("explotacion_activa",)
+CLAVES_RESERVADA_ACEPTADO = ("aceptado_por", "aceptado_hasta")
+# Lo que el motor agrega al leer un archivo: no es de la cabecera.
+CLAVES_INTERNAS = ("archivo", "cuerpo", "comentarios")
+TOPE_ACEPTADO_POR = 60
+TITULO_RESERVADO = "Hallazgo reservado"
 CLAVES_TEST = (
     "id", "eje", "titulo", "tipo", "herramienta", "entorno", "destructivo",
     "owasp", "asvs", "cwe", "activo",
@@ -144,6 +160,16 @@ def leer_cabecera(texto: str) -> tuple[dict, str]:
     raise ErrorRegistro("la cabecera no se cierra (falta el segundo ---)")
 
 
+def _hay_comentarios(texto: str) -> bool:
+    """¿La cabecera tiene líneas de comentario (`# ...`)?"""
+    for linea in texto.replace("\r\n", "\n").split("\n")[1:]:
+        if linea.strip() == "---":
+            return False
+        if linea.lstrip().startswith("#"):
+            return True
+    return False
+
+
 def leer_archivo(ruta: Path) -> dict:
     """Lee un archivo del registro. Devuelve la cabecera como dict, más `cuerpo`
     y `archivo`."""
@@ -153,6 +179,9 @@ def leer_archivo(ruta: Path) -> dict:
         raise ErrorRegistro(f"{ruta.name}: {e}") from None
     cabecera["cuerpo"] = cuerpo
     cabecera["archivo"] = ruta.name
+    # Líneas `#` de la cabecera: se ignoran al leer, pero una ficha reservada no
+    # puede llevarlas (serían texto libre que nadie mira).
+    cabecera["comentarios"] = _hay_comentarios(ruta.read_text(encoding="utf-8"))
     return cabecera
 
 
@@ -208,20 +237,21 @@ def _entero_1_a_5(datos: dict, clave: str) -> int:
 
 # --- Hallazgos ----------------------------------------------------------------
 
-def validar_hallazgo(h: dict) -> dict:
-    """Verifica un hallazgo y convierte los números. Devuelve el mismo dict."""
-    _exigir(h, CLAVES_HALLAZGO)
+def es_reservado(h: dict) -> bool:
+    """¿Es una ficha reservada (el detalle vive en el registro privado)?"""
+    return h.get("reservado") == "si"
+
+
+def _validar_comunes(h: dict) -> None:
+    """Lo que valen igual un hallazgo completo y una ficha reservada."""
     if not _ID_HALLAZGO.match(h["id"]):
         raise ErrorRegistro(f"{h['archivo']}: id {h['id']!r} no tiene la forma H-0000")
     if h["eje"] not in EJES:
         raise ErrorRegistro(f"{h['archivo']}: eje {h['eje']!r} no es uno de {', '.join(EJES)}")
-    if not _ID_TEST.match(h["test"]):
-        raise ErrorRegistro(f"{h['archivo']}: test {h['test']!r} no tiene la forma EJE-00")
     if h["estado"] not in ESTADOS:
         raise ErrorRegistro(f"{h['archivo']}: estado {h['estado']!r} no es uno de {', '.join(ESTADOS)}")
     for clave in ("probabilidad", "dano", "complejidad"):
         h[clave] = _entero_1_a_5(h, clave)
-    _validar_referencias(h)
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", h["encontrado"]):
         raise ErrorRegistro(f"{h['archivo']}: encontrado {h['encontrado']!r} no tiene la forma AAAA-MM-DD")
     try:
@@ -230,6 +260,54 @@ def validar_hallazgo(h: dict) -> dict:
         raise ErrorRegistro(f"{h['archivo']}: encontrado {h['encontrado']!r} no es una fecha real") from None
     if h.get("explotacion_activa", "no") not in ("si", "no"):
         raise ErrorRegistro(f"{h['archivo']}: explotacion_activa tiene que ser 'si' o 'no', no {h['explotacion_activa']!r}")
+
+
+def _validar_reservado(h: dict) -> dict:
+    """Una ficha reservada lleva solo la cabecera mínima y el cuerpo vacío: así
+    nadie pega detalle por descuido."""
+    a = h["archivo"]
+    _exigir(h, CLAVES_RESERVADA)
+    permitidas = set(CLAVES_RESERVADA) | set(CLAVES_RESERVADA_OPCIONALES) | set(CLAVES_INTERNAS)
+    if h.get("estado") == "aceptado":
+        permitidas |= set(CLAVES_RESERVADA_ACEPTADO)
+    for clave in h:
+        if clave not in permitidas:
+            raise ErrorRegistro(f"{a}: una ficha reservada no admite la clave {clave!r} "
+                                f"(el detalle va en el registro privado)")
+    if h.get("cuerpo", "").strip():
+        raise ErrorRegistro(f"{a}: una ficha reservada no lleva cuerpo (el detalle va en el registro privado)")
+    if h.get("comentarios"):
+        raise ErrorRegistro(f"{a}: una ficha reservada no lleva líneas de comentario (el detalle va en el registro privado)")
+    _validar_comunes(h)
+    if a != f"{h['id']}.md":
+        raise ErrorRegistro(f"{a}: el archivo de una ficha reservada se llama exactamente como su id ({h['id']}.md)")
+    if h["estado"] == "verificado":
+        raise ErrorRegistro(f"{a}: un hallazgo verificado deja de ser reservado: "
+                            f"el detalle vuelve al registro público")
+    if h["estado"] == "aceptado":
+        _exigir(h, CLAVES_RESERVADA_ACEPTADO)
+        if len(h["aceptado_por"]) > TOPE_ACEPTADO_POR:
+            raise ErrorRegistro(f"{a}: aceptado_por tiene más de {TOPE_ACEPTADO_POR} caracteres")
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", h["aceptado_hasta"]):
+            raise ErrorRegistro(f"{a}: aceptado_hasta tiene que ser una fecha AAAA-MM-DD")
+    # Valores seguros para lo que una ficha no trae, así ningún lector revienta.
+    h.update(titulo=TITULO_RESERVADO, test="", aclaracion="", owasp="", asvs="",
+             cwe="", corrida="")
+    return h
+
+
+def validar_hallazgo(h: dict) -> dict:
+    """Verifica un hallazgo y convierte los números. Devuelve el mismo dict."""
+    if h.get("reservado", "no") not in ("si", "no"):
+        raise ErrorRegistro(f"{h.get('archivo', '?')}: reservado tiene que ser 'si' o 'no', no {h['reservado']!r}")
+    if es_reservado(h):
+        return _validar_reservado(h)
+    h.pop("comentarios", None)
+    _exigir(h, CLAVES_HALLAZGO)
+    _validar_comunes(h)
+    if not _ID_TEST.match(h["test"]):
+        raise ErrorRegistro(f"{h['archivo']}: test {h['test']!r} no tiene la forma EJE-00")
+    _validar_referencias(h)
     if h["estado"] == "aceptado":
         _exigir(h, ("aceptado_por", "aceptado_hasta", "motivo"))
     return h
@@ -259,6 +337,31 @@ def leer_hallazgos(carpeta: Path) -> list[dict]:
         h["nivel"] = nivel(h["riesgo"])
         hallazgos.append(h)
     return hallazgos
+
+
+def reservados(hallazgos: list[dict]) -> int:
+    """Cuántos hallazgos son fichas reservadas."""
+    return sum(1 for h in hallazgos if es_reservado(h))
+
+
+def exigir_registro_privado(hallazgos: list[dict], reservado_desde) -> None:
+    """Regla de un proyecto con `registro_privado: si` (cierra por la negativa):
+    ningún hallazgo `abierto` sin reservar, y ninguno encontrado desde
+    `reservado_desde` que no esté verificado ni reservado. Lo ya verificado
+    puede tener su detalle a la vista. El mensaje nombra el archivo, nunca el
+    contenido."""
+    desde = a_fecha(reservado_desde)
+    for h in hallazgos:
+        if es_reservado(h):
+            continue
+        if h["estado"] == "abierto":
+            raise ErrorRegistro(
+                f"{h['archivo']}: el proyecto declara registro_privado y un hallazgo abierto "
+                f"tiene que ser una ficha reservada (reservado: si, sin detalle)")
+        if a_fecha(h["encontrado"]) >= desde and h["estado"] != "verificado":
+            raise ErrorRegistro(
+                f"{h['archivo']}: encontrado desde {desde.isoformat()} (reservado_desde) y sin verificar: "
+                f"tiene que ser una ficha reservada")
 
 
 def explotacion_activa(h: dict) -> bool:
@@ -466,8 +569,11 @@ def leer_mapa(carpeta: Path) -> dict | None:
 
 
 def leer_configuracion(carpeta: Path) -> dict:
-    """La cabecera de `configuracion.md`. La única clave que el motor usa es
-    `plazos_desde` (opcional): desde cuándo rigen los plazos en el proyecto."""
+    """La cabecera de `configuracion.md`. Claves que el motor usa, todas
+    opcionales: `plazos_desde` (desde cuándo rigen los plazos en el proyecto),
+    `registro_privado: si|no` (el detalle de lo no verificado vive en un
+    registro privado y acá solo hay fichas reservadas) y `reservado_desde`
+    (fecha desde la que rige esa regla; obligatoria con `registro_privado: si`)."""
     ruta = carpeta / "configuracion.md"
     cfg = leer_archivo(ruta) if ruta.is_file() else {}
     desde = cfg.get("plazos_desde") or None
@@ -476,13 +582,28 @@ def leer_configuracion(carpeta: Path) -> dict:
             a_fecha(desde)
         except ErrorRegistro as e:
             raise ErrorRegistro(f"configuracion.md: plazos_desde: {e}") from None
-    return {"plazos_desde": desde}
+    privado = cfg.get("registro_privado", "no") or "no"
+    if privado not in ("si", "no"):
+        raise ErrorRegistro(f"configuracion.md: registro_privado tiene que ser 'si' o 'no', no {privado!r}")
+    reservado_desde = cfg.get("reservado_desde") or None
+    if reservado_desde:
+        try:
+            a_fecha(reservado_desde)
+        except ErrorRegistro as e:
+            raise ErrorRegistro(f"configuracion.md: reservado_desde: {e}") from None
+    if privado == "si" and not reservado_desde:
+        raise ErrorRegistro("configuracion.md: registro_privado: si exige reservado_desde con una fecha AAAA-MM-DD")
+    return {"plazos_desde": desde, "registro_privado": privado == "si",
+            "reservado_desde": reservado_desde}
 
 
 def estado_proyecto(nombre: str) -> dict:
     """Todo lo que la página de avance necesita, en un solo dict."""
     carpeta = carpeta_proyecto(nombre)
+    configuracion = leer_configuracion(carpeta)
     hallazgos = leer_hallazgos(carpeta / "hallazgos")
+    if configuracion["registro_privado"]:
+        exigir_registro_privado(hallazgos, configuracion["reservado_desde"])
     corridas = leer_corridas(carpeta / "corridas")
     # Un mapa que no se puede leer no tumba el tablero: se anota el motivo y el
     # criterio `mapa_vigente` queda en no cumple. El resto del registro sí
@@ -502,7 +623,7 @@ def estado_proyecto(nombre: str) -> dict:
         "corridas": corridas,
         "ultimo_por_test": ultimo_resultado_por_test(corridas),
         "ultima_corrida_por_eje": ultima_corrida_por_eje(corridas),
-        "configuracion": leer_configuracion(carpeta),
+        "configuracion": configuracion,
         "mapa": mapa,
         "mapa_error": mapa_error,
     }

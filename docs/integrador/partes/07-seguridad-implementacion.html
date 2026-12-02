@@ -53,15 +53,15 @@
     <div class="cifra"><b>4</b><span>abiertos</span></div>
     <div class="cifra"><b>3</b><span>aceptados con motivo</span></div>
   </div>
-  <p>De los cuatro hallazgos Críticos que hubo, tres están verificados (secreto de sesión, clave de plataforma, identidad sin firmar); queda el de las claves semilla. Lo que <b>todavía bloquea</b> la salida a producción:</p>
+  <p>De los cuatro hallazgos Críticos que hubo, tres están verificados (secreto de sesión, clave de plataforma, identidad sin firmar); queda uno abierto. Lo que <b>todavía bloquea</b> la salida a producción:</p>
   <div class="tabla-cont"><table class="tabla">
     <thead><tr><th>Hallazgo</th><th>Nivel</th><th>Estado</th><th>Qué falta</th></tr></thead>
     <tbody>
-      <tr><td>H-0019 · Claves semilla de los dos superadmin de plataforma, en el repositorio</td><td>Crítico (20)</td><td><span class="chip rojo">Abierto</span></td><td>Que cada titular cambie la clave en su primer ingreso o se la restablezca en Pruebas y Demo.</td></tr>
+      <tr><td>H-0019 · Hallazgo reservado (identidad y sesiones)</td><td>Crítico (20)</td><td><span class="chip rojo">Abierto</span></td><td>El detalle de lo que no está verificado se guarda en un registro privado.</td></tr>
       <tr><td>H-0008 · Los logins no tenían límite de intentos</td><td>Alto (12)</td><td><span class="chip ambar">En corrección</span></td><td>Hay freno por IP (10 fallos, 60 s), pero la IP puede falsificarse: el freno robusto es el perímetro, que no está operativo (<a href="#cap-6-infra">6.4</a>).</td></tr>
     </tbody></table></div>
   <p>El último en cerrarse fue H-0020 (CUIL/CUIT con dígito verificador inválido): las altas exigen el módulo 11 y Pruebas y Demo quedaron regularizadas.</p>
-  <p>Los otros cuatro abiertos son de riesgo bajo o medio: firma de cookie truncada a 128 bits (H-0010), sesiones no revocables antes de 15 minutos (H-0012) y endpoint público de versión con CORS abierto (H-0018); además, entre los en corrección, dependencias con vulnerabilidades y cabeceras de seguridad parciales. Faltan pruebas de carga y abuso, backups restaurados y la iteración 2 (entradas y XSS, IA, observabilidad, ley).</p>
+  <p>Los otros abiertos son de riesgo bajo o medio (H-0010, H-0012 y H-0018, reservados); además, entre los en corrección, dependencias con vulnerabilidades y cabeceras de seguridad parciales. Faltan pruebas de carga y abuso, backups restaurados y la iteración 2 (entradas y XSS, IA, observabilidad, ley).</p>
   <div class="nota regla"><span class="rot">Aceptados con motivo</span><p>La pestaña transitoria de plataforma que cambia claves (H-0011, durante las pruebas), un CUIL en un registro de errores (H-0013, es dato público) y que el registro revele si un CUIL está afiliado (H-0022, inherente al diseño; lo encarecen captcha y freno).</p></div>
 
 
