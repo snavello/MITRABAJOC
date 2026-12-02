@@ -18,6 +18,7 @@ Cubre:
 Correr con: .venv/Scripts/python.exe -m pytest test_registro_panel.py -q
 """
 import os
+import documentos_muestra
 import re
 
 os.environ["PLATAFORMA_PASSWORD"] = "test-plataforma"
@@ -171,7 +172,7 @@ def _leer(cuil_sesion, recibo):
     main.extraer = fake
     try:
         return _afiliado(cuil_sesion).post(
-            "/api/leer", files={"archivo": ("recibo.png", b"contenido-fake", "image/png")})
+            "/api/leer", files={"archivo": ("recibo.png", documentos_muestra.png(), "image/png")})
     finally:
         main.extraer = original
 

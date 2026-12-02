@@ -979,14 +979,23 @@ def _conocidos_trabajador(cuil: str):
 
 
 def _exigir_imagen_manejable(contenido: bytes, content_type: str) -> None:
-    """Rechaza con 400 (E-IMAGEN-01) una imagen con más píxeles de los que el
+    """Rechaza con 400 un archivo que no es una foto JPG, PNG o WEBP ni un PDF
+    (E-IMAGEN-02, por su contenido, no por el tipo declarado) y, con E-IMAGEN-01,
+    una imagen con más píxeles de los que el
     servidor puede abrir, mirando solo la cabecera: no se decodifica nada. Va
     ANTES de cualquier otro trabajo con el archivo, en el modo que sea (con el
     enmascarado apagado la imagen no se abre acá, pero la IA y el diagnóstico sí
     la miran). El OOM de Pruebas del 2026-11-06 fue una foto de celular; una
     imagen absurda no puede tumbar la instancia entera."""
     try:
-        lectores.exigir_tamano_razonable(contenido, content_type or "")
+        tipo = imagenes.tipo_de_documento(contenido)
+    except imagenes.FormatoNoAdmitido:
+        raise ErrorApp("E-IMAGEN-02")
+    except imagenes.DecompressionBombError:
+        raise ErrorApp("E-IMAGEN-01")
+    try:
+        # Se mira por lo que el archivo ES, no por lo que declaró el cliente.
+        lectores.exigir_tamano_razonable(contenido, "application/pdf" if tipo == "pdf" else "image/")
     except lectores.ImagenDemasiadoGrande as e:
         raise ErrorApp("E-IMAGEN-01", f"(Mide {str(e).removeprefix('mide ')}.)")
 
@@ -7162,6 +7171,8 @@ async def plataforma_probar_modelos(request: Request,
     leer = extraer_aportes if tipo == "aportes" else extraer
     try:
         imagen = await run_in_threadpool(preparar_imagen, contenido, archivo.content_type)
+    except imagenes.FormatoNoAdmitido:
+        raise ErrorApp("E-IMAGEN-02")
     except Exception as e:
         # Un PDF ilegible falla acá, antes de gastar un solo crédito.
         print(f"[banco de pruebas] no se pudo preparar el archivo: {type(e).__name__}: {e}")
@@ -12320,6 +12331,8 @@ async def _laboratorio_correr(request: Request, archivo: UploadFile, tipo: str, 
         raise HTTPException(422, "El archivo pasa de 10 MB.")
     try:
         imagen = await run_in_threadpool(preparar_imagen, contenido, archivo.content_type)
+    except imagenes.FormatoNoAdmitido:
+        raise ErrorApp("E-IMAGEN-02")
     except Exception as e:
         print(f"[laboratorio] no se pudo preparar el archivo: {type(e).__name__}: {e}")
         raise HTTPException(422, "No se pudo abrir el archivo. ¿Es una imagen o un PDF?")
@@ -14129,7 +14142,7 @@ async def _xsii_ensayo_recibos(request: Request, pid: int, codigo: str, actor):
     try:
         recibo, error = await _leer_recibo_de_muestra(contenido, tipo, _conocidos_de_muestra(sid), sid)
     except ErrorApp as e:                             # imagen imposible de abrir: no es un error del pedido
-        if e.codigo != "E-IMAGEN-01":
+        if e.codigo not in ("E-IMAGEN-01", "E-IMAGEN-02"):
             raise
         recibo, error = None, e
     if error is not None:

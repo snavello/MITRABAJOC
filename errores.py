@@ -41,6 +41,11 @@ MENSAJES = {
     "E-IMAGEN-01": (400, "La imagen es demasiado grande para procesarla. Usá una de menor "
                          "resolución, o subí el PDF del documento."),
 
+    # El archivo no es una foto JPG, PNG o WEBP ni un PDF (se decide por su
+    # contenido). No dice "probá con otra foto": el problema es el formato.
+    "E-IMAGEN-02": (400, "Ese archivo no es una imagen JPG, PNG o WEBP ni un PDF. "
+                         "Subilo en uno de esos formatos."),
+
     # --- Verificación del recibo ------------------------------------------
     "E-RECIBO-03": (500, "No pudimos terminar de verificar este recibo. El recibo se "
                          "leyó bien: el problema está de nuestro lado."),

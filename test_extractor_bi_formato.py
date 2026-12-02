@@ -4,6 +4,7 @@ No llama a la API real: mockea extractor.client.messages.create con dos
 fixtures fijas (un recibo clásico y uno Anexo III) y valida el contrato del
 JSON de salida. Correr con: .venv/Scripts/python.exe -m pytest test_extractor_bi_formato.py -q
 """
+import documentos_muestra
 import json
 from types import SimpleNamespace
 
@@ -69,7 +70,7 @@ def _run_extraer_con_mock(payload: dict) -> dict:
     original = extractor.client.messages.create
     extractor.client.messages.create = lambda **kw: _mock_response(payload)
     try:
-        datos, uso = extractor.extraer(b"fake-bytes", "image/png")
+        datos, uso = extractor.extraer(documentos_muestra.png(), "image/png")
         assert uso["modelo"] == "claude-sonnet-4-6", uso
         assert (uso["tokens_entrada"], uso["tokens_salida"]) == (1234, 567), uso
         assert uso["duracion_ms"] >= 0, uso

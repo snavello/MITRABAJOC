@@ -92,6 +92,40 @@ def abrir_imagen(datos: bytes, formatos=FORMATOS_PERMITIDOS) -> Image.Image:
     return Image.open(BytesIO(datos), formats=list(formatos))
 
 
+DecompressionBombError = Image.DecompressionBombError
+
+
+class FormatoNoAdmitido(ValueError):
+    """El archivo no es una foto JPG, PNG o WEBP ni un PDF."""
+
+
+_TIPO_DE_FORMATO = {"JPEG": "jpeg", "PNG": "png", "WEBP": "webp"}
+MIME_DE_TIPO = {"pdf": "application/pdf", "jpeg": "image/jpeg", "png": "image/png",
+                "webp": "image/webp"}
+_VENTANA_PDF = 1024        # lo que tolera poppler / pdfium antes de "%PDF-"
+
+
+def tipo_de_documento(datos: bytes) -> str:
+    """El tipo de un documento que va a leer la IA, decidido por su CONTENIDO
+    (nunca por lo que declara el cliente): "pdf", "jpeg", "png" o "webp".
+    Mira solo la cabecera, sin decodificar. Cualquier otra cosa (TIFF, BMP, GIF,
+    HEIC, SVG, texto, vacío, un JPEG de variante no admitida) levanta
+    FormatoNoAdmitido. Una imagen con más píxeles de los que Pillow tolera
+    levanta Image.DecompressionBombError tal cual."""
+    # Primero la imagen: una foto válida con la marca de un PDF en sus metadatos
+    # (un comentario, un texto) sigue siendo una foto.
+    try:
+        with abrir_imagen(datos, FORMATOS_FOTO) as img:
+            return _TIPO_DE_FORMATO[img.format]
+    except Image.DecompressionBombError:
+        raise
+    except Exception:
+        pass
+    if b"%PDF-" in datos[:_VENTANA_PDF]:
+        return "pdf"
+    raise FormatoNoAdmitido("formato no admitido")
+
+
 # lado: tope del lado mayor en px; calidad: webp; svg: si admite SVG.
 PERFILES = {
     "logo":        {"lado": 512,  "calidad": 85, "svg": True},

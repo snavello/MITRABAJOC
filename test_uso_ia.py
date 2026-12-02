@@ -5,6 +5,7 @@ sindicato -- y se puede ver/filtrar desde /plataforma.
 Correr con: .venv/Scripts/python.exe -m pytest test_uso_ia.py -q
 """
 import os
+import documentos_muestra
 from types import SimpleNamespace
 
 os.environ["PLATAFORMA_PASSWORD"] = "test-plataforma"
@@ -68,7 +69,7 @@ def test_api_leer_registra_uso_real(monkeypatch):
     original = extractor.client.messages.create
     extractor.client.messages.create = lambda **kw: _mock_msg(recibo_json, 2000, 400)
     try:
-        r = trab_client.post("/api/leer", files={"archivo": ("recibo.png", b"fake", "image/png")})
+        r = trab_client.post("/api/leer", files={"archivo": ("recibo.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -90,7 +91,7 @@ def test_confianza_baja_igual_registra_el_gasto():
     extractor.client.messages.create = lambda **kw: _mock_msg(recibo_json, 111, 22)
     antes = len(db.uso_ia_listado())
     try:
-        r = trab_client.post("/api/leer", files={"archivo": ("recibo.png", b"fake", "image/png")})
+        r = trab_client.post("/api/leer", files={"archivo": ("recibo.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 422
@@ -108,7 +109,7 @@ def test_admin_aprender_registra_tipo_aprendizaje(monkeypatch):
     original = extractor.client.messages.create
     extractor.client.messages.create = lambda **kw: _mock_msg(recibo_json, 800, 150)
     try:
-        r = admin_client.post("/admin/aprender", files={"archivos": ("r.png", b"fake", "image/png")})
+        r = admin_client.post("/admin/aprender", files={"archivos": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text

@@ -14,6 +14,7 @@ Lo que se verifica acá, en orden de importancia:
 Correr con: .venv/Scripts/python.exe -m pytest test_precios_ia.py -q
 """
 import json
+import documentos_muestra
 import os
 from types import SimpleNamespace
 
@@ -169,7 +170,7 @@ def test_una_lectura_de_mock_no_aporta_ni_costo_ni_tiempo():
 def test_el_extractor_en_mock_no_inventa_una_duracion(monkeypatch):
     monkeypatch.setenv("MOCK_EXTRACTOR", "1")
     monkeypatch.setenv("MOCK_EXTRACTOR_LATENCIA", "0")
-    _, uso = extractor.extraer(b"x", "image/png")
+    _, uso = extractor.extraer(documentos_muestra.png(), "image/png")
     assert uso == {"modelo": "mock", "tokens_entrada": 0, "tokens_salida": 0, "tokens_cache_lectura": 0,
                    "tokens_cache_escritura": 0, "duracion_ms": 0}
 
@@ -194,7 +195,7 @@ def test_api_leer_usa_el_modelo_que_eligio_plataforma():
     extractor.client.messages.create = lambda **kw: (pedidos.append(kw["model"]),
                                                      _mock_msg(RECIBO, 3333, 111))[1]
     try:
-        r = trab_client.post("/api/leer", files={"archivo": ("r.png", b"fake", "image/png")})
+        r = trab_client.post("/api/leer", files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
         db.set_modelos_ia({"recibos": extractor.MODELO})
@@ -344,7 +345,7 @@ def test_el_banco_de_pruebas_devuelve_la_comparacion_por_linea():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -364,7 +365,7 @@ def test_un_comprobante_de_arca_no_trae_comparacion_por_linea():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "aportes", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("a.png", b"fake", "image/png")})
+            files={"archivo": ("a.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -385,7 +386,7 @@ def test_banco_de_pruebas_compara_dos_modelos_y_registra_el_gasto():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
 
@@ -416,7 +417,7 @@ def test_banco_de_pruebas_no_tumba_la_comparacion_si_un_modelo_falla():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -472,7 +473,7 @@ def test_un_archivo_ilegible_no_gasta_un_credito():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("roto.pdf", b"no-soy-un-pdf", "application/pdf")})
+            files={"archivo": ("roto.pdf", b"%PDF-1.4 roto", "application/pdf")})
     finally:
         extractor._imagen_desde_pdf = original_pdf
         extractor.client.messages.create = original_api
@@ -496,7 +497,7 @@ def test_una_respuesta_cortada_se_explica_y_no_se_pierde_lo_que_costo():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-opus-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
 
@@ -524,7 +525,7 @@ def test_el_esfuerzo_bajo_va_solo_a_los_modelos_que_razonan():
             data={"tipo": "recibo",
                   "modelos": ["claude-opus-5", "claude-sonnet-5",
                               "claude-sonnet-4-6", "claude-haiku-4-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -563,7 +564,7 @@ def test_los_modelos_nuevos_van_con_esfuerzo_bajo():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": nuevos},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -587,7 +588,7 @@ def test_una_lectura_declinada_se_explica_como_tal():
         r = plataforma_client.post(
             "/plataforma/probar-modelos",
             data={"tipo": "recibo", "modelos": ["claude-opus-5-5"]},
-            files={"archivo": ("r.png", b"fake", "image/png")})
+            files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     finally:
         extractor.client.messages.create = original
     assert r.status_code == 200, r.text
@@ -601,18 +602,18 @@ def test_una_lectura_declinada_se_explica_como_tal():
 def test_banco_de_pruebas_rechaza_lo_que_no_es_del_catalogo():
     r = plataforma_client.post("/plataforma/probar-modelos",
                                data={"tipo": "recibo", "modelos": ["gpt-lo-que-sea"]},
-                               files={"archivo": ("r.png", b"fake", "image/png")})
+                               files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     assert r.status_code == 422
     r = plataforma_client.post("/plataforma/probar-modelos",
                                data={"tipo": "otra-cosa", "modelos": ["claude-haiku-4-5"]},
-                               files={"archivo": ("r.png", b"fake", "image/png")})
+                               files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     assert r.status_code == 422
 
 
 def test_el_banco_de_pruebas_es_solo_de_plataforma():
     r = anonimo.post("/plataforma/probar-modelos",
                      data={"tipo": "recibo", "modelos": ["claude-haiku-4-5"]},
-                     files={"archivo": ("r.png", b"fake", "image/png")})
+                     files={"archivo": ("r.png", documentos_muestra.png(), "image/png")})
     assert r.status_code == 403
 
 

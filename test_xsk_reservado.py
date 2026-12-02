@@ -232,16 +232,24 @@ def test_la_pagina_explica_lo_reservado_una_sola_vez_y_escapa_lo_que_dibuja():
 
 # --- El registro real del repositorio (público) -------------------------------------
 
+# Las del primer registro reservado. La lista crece con cada hallazgo nuevo: lo que se
+# exige es que estas sigan estando y que TODA ficha reservada cumpla la forma.
 RESERVADAS = {"H-0010", "H-0012", "H-0018", "H-0019"} | {f"H-{n:04d}" for n in range(24, 38)}
+ANTERIORES = {"H-0010", "H-0012", "H-0018", "H-0019"}
 
 
-def test_el_registro_real_tiene_18_fichas_reservadas_y_se_lee_sin_error():
+def _reservadas_reales():
+    return {h["id"] for h in r.estado_proyecto("mitrabajo")["hallazgos"] if r.es_reservado(h)}
+
+
+def test_el_registro_real_tiene_sus_fichas_reservadas_y_se_lee_sin_error():
     est = r.estado_proyecto("mitrabajo")
     assert est["configuracion"]["registro_privado"] is True
     assert est["configuracion"]["reservado_desde"] == "2026-12-01"
-    assert {h["id"] for h in est["hallazgos"] if r.es_reservado(h)} == RESERVADAS
+    reales = _reservadas_reales()
+    assert RESERVADAS <= reales
     d = tab.tablero("mitrabajo", "2026-12-02")
-    assert d["reservados"] == 18
+    assert d["reservados"] == len(reales)
     for h in d["hallazgos"]:
         if h["reservado"]:
             assert h["titulo"].startswith("Hallazgo reservado · ")
@@ -260,7 +268,7 @@ def test_ninguna_ficha_reservada_del_registro_real_lleva_cuerpo_ni_claves_de_mas
         extras = set(h) - permitidas - set(r.CLAVES_INTERNAS)
         assert not extras, f"{f.name}: claves de más {sorted(extras)}"
         assert len(f.read_text(encoding="utf-8").splitlines()) <= len(permitidas) + 2, f.name
-    assert vistas == 18
+    assert vistas == len(_reservadas_reales()) >= len(RESERVADAS)
 
 
 def test_ningun_hallazgo_abierto_del_registro_real_lleva_cuerpo():
@@ -276,5 +284,5 @@ def test_ninguna_corrida_publica_nombra_un_hallazgo_reservado_nuevo():
     """Las corridas con resultados que fallan no se publican en un proyecto con registro privado."""
     for f in (PROY / "corridas").glob("*.md"):
         texto = f.read_text(encoding="utf-8")
-        for ident in sorted(RESERVADAS - {"H-0010", "H-0012", "H-0018", "H-0019"}):
+        for ident in sorted(_reservadas_reales() - ANTERIORES):
             assert ident not in texto, (f.name, ident)
