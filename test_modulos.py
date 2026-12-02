@@ -7,6 +7,7 @@ arme el request a mano sin pasar por la UI.
 Correr con: .venv/Scripts/python.exe -m pytest test_modulos.py -q
 """
 import os
+import documentos_muestra
 
 os.environ["PLATAFORMA_PASSWORD"] = "test-plataforma"
 
@@ -228,7 +229,7 @@ def test_ruta_beneficio_bloqueada_403_con_modulo_apagado():
 
 def test_ruta_aprender_bloqueada_403_con_modulo_apagado():
     c = _admin_client("20222222220", "noticias-demo")  # sindicato "solo noticias" -- sin recibos
-    r = c.post("/admin/aprender", files={"archivos": ("recibo.png", b"fake", "image/png")})
+    r = c.post("/admin/aprender", files={"archivos": ("recibo.png", documentos_muestra.png(), "image/png")})
     assert r.status_code == 403
     print("OK  test_ruta_aprender_bloqueada_403_con_modulo_apagado")
 

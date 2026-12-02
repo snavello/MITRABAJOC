@@ -12024,3 +12024,32 @@ El repositorio es público y lo no verificado no se detalla acá (K2 de
 - **Aceptaciones con fecha**: las tres que decían «revisable» o «antes de
   producción» pasan a fecha firme, y el criterio de salida «aceptados
   vigentes» del tablero queda en cumple.
+
+## Solo se lee lo que se reconoce (2026-12-02, Trabajador 0.64.04, Admin 0.81.06, Plataforma 0.92.03)
+
+Todo documento que una persona sube para que lo lea un modelo se reconoce por su
+contenido antes de cualquier otro trabajo: `imagenes.tipo_de_documento` mira solo la
+cabecera y devuelve `pdf`, `jpeg`, `png` o `webp` (los formatos de `imagenes.FORMATOS_FOTO`
+con la misma regla de variantes de JPEG, y `%PDF-` dentro de los primeros 1.024 bytes, como
+tolera el lector de PDF); cualquier otra cosa levanta `FormatoNoAdmitido`.
+
+- **Rechazo temprano**: `main._exigir_imagen_manejable` (primer paso de `_preparar_para_ia`,
+  antes del `if modo == "apagado"`) da `E-IMAGEN-02` (400, «Ese archivo no es una imagen JPG,
+  PNG o WEBP ni un PDF…»). El tamaño se mira por lo que el archivo ES: una imagen admitida
+  y enorme sigue dando `E-IMAGEN-01`.
+- **Segunda barrera**: `extractor.preparar_imagen` usa la misma función, y el tipo de medio
+  que viaja sale del formato detectado; `preparacion.preparar` también normaliza el tipo. Una
+  ruta que se olvide del primer paso tampoco puede codificar un formato no admitido.
+- **Rutas**: `/api/leer`, `/api/aportes`, Aprendizaje del panel y la tarea asistida de XSII
+  (ambos por `_leer_recibo_de_muestra`), recibo de la Afiliación de prueba, Calculadora
+  bancaria (`E-IMAGEN-02`), y el banco de pruebas de `/plataforma` y el Laboratorio de
+  modelos (que antes daban 422 genérico; ahora `E-IMAGEN-02`, antes de gastar nada).
+- **Pruebas**: `documentos_muestra.py` genera archivos mínimos válidos (los tests que subían
+  relleno pasaron a usarlo). `test_formato_lectura.py` recorre cada ruta con la IA simulada y
+  cuenta llamadas, en los tres modos y con `MOCK_EXTRACTOR=1`, y vigila con `ast` que ninguna
+  función nueva codifique bytes a base64 sin estar revisada.
+- **Orden del reconocimiento**: primero se prueba si es una imagen admitida y recién después
+  se busca la marca de PDF, así una foto válida que trae esa marca en sus metadatos se lee
+  como foto. `test_formato_lectura_qa.py` (revisión independiente) cruza unos 45 archivos de
+  otros tipos con tres tipos declarados y los tres modos, por cada ruta de lectura, y exige
+  que lo que recibe un modelo sea siempre JPG, PNG o WEBP con su tipo real.

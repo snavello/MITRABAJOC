@@ -8,6 +8,7 @@ Correr con: .venv/Scripts/python.exe -m pytest test_semaforo_persistente.py -q
 
 
 import db
+import documentos_muestra
 import auth
 from db import Sindicato, Trabajador
 import main
@@ -97,7 +98,7 @@ def test_api_aportes_persiste_al_calcular(monkeypatch):
         return datos, {"modelo": "claude-sonnet-4-6", "tokens_entrada": 100,
                        "tokens_salida": 50, "duracion_ms": 1200}
     monkeypatch.setattr(m, "extraer_aportes", fake_extraer)
-    r = client.post("/api/aportes", files={"archivo": ("captura.png", b"fake", "image/png")})
+    r = client.post("/api/aportes", files={"archivo": ("captura.png", documentos_muestra.png(), "image/png")})
     assert r.status_code == 200
     guardado = db.semaforo_guardado("20111111119", SID)
     assert guardado["color"] == "amarillo"  # hay un parcial, ningún malo

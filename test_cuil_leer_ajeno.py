@@ -15,6 +15,7 @@ la ruta es el contenido.
 Correr con: .venv/Scripts/python.exe -m pytest test_cuil_leer_ajeno.py -q
 """
 import os
+import documentos_muestra
 
 os.environ["PLATAFORMA_PASSWORD"] = "test-plataforma"
 
@@ -67,7 +68,7 @@ def _leer(recibo):
     main.extraer = _mockear(recibo)
     try:
         return client.post("/api/leer",
-                           files={"archivo": ("recibo.png", b"contenido-fake", "image/png")})
+                           files={"archivo": ("recibo.png", documentos_muestra.png(), "image/png")})
     finally:
         main.extraer = original
 
@@ -156,7 +157,7 @@ def _leer_aportes(datos):
     main.extraer_aportes = fake
     try:
         return client.post("/api/aportes",
-                           files={"archivo": ("arca.png", b"contenido-fake", "image/png")})
+                           files={"archivo": ("arca.png", documentos_muestra.png(), "image/png")})
     finally:
         main.extraer_aportes = original
 

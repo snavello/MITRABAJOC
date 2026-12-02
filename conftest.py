@@ -126,3 +126,29 @@ def _reset_limitadores_en_memoria():
             if isinstance(d, dict):
                 d.clear()
     yield
+
+
+@pytest.fixture
+def pdf_dibujable(monkeypatch):
+    """Un PDF de muestra se puede pasar a imagen aunque no esté poppler.
+
+    `extractor._imagen_desde_pdf` usa pdf2image, que necesita poppler (un
+    programa del sistema): está en Render y en una PC con la app, pero no en el
+    servidor del CI. Donde falta, la página la dibuja PDFium, que viene con las
+    dependencias de Python. Con esto se prueba el recorrido del documento, no el
+    lector de PDF. Donde poppler está, no cambia nada."""
+    import shutil
+    if shutil.which("pdftoppm"):
+        return
+    import base64
+    import io
+
+    import extractor
+    import lectores
+
+    def con_pdfium(contenido: bytes):
+        pagina = lectores.imagen_pdf(contenido, 0)
+        buf = io.BytesIO()
+        pagina.save(buf, format="PNG")
+        return base64.standard_b64encode(buf.getvalue()).decode(), "image/png"
+    monkeypatch.setattr(extractor, "_imagen_desde_pdf", con_pdfium)

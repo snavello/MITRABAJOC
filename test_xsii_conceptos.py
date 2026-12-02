@@ -12,6 +12,7 @@ Tres cosas:
 Correr con: python -m pytest test_xsii_conceptos.py -q
 """
 import os
+import documentos_muestra
 
 os.environ["ENTORNO"] = "pruebas"
 os.environ["PIN_ENTORNOS"] = "13572468"
@@ -233,13 +234,15 @@ def test_las_dos_rutas_del_panel_siguen_dando_lo_mismo(monkeypatch):
     c = _admin_de(sid)
     por_contenido = {b"r1": ESCENARIOS["con_empleador_y_universal"][0], b"r2": ESCENARIOS["uno_generico"][0],
                      b"r3": ESCENARIOS["con_empleador_y_universal"][0]}
+    marca = documentos_muestra.marca_de
 
     def leer(contenido, tipo, modelo=None, **kw):
-        if contenido == b"roto":
+        if marca(contenido) == b"roto":
             raise RuntimeError("la API se cayó")
-        return copy.deepcopy(por_contenido[contenido]), dict(USO)
+        return copy.deepcopy(por_contenido[marca(contenido)]), dict(USO)
     monkeypatch.setattr(main, "extraer", leer)
-    files = [("archivos", (f"{k.decode()}.png", k, "image/png")) for k in (b"r1", b"r2", b"roto", b"r3")]
+    files = [("archivos", (f"{k.decode()}.png", documentos_muestra.png_marcado(k), "image/png"))
+             for k in (b"r1", b"r2", b"roto", b"r3")]
     r = c.post("/admin/aprender", files=files)
     assert r.status_code == 200, r.text
     actuales = db.conceptos_como_dicts(sid)
@@ -391,7 +394,8 @@ def _mundo_listo():
     return pid, sid, eq
 
 
-def _leer(eq, pid, contenido=b"recibo-mock", nombre="recibo1.png", tipo="image/png"):
+def _leer(eq, pid, contenido=None, nombre="recibo1.png", tipo="image/png"):
+    contenido = documentos_muestra.png() if contenido is None else contenido
     return eq.post(_url(pid, "ensayo"), files={"archivo": (nombre, contenido, tipo)})
 
 

@@ -11,6 +11,7 @@ no, se corre por la vieja y por la ruta real y se compara.
 Correr con: python -m pytest test_xsii_bloque4b_qa.py -q
 """
 import os
+import documentos_muestra
 
 os.environ["ENTORNO"] = "pruebas"
 os.environ["PIN_ENTORNOS"] = "13572468"
@@ -221,14 +222,14 @@ def test_aprender_da_lo_mismo_que_la_logica_anterior_con_muchas_listas_raras(mon
         recibos = [_azar_recibo(azar) for _ in range(azar.randint(1, 4))]
         por_contenido = {f"r{i}".encode(): r for i, r in enumerate(recibos)}
         monkeypatch.setattr(main, "extraer", lambda contenido, tipo, modelo=None, **kw:
-                            (copy.deepcopy(por_contenido[contenido]), dict(USO)))
+                            (copy.deepcopy(por_contenido[documentos_muestra.marca_de(contenido)]), dict(USO)))
         actuales = db.conceptos_como_dicts(sid)
         try:
             esperado = {"leidos": len(recibos), "fallidos": 0, **_viejo_aprender(actuales, copy.deepcopy(recibos))}
             esperado = json.loads(json.dumps(esperado))
         except Exception as e:        # noqa: BLE001 - lo viejo se caía: lo nuevo también tiene que caerse igual
             esperado = type(e)
-        files = [("archivos", (f"{k.decode()}.png", k, "image/png")) for k in por_contenido]
+        files = [("archivos", (f"{k.decode()}.png", documentos_muestra.png_marcado(k), "image/png")) for k in por_contenido]
         r = _panel_post(c, "/admin/aprender", files=files)
         corridas += 1
         if esperado is dict or isinstance(esperado, dict):
@@ -298,11 +299,11 @@ def test_la_lectura_de_un_recibo_de_muestra_no_cambio_el_registro_de_uso(monkeyp
     c = _admin_de(sid)
 
     def leer(contenido, tipo, modelo=None, **kw):
-        if contenido == b"corto":
+        if documentos_muestra.marca_de(contenido) == b"corto":
             raise extractor.ErrorLectura("cortada", dict(USO))
         return copy.deepcopy(_recibo(CUIT_A, [_linea("N1", "Nuevo", 5)])), dict(USO)
     monkeypatch.setattr(main, "extraer", leer)
-    files = [("archivos", (f"{i}.png", b"corto" if i == 3 else b"ok%d" % i, "image/png")) for i in range(4)]
+    files = [("archivos", (f"{i}.png", documentos_muestra.png_marcado(b"corto" if i == 3 else b"ok%d" % i), "image/png")) for i in range(4)]
     r = c.post("/admin/aprender", files=files)
     assert r.status_code == 200 and r.json()["leidos"] == 3 and r.json()["fallidos"] == 1
     assert len(_usos(sid)) == 4 and _usos(sid, "recibo") == []
@@ -501,7 +502,8 @@ def test_la_carga_solo_escribe_conceptos_y_un_movimiento(mundo):
 
 # =================================================================== ensayo hostil
 
-def _ensayo(eq, pid, contenido=b"recibo-mock", nombre="r.png", tipo="image/png", **kw):
+def _ensayo(eq, pid, contenido=None, nombre="r.png", tipo="image/png", **kw):
+    contenido = documentos_muestra.png() if contenido is None else contenido
     return eq.post(_url(pid, "ensayo"), files={"archivo": (nombre, contenido, tipo)}, **kw)
 
 
@@ -535,7 +537,7 @@ def test_ensayo_archivo_vacio_enorme_y_nombres_raros(malo):
     assert _usos(sid) == []
     for nombre in ["<script>alert(1)</script>.png", "../../etc/passwd.png", "..\\..\\x.pdf", "a" * 5000 + ".png",
                    "sin_extension", ".png", "x.PNG", "x.png\x00.exe", "x.exe.png", "\u202etxt.png", "%2e%2e/x.png", ""]:
-        r = _ensayo(c, pid, b"recibo", nombre, "image/png" if nombre else "")
+        r = _ensayo(c, pid, documentos_muestra.png(), nombre, "image/png" if nombre else "")
         assert r.status_code in (200, 400), (nombre, r.status_code, r.text[:200])
         if r.status_code == 200:
             n = r.json()["recibo"]["nombre"]
@@ -547,7 +549,7 @@ def test_ensayo_con_content_type_mentiroso_o_formato_que_no_sirve(malo):
     assert _ensayo(c, pid, b"MZ\x90\x00", "cosa.exe", "image/png").status_code == 400      # manda la extensión
     assert _ensayo(c, pid, b"%PDF-1.4", "recibo.pdf", "text/html").status_code == 200      # la extensión manda
     assert _ensayo(c, pid, b"x", "sinextension", "application/zip").status_code == 400
-    assert _ensayo(c, pid, b"x", "sinextension", "image/webp").status_code == 200
+    assert _ensayo(c, pid, documentos_muestra.webp(), "sinextension", "image/webp").status_code == 200
     assert _ensayo(c, pid, b"x", "x.svg", "image/svg+xml").status_code == 400
     assert _ensayo(c, pid, b"x", "x.gif", "image/gif").status_code == 400
 
@@ -561,8 +563,11 @@ def test_ensayo_no_imagen_con_extension_de_imagen_y_bomba_de_pixeles(malo, monke
     _con_ia(monkeypatch, falla=RuntimeError("no hay red"))
     for modo in ("apagado", "activo"):
         monkeypatch.setenv("ENMASCARADO", modo)
-        r = _ensayo(c, pid, b"esto no es una imagen", "foto.png")
+        r = _ensayo(c, pid, documentos_muestra.png(64)[:80], "foto.png")
         assert r.status_code == 200 and r.json()["recibo"]["leido"] is False, (modo, r.status_code, r.text[:200])
+        r = _ensayo(c, pid, b"esto no es una imagen", "foto.png")     # ni imagen ni PDF: no se lee y se dice por qué
+        assert r.status_code == 200 and r.json()["recibo"]["leido"] is False, (modo, r.status_code, r.text[:200])
+        assert "JPG" in r.json()["recibo"]["motivo"], r.json()["recibo"]["motivo"]
         r = _ensayo(c, pid, b"\x89PNG\r\n\x1a\n" + b"\x00" * 50, "foto.png")
         assert r.status_code in (200, 400), (modo, r.status_code, r.text[:200])
         from PIL import Image

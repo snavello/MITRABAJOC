@@ -728,6 +728,16 @@ alta los administradores y cómo ingresa la clave»):
   diagnóstico de Pruebas prendido). Las lecturas simultáneas por proceso tienen **cupo**
   (`LECTURA_CUPO`, 2; `LECTURA_ESPERA_S`, 45): el pedido espera su turno y solo pasado el
   tope contesta 503 `E-SERVIDOR-04`. `Preparado` no guarda imágenes PIL, solo bytes.
+  **Solo se lee una imagen JPG, PNG o WEBP o un PDF**: todo otro archivo (TIFF, BMP,
+  GIF, HEIC, SVG, texto, vacío, un JPEG de variante no admitida) se rechaza ANTES de
+  cualquier otro trabajo con `E-IMAGEN-02` (400) y no sale hacia ningún modelo. El tipo
+  sale del CONTENIDO (`imagenes.tipo_de_documento`, solo cabecera), nunca de lo que declara
+  el cliente, y el tipo de medio que recibe la IA es el detectado. Rige en los tres modos del
+  enmascarado y con `MOCK_EXTRACTOR=1`: lo aplica `main._exigir_imagen_manejable` en
+  `_preparar_para_ia` y, por si una ruta se olvida, `extractor.preparar_imagen` falla con
+  `FormatoNoAdmitido`. Una ruta nueva que mande un documento a un modelo pasa por una de las
+  dos; lo vigila `test_formato_lectura.py` (con `ast`). Los tests que suben un archivo usan
+  `documentos_muestra.py`, no relleno.
 
 - **Logos sin fondo blanco forzado**: un PNG con fondo transparente se ve
   transparente de verdad; si un sindicato quiere fondo de color, lo sube ya
@@ -987,7 +997,9 @@ alta los administradores y cómo ingresa la clave»):
   no está), **el recibo se analiza igual** y queda un registro para revisar
   después; si el cupo del OCR está lleno o se pasa de su tiempo máximo, no
   se espera: sale sin tapar y se registra. Se tolera la fuga eventual de un
-  CUIT o un nombre -- no se construye una jaula de acero. Lo que NO se
+  CUIT o un nombre -- no se construye una jaula de acero. Mejor esfuerzo es
+  para un documento admitido que no se pudo tapar: un formato no admitido no se analiza
+  ni sale (`E-IMAGEN-02`). Lo que NO se
   relaja es la verificación de pertenencia (un CUIL ajeno leído localmente
   corta como E-RECIBO-04): es seguridad, no enmascarado.
 
@@ -1370,7 +1382,7 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     eje. `configuracion.md` con `registro_privado: si` y `reservado_desde` hace
     que el motor rechace todo hallazgo abierto, o nuevo y sin verificar, que no
     sea ficha reservada; al quedar verificado el detalle vuelve acá.
-    `test_xsk_reservado.py` vigila el registro real (18 fichas, ninguna con
+    `test_xsk_reservado.py` vigila el registro real (toda ficha reservada, ninguna con
     cuerpo ni claves de más). El detalle vive en `snavello/colm3na-seguridad`.
     **Primer lote de arreglos** (2026-12-02, Trabajador 0.64.03, Admin
     0.81.05, Plataforma 0.91.02), cinco controles que quedan como regla:

@@ -359,6 +359,7 @@ def _correr_lecturas(monkeypatch, cuantas, cupo, espera_s="45", dura=0.25):
     import threading
     import time
     import preparacion
+    import documentos_muestra
 
     monkeypatch.setenv("LECTURA_CUPO", str(cupo))
     monkeypatch.setenv("LECTURA_ESPERA_S", espera_s)
@@ -379,7 +380,7 @@ def _correr_lecturas(monkeypatch, cuantas, cupo, espera_s="45", dura=0.25):
     monkeypatch.setattr(preparacion, "preparar", preparar_falso)
 
     async def todas():
-        pedidos = [main._preparar_para_ia(b"x", "application/pdf", None, None, "recibo") for _ in range(cuantas)]
+        pedidos = [main._preparar_para_ia(documentos_muestra.pdf(), "application/pdf", None, None, "recibo") for _ in range(cuantas)]
         return await asyncio.gather(*pedidos, return_exceptions=True)
 
     return estado, asyncio.run(todas())

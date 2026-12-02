@@ -17,6 +17,7 @@ import json
 import re
 import time
 import base64
+import imagenes
 from anthropic import Anthropic
 from dotenv import load_dotenv
 
@@ -196,7 +197,6 @@ Reglas para los campos nuevos:
 
 def _imagen_desde_pdf(contenido: bytes) -> tuple[str, str]:
     from pdf2image import convert_from_bytes
-    import imagenes
     # Solo la primera página: la IA recibe una sola, y sin `last_page` poppler
     # dibujaba TODAS a 150 dpi y las dejaba en la lista (un PDF de 30 páginas
     # eran cientos de MB). Y con el mismo tope de lado que la foto.
@@ -218,9 +218,13 @@ def preparar_imagen(contenido: bytes, content_type: str) -> tuple[str, str]:
     hacerlo una vez POR MODELO y en paralelo tumba un worker chico -- Pruebas
     corre en Starter, medio núcleo y 512 MB. Preparada una vez, las N
     llamadas comparten la misma cadena y solo esperan en la red."""
-    if content_type == "application/pdf":
+    # El tipo sale del contenido, no de `content_type` (que declara el cliente).
+    # Todo lo que no sea JPG, PNG, WEBP o PDF levanta FormatoNoAdmitido y no
+    # llega a codificarse.
+    tipo = imagenes.tipo_de_documento(contenido)
+    if tipo == "pdf":
         return _imagen_desde_pdf(contenido)
-    return base64.standard_b64encode(contenido).decode(), content_type  # image/jpeg, image/png
+    return base64.standard_b64encode(contenido).decode(), imagenes.MIME_DE_TIPO[tipo]
 
 
 def _uso(msg, modelo: str, ms: int) -> dict:
