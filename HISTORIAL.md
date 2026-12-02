@@ -12008,3 +12008,27 @@ El repositorio es público y lo no verificado no se detalla acá (K2 de
 - **Sesión que ya estaba abierta**: completar la cuenta exige una clave
   vigente. Con `clave_hash` vacío, la pantalla y el envío de «completar la
   cuenta» cierran la sesión y vuelven al ingreso (`main._sin_clave_vigente`).
+
+## Solo se lee lo que se reconoce (2026-12-02, Trabajador 0.64.04, Admin 0.81.06, Plataforma 0.92.03)
+
+Todo documento que una persona sube para que lo lea un modelo se reconoce por su
+contenido antes de cualquier otro trabajo: `imagenes.tipo_de_documento` mira solo la
+cabecera y devuelve `pdf`, `jpeg`, `png` o `webp` (los formatos de `imagenes.FORMATOS_FOTO`
+con la misma regla de variantes de JPEG, y `%PDF-` dentro de los primeros 1.024 bytes, como
+tolera el lector de PDF); cualquier otra cosa levanta `FormatoNoAdmitido`.
+
+- **Rechazo temprano**: `main._exigir_imagen_manejable` (primer paso de `_preparar_para_ia`,
+  antes del `if modo == "apagado"`) da `E-IMAGEN-02` (400, «Ese archivo no es una imagen JPG,
+  PNG o WEBP ni un PDF…»). El tamaño se mira por lo que el archivo ES: una imagen admitida
+  y enorme sigue dando `E-IMAGEN-01`.
+- **Segunda barrera**: `extractor.preparar_imagen` usa la misma función, y el tipo de medio
+  que viaja sale del formato detectado; `preparacion.preparar` también normaliza el tipo. Una
+  ruta que se olvide del primer paso tampoco puede codificar un formato no admitido.
+- **Rutas**: `/api/leer`, `/api/aportes`, Aprendizaje del panel y la tarea asistida de XSII
+  (ambos por `_leer_recibo_de_muestra`), recibo de la Afiliación de prueba, Calculadora
+  bancaria (`E-IMAGEN-02`), y el banco de pruebas de `/plataforma` y el Laboratorio de
+  modelos (que antes daban 422 genérico; ahora `E-IMAGEN-02`, antes de gastar nada).
+- **Pruebas**: `documentos_muestra.py` genera archivos mínimos válidos (los tests que subían
+  relleno pasaron a usarlo). `test_formato_lectura.py` recorre cada ruta con la IA simulada y
+  cuenta llamadas, en los tres modos y con `MOCK_EXTRACTOR=1`, y vigila con `ast` que ninguna
+  función nueva codifique bytes a base64 sin estar revisada.

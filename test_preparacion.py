@@ -89,16 +89,24 @@ def test_foto_sin_ocr_sigue_de_largo(monkeypatch):
     assert not p.tapado and p.imagen == (base64.standard_b64encode(contenido).decode(), "image/png")
 
 
+def png_truncado():
+    import documentos_muestra
+    return documentos_muestra.png(64)[:80]
+
+
 def test_archivo_roto_no_levanta():
     """Un archivo que no es imagen: el enmascarado anota el error y no corta;
     el que falla (con su código de siempre) es el extractor."""
-    p = preparacion.preparar(b"esto no es una imagen", "image/png", CONOCIDOS, "activo")
+    p = preparacion.preparar(png_truncado(), "image/png", CONOCIDOS, "activo")
     assert p.registro["motivo"].startswith("error:") and not p.tapado
 
 
 def test_tipo_no_soportado():
-    p = preparacion.preparar(b"x", "text/plain", CONOCIDOS, "activo")
-    assert p.registro["motivo"] == "tipo_no_soportado" and not p.tapado
+    """Un archivo que no es JPG, PNG, WEBP ni PDF no se prepara: levanta."""
+    import imagenes
+    for datos in (b"x", b"esto no es una imagen"):
+        with pytest.raises(imagenes.FormatoNoAdmitido):
+            preparacion.preparar(datos, "image/png", CONOCIDOS, "activo")
 
 
 def test_lo_aprendido_de_la_razon_social_no_se_tapa_en_la_tabla():

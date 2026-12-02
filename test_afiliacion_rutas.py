@@ -4,6 +4,7 @@ prueban aparte en test_afiliacion.py. Necesita Postgres (como las demás rutas).
 
 Correr con: python -m pytest test_afiliacion_rutas.py -q
 """
+import documentos_muestra
 import base64
 import io
 import os
@@ -39,7 +40,7 @@ def _con_plataforma(usuario="snavello"):
 
 def _archivos(dorso=False):
     f = {"selfie": ("s.jpg", JPG, "image/jpeg"), "frente": ("f.jpg", JPG, "image/jpeg"),
-         "recibo": ("r.jpg", JPG, "image/jpeg")}
+         "recibo": ("r.jpg", documentos_muestra.jpeg(), "image/jpeg")}
     if dorso:
         f["dorso"] = ("d.jpg", JPG, "image/jpeg")
     return f

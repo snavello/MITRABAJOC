@@ -4,6 +4,7 @@ y /admin/aprender sugiere el vínculo genérico por categoria_universal.
 Correr con: .venv/Scripts/python.exe -m pytest test_universales_rutas.py -q
 """
 import os
+import documentos_muestra
 
 os.environ["PLATAFORMA_PASSWORD"] = "test-plataforma"
 
@@ -69,7 +70,7 @@ def test_aprender_sugiere_generico_por_categoria_universal():
         recibo_mock, {"modelo": "claude-sonnet-4-6", "tokens_entrada": 100,
                       "tokens_salida": 50, "duracion_ms": 1200})
     try:
-        r = client.post("/admin/aprender", files={"archivos": ("recibo.png", b"fake", "image/png")})
+        r = client.post("/admin/aprender", files={"archivos": ("recibo.png", documentos_muestra.png(), "image/png")})
     finally:
         main.extraer = original
 

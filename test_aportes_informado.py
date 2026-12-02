@@ -11,6 +11,7 @@ No llama a la API real: mockea extractor.client.messages.create, mismo
 criterio que test_extractor_bi_formato.py.
 Correr con: .venv/Scripts/python.exe -m pytest test_aportes_informado.py -q
 """
+import documentos_muestra
 import json
 from types import SimpleNamespace
 
@@ -29,7 +30,7 @@ def _run_extraer_aportes_con_mock(payload: dict) -> dict:
     original = extractor.client.messages.create
     extractor.client.messages.create = lambda **kw: _mock_response(payload)
     try:
-        datos, uso = extractor.extraer_aportes(b"fake-bytes", "image/png")
+        datos, uso = extractor.extraer_aportes(documentos_muestra.png(), "image/png")
         return datos
     finally:
         extractor.client.messages.create = original

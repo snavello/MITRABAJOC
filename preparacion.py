@@ -105,11 +105,16 @@ def _leer(contenido: bytes, content_type: str):
 
 def preparar(contenido: bytes, content_type: str, conocidos: E.Conocidos | None = None,
              modo_: str | None = None) -> Preparado:
-    """Nunca levanta excepciones por el enmascarado: un archivo que no se
-    puede abrir falla recién en el extractor, igual que hoy."""
+    """Nunca levanta excepciones por el enmascarado: un archivo admitido que no
+    se puede abrir falla recién en el extractor. Lo único que levanta es
+    `imagenes.FormatoNoAdmitido`, para un archivo que no es JPG, PNG, WEBP ni PDF."""
     m = modo_ or modo()
     if m == "apagado":
         return Preparado(m)
+    # El tipo sale del contenido, no de lo que declaró el cliente. Un archivo
+    # que no es JPG, PNG, WEBP ni PDF levanta FormatoNoAdmitido: no se lee, no
+    # se tapa y no se manda.
+    content_type = imagenes.MIME_DE_TIPO[imagenes.tipo_de_documento(contenido)]
     inicio = time.perf_counter()
     reg = {"modo": m, "camino": "", "motivo": "ok", "cajas": 0, "fugas": 0,
            "espera_ms": 0, "lectura_ms": 0, "total_ms": 0, "cuil_encontrado": None,
@@ -165,6 +170,8 @@ def preparar(contenido: bytes, content_type: str, conocidos: E.Conocidos | None 
         # el extractor con su código de siempre, no acá.
         try:
             prep.imagen = preparar_imagen(contenido, content_type)
+        except imagenes.FormatoNoAdmitido:
+            raise
         except Exception:
             prep.imagen = None
     return prep
@@ -220,6 +227,7 @@ def imagenes_diagnostico(prep: Preparado, contenido: bytes, content_type: str):
     if prep.diagnostico is not None:
         return prep.diagnostico
     try:
+        content_type = imagenes.MIME_DE_TIPO[imagenes.tipo_de_documento(contenido)]
         original = (lectores.imagen_pdf(contenido, 0) if content_type == "application/pdf"
                     else lectores.abrir_imagen(contenido))
         if prep.imagen is not None:

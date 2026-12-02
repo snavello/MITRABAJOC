@@ -2,6 +2,7 @@
 
 Correr con: python -m pytest test_extractor_cache.py -q
 """
+import documentos_muestra
 import json
 from types import SimpleNamespace
 
@@ -80,7 +81,7 @@ def test_el_uso_trae_los_tokens_de_cache(monkeypatch):
 def test_mock_da_cero(monkeypatch):
     monkeypatch.setenv("MOCK_EXTRACTOR", "1")
     monkeypatch.setenv("MOCK_EXTRACTOR_LATENCIA", "0")
-    _, uso = extractor.extraer(b"", "image/png")
+    _, uso = extractor.extraer(documentos_muestra.png(), "image/png")
     assert uso["tokens_cache_lectura"] == 0 and uso["tokens_cache_escritura"] == 0
 
 
