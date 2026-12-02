@@ -444,6 +444,29 @@ columna. Al empezar imprime contra qué base va: mirarla antes de seguir.
 (`promover_demo.py`); recién ahí se corre el mismo Job (los cuatro comandos,
 en ese orden) en el servicio `mitrabajo-demo`.
 
+## Primera clave de un usuario inicial de plataforma
+
+Los usuarios iniciales de plataforma nacen sin clave utilizable (`clave_hash`
+vacío: no entran por ninguna puerta). En una base nueva, o en una ya desplegada
+cuando la migración `a8c1e5d3b7f9` anula la clave sembrada que seguía vigente,
+la primera clave sale de uno de dos caminos:
+
+1. **Lo normal**: otro superadmin entra a `/plataforma/usuarios` y usa
+   «Resetear clave» sobre ese usuario. La clave que escribe es transitoria (vence a
+   los 7 días) y se pasa por fuera de la app.
+2. **Arranque** (ningún superadmin puede entrar): desde la Shell o un Job del
+   servicio de Render, o en local:
+
+   ```
+   python clave_inicial_plataforma.py snavello                     # ensayo, no escribe
+   python clave_inicial_plataforma.py snavello --si --quien NOMBRE # aplica
+   ```
+
+   Genera una clave al azar, la muestra **una sola vez** por pantalla (copiarla
+   en ese momento), obliga a elegir una propia en el primer ingreso y deja el
+   hecho en la bitácora de plataforma, sin la clave. Solo sirve para un usuario
+   de plataforma existente y activo.
+
 ## Backup manual de la base de demo
 Desde la PC de desarrollo, con el Docker local levantado (trae `pg_dump`
 sin instalar nada):
