@@ -12008,3 +12008,19 @@ El repositorio es público y lo no verificado no se detalla acá (K2 de
 - **Sesión que ya estaba abierta**: completar la cuenta exige una clave
   vigente. Con `clave_hash` vacío, la pantalla y el envío de «completar la
   cuenta» cierran la sesión y vuelven al ingreso (`main._sin_clave_vigente`).
+
+## XSSK: prohibiciones del asistente y fechas de las aceptaciones (2026-12-02)
+
+- **Configuración del asistente** (`.claude/settings.json`): el permiso amplio
+  de consola se queda (lo eligió SDN entre tres opciones: sacarlo agrega
+  preguntas en cada sesión y, con Python entre lo permitido, protege poco más).
+  Se suma `permissions.deny`: leer `.env` (no `.env.example`, que es la
+  plantilla), `git push` forzado en sus formas, borrar ramas (`--delete`,
+  `origin :rama`, `git branch -D`), `gh api` con DELETE, `rm -rf` sobre la
+  carpeta personal, las raíces de disco y `..`, y `sudo rm`. Las prohibiciones
+  ganan sobre lo permitido. `test_config_asistente.py` vigila que no se vacíe.
+- **Límite dicho**: son patrones sobre el texto del comando; otra forma de
+  escribirlo los esquiva. Sirven para que un error no borre ni pise nada caro.
+- **Aceptaciones con fecha**: las tres que decían «revisable» o «antes de
+  producción» pasan a fecha firme, y el criterio de salida «aceptados
+  vigentes» del tablero queda en cumple.
