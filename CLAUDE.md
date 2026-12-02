@@ -1382,7 +1382,7 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     eje. `configuracion.md` con `registro_privado: si` y `reservado_desde` hace
     que el motor rechace todo hallazgo abierto, o nuevo y sin verificar, que no
     sea ficha reservada; al quedar verificado el detalle vuelve acá.
-    `test_xsk_reservado.py` vigila el registro real (18 fichas, ninguna con
+    `test_xsk_reservado.py` vigila el registro real (toda ficha reservada, ninguna con
     cuerpo ni claves de más). El detalle vive en `snavello/colm3na-seguridad`.
     **Primer lote de arreglos** (2026-12-02, Trabajador 0.64.03, Admin
     0.81.05, Plataforma 0.91.02), cinco controles que quedan como regla:
@@ -1405,6 +1405,14 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     mismo para las skills y subagentes de terceros de `.claude/`
     (`test_skills_terceros.py`): actualizar una skill obliga a rehacer su tabla
     de huellas.
+    **El permiso de consola del asistente lleva una lista de prohibiciones**
+    (2026-12-02, decisión de SDN): `.claude/settings.json` conserva `allow:
+    ["Bash"]` y suma `deny` para leer `.env`, forzar o borrar ramas, borrar por
+    la API de GitHub y borrar carpetas fuera del proyecto. Es prevención de
+    accidentes, no una barrera: una sesión a la que se le niega un comando no lo
+    rodea, avisa. `test_config_asistente.py` falla si la lista pierde una
+    familia. Las tres aceptaciones viejas tienen fecha de revisión: H-0011 el
+    2027-02-01; H-0013 y H-0022 el 2027-06-01.
 
 27. **Sala de mando: el esquema físico de la plataforma, vivo** (2026-09-21,
     rama `feature/esquema-fisico`): el boceto en papel de Sd llevado a una

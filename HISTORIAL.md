@@ -12009,6 +12009,22 @@ El repositorio es público y lo no verificado no se detalla acá (K2 de
   vigente. Con `clave_hash` vacío, la pantalla y el envío de «completar la
   cuenta» cierran la sesión y vuelven al ingreso (`main._sin_clave_vigente`).
 
+## XSSK: prohibiciones del asistente y fechas de las aceptaciones (2026-12-02)
+
+- **Configuración del asistente** (`.claude/settings.json`): el permiso amplio
+  de consola se queda (lo eligió SDN entre tres opciones: sacarlo agrega
+  preguntas en cada sesión y, con Python entre lo permitido, protege poco más).
+  Se suma `permissions.deny`: leer `.env` (no `.env.example`, que es la
+  plantilla), `git push` forzado en sus formas, borrar ramas (`--delete`,
+  `origin :rama`, `git branch -D`), `gh api` con DELETE, `rm -rf` sobre la
+  carpeta personal, las raíces de disco y `..`, y `sudo rm`. Las prohibiciones
+  ganan sobre lo permitido. `test_config_asistente.py` vigila que no se vacíe.
+- **Límite dicho**: son patrones sobre el texto del comando; otra forma de
+  escribirlo los esquiva. Sirven para que un error no borre ni pise nada caro.
+- **Aceptaciones con fecha**: las tres que decían «revisable» o «antes de
+  producción» pasan a fecha firme, y el criterio de salida «aceptados
+  vigentes» del tablero queda en cumple.
+
 ## Solo se lee lo que se reconoce (2026-12-02, Trabajador 0.64.04, Admin 0.81.06, Plataforma 0.92.03)
 
 Todo documento que una persona sube para que lo lea un modelo se reconoce por su
@@ -12032,3 +12048,8 @@ tolera el lector de PDF); cualquier otra cosa levanta `FormatoNoAdmitido`.
   relleno pasaron a usarlo). `test_formato_lectura.py` recorre cada ruta con la IA simulada y
   cuenta llamadas, en los tres modos y con `MOCK_EXTRACTOR=1`, y vigila con `ast` que ninguna
   función nueva codifique bytes a base64 sin estar revisada.
+- **Orden del reconocimiento**: primero se prueba si es una imagen admitida y recién después
+  se busca la marca de PDF, así una foto válida que trae esa marca en sus metadatos se lee
+  como foto. `test_formato_lectura_qa.py` (revisión independiente) cruza unos 45 archivos de
+  otros tipos con tres tipos declarados y los tres modos, por cada ruta de lectura, y exige
+  que lo que recibe un modelo sea siempre JPG, PNG o WEBP con su tipo real.
