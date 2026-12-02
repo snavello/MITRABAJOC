@@ -39,3 +39,15 @@ Volver a copiar el archivo desde el repositorio, leer el diff entero, y
 actualizar commit y SHA-256 de esta ficha en el mismo commit. Las otras skills
 del repositorio (`review-animations`, `improve-animations`,
 `animation-performance`) no están instaladas.
+
+## Huella de todos los archivos
+
+`test_skills_terceros.py` compara cada archivo con esta lista (rutas relativas
+a esta carpeta) y falla si aparece uno sin anotar o si alguno cambió. Para
+actualizar la skill: volver a copiar, leer el diff y reescribir esta tabla en
+el mismo commit.
+
+```
+4ff5bdb7887ec1435c9cab0e8d1a7caee704d894d65c2a008ccc68b1cc2f260b  LICENSE
+ffbe68e6007fb42cb8149f089b400a1ca007d59ba23e8948e2be4476f3175939  SKILL.md
+```
