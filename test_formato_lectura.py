@@ -94,7 +94,7 @@ class IA:
 
 
 @pytest.fixture
-def ia(monkeypatch):
+def ia(monkeypatch, pdf_dibujable):
     monkeypatch.delenv("MOCK_EXTRACTOR", raising=False)
     falsa = IA()
     monkeypatch.setattr(extractor, "client", falsa)

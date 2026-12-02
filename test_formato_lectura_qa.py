@@ -118,7 +118,7 @@ class Captura:
 
 
 @pytest.fixture
-def modelos(monkeypatch):
+def modelos(monkeypatch, pdf_dibujable):
     monkeypatch.delenv("MOCK_EXTRACTOR", raising=False)
     monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-q")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-a")
