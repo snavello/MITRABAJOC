@@ -20,7 +20,10 @@ def _registro():
 
 
 def _es_ficha_o_licencia(p: Path) -> bool:
-    return p.name == "ORIGEN.md" or p.name.upper().startswith("LICENSE")
+    # Una licencia es texto: un "LICENSE.js" o un "LICENSE.png" es un archivo
+    # cualquiera con otro nombre y tiene que estar anotado.
+    licencia = p.name.upper().startswith("LICENSE") and p.suffix.lower() in ("", ".txt", ".md")
+    return p.name == "ORIGEN.md" or licencia
 
 
 def test_todo_vendoreado_esta_anotado():

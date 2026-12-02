@@ -191,10 +191,14 @@ def entender(relato: str, modelo: str) -> tuple:
     mensajes = [{"role": "user", "content": f'Relato del sindicato:\n"""{relato}"""'}]
     msg, ms = _llamar(cli, PROMPT_SISTEMA, mensajes, modelo, tools=[herramienta()])
     uso = _uso(msg, modelo, ms)
-    usos = [b for b in msg.content if getattr(b, "type", "") == "tool_use"]
+    usos = [b for b in (msg.content or []) if getattr(b, "type", "") == "tool_use"]
     if not usos:
         raise ErrorModelo("el modelo no devolvió una propuesta", uso)
     crudo = usos[0].input if isinstance(usos[0].input, dict) else {}
+    # Una propuesta cortada por el tope de tokens o vacía no es una propuesta:
+    # se informa como falla (ya se pagó, el uso viaja) en vez de devolver una hoja en blanco.
+    if not crudo or getattr(msg, "stop_reason", "") == "max_tokens":
+        raise ErrorModelo("el modelo no devolvió una propuesta completa", uso)
     return at.sanear_propuesta(crudo, de_ia=True, relato=relato), uso
 
 
