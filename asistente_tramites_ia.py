@@ -161,7 +161,9 @@ CATÁLOGO DE DATOS Y FUNCIONES PARA LAS FÓRMULAS
 def _llamar(cli, sistema: str, mensajes: list, modelo: str, tools=None):
     inicio = time.perf_counter()
     try:
-        extra = {"tools": tools, "tool_choice": {"type": "any"}} if tools else {}
+        # La herramienta no se fuerza (los modelos nuevos rechazan "any"/"tool"):
+        # va en "auto" y, si el modelo no la usa, entender() lo trata como sin propuesta.
+        extra = {"tools": tools, "tool_choice": {"type": "auto"}} if tools else {}
         msg = cli.messages.create(
             model=modelo, max_tokens=MAX_TOKENS,
             system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
