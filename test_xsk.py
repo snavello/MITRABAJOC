@@ -246,6 +246,8 @@ def test_validar_test_exige_las_mismas_referencias():
 def test_toda_referencia_del_catalogo_y_de_los_hallazgos_es_de_la_edicion_nueva():
     estado = r.estado_proyecto("mitrabajo")
     for item in estado["catalogo"] + estado["hallazgos"]:
+        if r.es_reservado(item):
+            continue                      # una ficha reservada no lleva referencias
         nombre = item["archivo"]
         assert item["owasp"] == "-" or est.es_owasp_2025(item["owasp"]), nombre
         assert est.existe_asvs_5(item["asvs"]), f"{nombre}: {item['asvs']} no existe en ASVS 5.0"
@@ -259,6 +261,8 @@ def test_lo_migrado_conserva_la_edicion_anterior_y_es_coherente():
     por_id = {i["id"]: i for i in estado["catalogo"] + estado["hallazgos"]}
     for id_ in TESTS_MIGRADOS + HALLAZGOS_MIGRADOS:
         item = por_id[id_]
+        if r.es_reservado(item):
+            continue                      # el detalle (y su edición anterior) vive en el registro privado
         assert item.get("asvs_4") and est.tiene_forma_asvs(item["asvs_4"]), id_
         if item["owasp"] == "-":
             assert not item.get("owasp_2021"), id_
@@ -434,7 +438,8 @@ def test_el_mapa_ausente_o_sin_clave_da_none(tmp_path):
 
 
 def test_configuracion_lee_plazos_desde_y_es_opcional(tmp_path):
-    assert r.leer_configuracion(tmp_path) == {"plazos_desde": None}
+    assert r.leer_configuracion(tmp_path) == {"plazos_desde": None, "registro_privado": False,
+                                              "reservado_desde": None}
     (tmp_path / "configuracion.md").write_text("---\nproyecto: x\n---\n", encoding="utf-8")
     assert r.leer_configuracion(tmp_path)["plazos_desde"] is None
     (tmp_path / "configuracion.md").write_text("---\nplazos_desde: 2026-12-01\n---\n", encoding="utf-8")
