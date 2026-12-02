@@ -26,8 +26,9 @@ def test_la_configuracion_del_repo_es_valida():
     assert av.validar_renovaciones(CFG) == []
 
 
-def test_el_token_de_github_vence_el_18_de_octubre_de_2026_y_avisa_una_semana_antes():
-    assert GITHUB["vence"] == "2026-10-18" and GITHUB["aviso_dias"] == 7
+def test_el_token_de_github_tiene_fecha_de_vencimiento_y_avisa_una_semana_antes():
+    """La fecha cambia con cada renovación: acá se exige que sea una fecha ISO y el aviso."""
+    assert datetime.strptime(GITHUB["vence"], "%Y-%m-%d") and GITHUB["aviso_dias"] == 7
     assert "aplicar_disparador.py" in GITHUB["como"] and "MITRABAJOC" in GITHUB["como"]
 
 
@@ -51,10 +52,10 @@ def test_el_token_sirve_todo_el_dia_de_su_fecha():
 
 def test_la_regla_calcula_los_dias_que_faltan_contra_el_reloj_de_prometheus():
     r = av.payload_regla(CFG, GITHUB)
-    assert r["data"][0]["model"]["expr"] == f"({av.epoch_de_vencimiento('2026-10-18')} - time()) / 86400"
+    assert r["data"][0]["model"]["expr"] == f"({av.epoch_de_vencimiento(GITHUB['vence'])} - time()) / 86400"
     assert r["data"][2]["model"]["conditions"][0]["evaluator"] == {"params": [7], "type": "lt"}   # faltan menos de 7 días
     assert r["for"] == "0m" and r["noDataState"] == "OK"
-    assert "aplicar_disparador.py" in r["annotations"]["description"] and "2026-10-18" in r["annotations"]["description"]
+    assert "aplicar_disparador.py" in r["annotations"]["description"] and GITHUB["vence"] in r["annotations"]["description"]
     assert r["uid"] == "colm3na-pruebas-vence-github-disparador" and r["ruleGroup"] == "vencimientos"
     assert r["folderUID"] == "colm3na-pruebas" and r["labels"] == {"entorno": "pruebas", "evento": "vencimiento-github-disparador"}
 
@@ -70,17 +71,22 @@ def _dias(hoy):
 
 
 def test_la_pestana_dice_cuantos_dias_faltan_y_en_que_estado_esta():
-    assert _dias(date(2026, 9, 20))["github-disparador"]["dias"] == 28
-    assert _dias(date(2026, 9, 20))["github-disparador"]["estado"] == "ok"
-    assert _dias(date(2026, 10, 11))["github-disparador"]["estado"] == "pronto"        # dentro del aviso de 7 días
-    assert _dias(date(2026, 10, 15))["github-disparador"]["estado"] == "urgente"       # 3 días o menos
-    assert _dias(date(2026, 10, 18))["github-disparador"]["estado"] == "urgente"       # el último día todavía sirve
-    assert _dias(date(2026, 10, 19))["github-disparador"]["estado"] == "vencido"
-    assert _dias(date(2026, 10, 19))["github-disparador"]["dias"] == -1
+    """Relativo a la fecha de la configuración, que cambia con cada renovación."""
+    vence = datetime.strptime(GITHUB["vence"], "%Y-%m-%d").date()
+    def a(dias_antes):
+        return _dias(vence - timedelta(days=dias_antes))["github-disparador"]
+    assert a(28)["dias"] == 28
+    assert a(28)["estado"] == "ok"
+    assert a(7)["estado"] == "pronto"         # dentro del aviso de 7 días
+    assert a(3)["estado"] == "urgente"        # 3 días o menos
+    assert a(0)["estado"] == "urgente"        # el último día todavía sirve
+    assert a(-1)["estado"] == "vencido"
+    assert a(-1)["dias"] == -1
 
 
 def test_el_mas_urgente_va_primero():
-    orden = panel.renovaciones(date(2026, 9, 20))
+    vence = datetime.strptime(GITHUB["vence"], "%Y-%m-%d").date()
+    orden = panel.renovaciones(vence - timedelta(days=28))
     assert [r["id"] for r in orden][0] == "github-disparador"
     assert [r["dias"] for r in orden] == sorted(r["dias"] for r in orden)
 
