@@ -565,6 +565,9 @@ def test_ensayo_no_imagen_con_extension_de_imagen_y_bomba_de_pixeles(malo, monke
         monkeypatch.setenv("ENMASCARADO", modo)
         r = _ensayo(c, pid, documentos_muestra.png(64)[:80], "foto.png")
         assert r.status_code == 200 and r.json()["recibo"]["leido"] is False, (modo, r.status_code, r.text[:200])
+        r = _ensayo(c, pid, b"esto no es una imagen", "foto.png")     # ni imagen ni PDF: no se lee y se dice por qué
+        assert r.status_code == 200 and r.json()["recibo"]["leido"] is False, (modo, r.status_code, r.text[:200])
+        assert "JPG" in r.json()["recibo"]["motivo"], r.json()["recibo"]["motivo"]
         r = _ensayo(c, pid, b"\x89PNG\r\n\x1a\n" + b"\x00" * 50, "foto.png")
         assert r.status_code in (200, 400), (modo, r.status_code, r.text[:200])
         from PIL import Image
