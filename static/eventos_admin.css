@@ -21,3 +21,8 @@
   #panel-eventos .ev-btn { margin: 4px 6px 0 0; }
 }
 #panel-eventos [hidden] { display: none !important; }
+/* Un nombre largo (o sin espacios) parte donde haga falta: la tabla no se sale de la pantalla. */
+#panel-eventos #ev-tabla { table-layout: auto; width: 100%; }
+#panel-eventos #ev-tabla td:first-child { max-width: 360px; overflow-wrap: anywhere; word-break: break-word; }
+#panel-eventos #ev-tabla td:first-child b { overflow-wrap: anywhere; word-break: break-word; }
+@media (max-width: 760px) { #panel-eventos #ev-tabla td:first-child { max-width: 200px; } }

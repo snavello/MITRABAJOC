@@ -42,6 +42,12 @@
     var e = $('evmp-error');
     e.textContent = msg || '';
     e.hidden = !msg;
+    if (msg) aviso('');
+  }
+  function aviso(msg) {
+    var o = $('evmp-ok');
+    o.textContent = msg || '';
+    o.hidden = !msg;
   }
 
   function fechaLarga(iso) {
@@ -77,8 +83,16 @@
     $('evmp-estado').textContent = 'Consultando…';
     $('evmp-estado').className = 'evmp-estado';
     error('');
+    $('evmp-campos').hidden = false;
     try { pintar(await pedir('/plataforma/sindicato/' + encodeURIComponent(idActual) + '/mercadopago')); }
-    catch (e) { $('evmp-estado').textContent = ''; error(e.message); }
+    catch (e) {
+      if (e.status === 403) {
+        // El usuario genérico de transición no puede ni ver ni tocar las credenciales.
+        $('evmp-estado').className = 'evmp-estado no';
+        $('evmp-estado').textContent = 'Para cargar o quitar las credenciales hay que entrar con un usuario de plataforma con nombre propio.';
+        $('evmp-campos').hidden = true;
+      } else { $('evmp-estado').textContent = ''; error(e.message); }
+    }
   }
 
   // Se muestra con el módulo «eventos» tildado; con el sindicato aún sin guardar, solo el aviso.
@@ -103,6 +117,7 @@
 
   $('evmp-guardar').addEventListener('click', async function () {
     var token = $('evmp-token').value.trim(), secreto = $('evmp-secreto').value.trim();
+    aviso('');
     if (!token && !secreto) { error('Cargá el Access Token, el secreto del webhook o los dos.'); return; }
     var b = this; b.disabled = true; error('');
     try {
@@ -110,6 +125,7 @@
         { access_token: token, webhook_secret: secreto });
       $('evmp-token').value = ''; $('evmp-secreto').value = '';
       pintar(d);
+      aviso('Guardadas.');
     } catch (e) { error(e.message); }
     b.disabled = false;
   });
@@ -118,12 +134,12 @@
     if (!window.confirm('Se borran las credenciales de MercadoPago de este sindicato. Sus eventos con precio dejan de poder cobrar. ¿Seguro?')) return;
     var b = this, url = '/plataforma/sindicato/' + encodeURIComponent(idActual) + '/mercadopago';
     b.disabled = true; error('');
-    try { pintar(await pedir(url, { quitar: true })); }
+    try { pintar(await pedir(url, { quitar: true })); aviso('Credenciales quitadas.'); }
     catch (e) {
       // Hay reservas esperando el pago: sin credenciales no se podría validar. El servidor
       // dice cuántas; quitarlas igual es una segunda decisión, a conciencia.
       if (e.status === 409 && window.confirm(e.message + '\n\n¿Quitar las credenciales de todos modos?')) {
-        try { pintar(await pedir(url, { quitar: true, forzar: true })); }
+        try { pintar(await pedir(url, { quitar: true, forzar: true })); aviso('Credenciales quitadas.'); }
         catch (e2) { error(e2.message); }
       } else { error(e.message); }
     }

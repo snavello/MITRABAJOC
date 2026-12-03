@@ -26,7 +26,7 @@
 
     <div class="te-cuerpo">
       <div class="te-marca">
-        <span class="te-logo"><img src="{{ tk.logo_url }}" alt="{{ tk.logo_alt }}" height="46"></span>
+        <span class="te-logo">{% if tk.logo_url or muestra %}<img src="{{ tk.logo_url }}" alt="{{ tk.logo_alt }}" height="46">{% endif %}{% if not tk.logo_url %}<b class="te-logo-t"{% if muestra %} hidden{% endif %}>{{ tk.logo_alt }}</b>{% endif %}</span>
         <span class="te-num">{{ reserva.numero }}</span>
       </div>
       <h1 class="te-evento"><span>{{ evento.nombre }}</span></h1>

@@ -106,12 +106,13 @@ def parsear(iso: str):
     return None
 
 
-def fecha_texto(iso: str) -> str:
-    """«viernes 14 de noviembre, 21:00». Sin hora ("2026-11-14") sale sin ella."""
+def fecha_texto(iso: str, con_anio: bool = False) -> str:
+    """«viernes 14 de noviembre, 21:00». Sin hora ("2026-11-14") sale sin ella.
+    Con `con_anio` (el módulo Eventos): «viernes 14 de noviembre de 2026, 21:00»."""
     d = parsear(iso)
     if not d:
         return iso or ""
-    base = f"{DIAS[d.weekday()]} {d.day} de {MESES[d.month - 1]}"
+    base = f"{DIAS[d.weekday()]} {d.day} de {MESES[d.month - 1]}" + (f" de {d.year}" if con_anio else "")
     return base if len(iso.strip()) <= 10 else f"{base}, {d.strftime('%H:%M')}"
 
 
@@ -121,6 +122,19 @@ def fecha_corta(iso: str) -> str:
     if not d:
         return iso or ""
     return f"{d.day:02d}/{d.month:02d} a las {d.strftime('%H:%M')}"
+
+
+def evento_pasado(fecha_hora: str, ahora: datetime = None) -> bool:
+    """¿La fecha y hora del evento ya pasó (hora de Buenos Aires)? Sin fecha
+    entendible, no."""
+    d = parsear(fecha_hora)
+    return bool(d and d < (ahora or fechas.ahora()))
+
+
+def dia_pasado(fecha_hora: str, hoy=None) -> bool:
+    """¿El DÍA del evento ya pasó? El mismo día todavía se puede reservar."""
+    d = parsear(fecha_hora)
+    return bool(d and d.date() < (hoy or fechas.hoy()))
 
 
 def sello(momento: datetime = None) -> str:

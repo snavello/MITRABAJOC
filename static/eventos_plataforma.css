@@ -9,3 +9,5 @@
 .evmp-copiar input { flex: 1; min-width: 0; font-size: 13px; }
 .evmp-error { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: #fbeceb; color: #8a1f17; font-size: 14px; }
 .evmp-acc { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.evmp-ok { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: #e7f4ec; color: #1b6a3d; font-size: 14px; }
+.evmp-ok[hidden] { display: none; }

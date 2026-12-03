@@ -18,6 +18,9 @@
   var POR_APP = app.dataset.app === '1';               // sesión de la app: no hay ingreso ni salida
   var pollTimer = null;
   var ocupado = false;
+  var MODULO = API !== '/api/fiesta';                  // el evento de un sindicato (módulo Eventos)
+  var CON_ANIO = MODULO;                               // en el módulo la fecha lleva el año
+  function rechazado(r) { return r && r.estado === 'pendiente' && (r.mp_estado === 'rejected' || r.mp_estado === 'cancelled'); }
 
   function pesos(n) { return '$ ' + N.miles(n); }
 
@@ -75,7 +78,7 @@
     var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(iso || '');
     if (!m) return '';
     var d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-    var t = d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+    var t = d.toLocaleDateString('es-AR', CON_ANIO ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { weekday: 'long', day: 'numeric', month: 'long' });
     return t + ', ' + m[4] + ':' + m[5];
   }
   // `vence` es hora de Buenos Aires (UTC-3, sin horario de verano).
@@ -193,6 +196,7 @@
     cab.appendChild(el('span', 'f-pildora ' + rot[0], rot[1]));
     c.appendChild(cab);
 
+    if (MODULO && rechazado(r)) c.appendChild(el('div', 'f-suave', 'El pago no se aprobó. Podés volver a intentarlo mientras la reserva siga vigente.'));
     if (r.estado === 'pendiente') {
       var cu = el('div', 'fa-cuenta');
       cu.dataset.venceMs = String(r._venceMs || aMs(r.vence));
@@ -213,7 +217,7 @@
         c.appendChild(el('div', 'f-suave', 'Ingresaron ' + r.ingresados + ' de ' + r.cantidad + '.'));
       } else if (!r.entrada_habilitada && r.entrada_desde) {
         var hs = Number(r.horas_antes != null ? r.horas_antes : (estado.evento || {}).horas_antes) || 0;
-        c.appendChild(el('div', 'f-suave', 'El QR para el ingreso va a aparecer al menos ' + hs + (hs === 1 ? ' hora' : ' horas') + ' antes del evento.'));
+        c.appendChild(el('div', 'f-suave', MODULO ? 'El QR de tu entrada se habilita ' + hs + (hs === 1 ? ' hora' : ' horas') + ' antes del evento.' : 'El QR para el ingreso va a aparecer al menos ' + hs + (hs === 1 ? ' hora' : ' horas') + ' antes del evento.'));
       }
       var pie2 = el('div', 'fa-res-pie');
       var enlace = el("a", "f-btn" + (r.entrada_habilitada ? "" : " f-sec"), "Ver tu entrada");
@@ -272,6 +276,13 @@
   }
   function pintarReservar() {
     var max = maximo(), ag = $('reservar-agotado');
+    var evx = estado.evento || {};
+    if (MODULO && (evx.estado === 'finalizado' || evx.pasado)) {
+      $('reservar-activo').classList.add('f-oculto');
+      ag.classList.remove('f-oculto');
+      ag.textContent = evx.estado === 'finalizado' ? 'Este evento ya terminó.' : 'Este evento ya pasó.';
+      return;
+    }
     $('reservar-activo').classList.toggle('f-oculto', max <= 0);
     ag.classList.toggle('f-oculto', max > 0);
     if (max <= 0) {
@@ -357,6 +368,7 @@
         if (fila.init_point || fila.url_pago) initPoints[id] = fila.init_point || fila.url_pago;
         if (fila.estado === 'pagada') return pagoListo(fila);
         if (fila.estado === 'vencida' || fila.estado === 'anulada') return pagoTerminado(fila);
+        if (MODULO && rechazado(fila)) return pagoSigue(fila);
       }
       if (Date.now() - desde >= 120000) return pagoSigue(fila || { id: id, estado: 'pendiente' });
       pollTimer = setTimeout(ciclo, 3000);

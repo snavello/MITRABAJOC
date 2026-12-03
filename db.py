@@ -10788,7 +10788,7 @@ def fiesta_tiene_foto(s: Session, evento_id: int) -> bool:
 
 def fiesta_evento_dict(s: Session, e: FiestaEvento) -> dict:
     return {"id": e.id, "nombre": e.nombre, "fecha_hora": e.fecha_hora,
-            "fecha_texto": fiesta.fecha_texto(e.fecha_hora), "lugar": e.lugar,
+            "fecha_texto": fiesta.fecha_texto(e.fecha_hora, con_anio=e.sindicato_id is not None), "lugar": e.lugar,
             "direccion": e.direccion or "", "url_mapa": fiesta.url_mapa(e.lugar, e.direccion),
             "leyenda_ticket": e.leyenda_ticket, "precio": e.precio,
             "tope_por_afiliado": e.tope_por_afiliado, "tope_general": e.tope_general,
@@ -10801,6 +10801,8 @@ def fiesta_evento_dict(s: Session, e: FiestaEvento) -> dict:
             "estado": e.estado, "acceso": e.acceso, "descripcion": e.descripcion or "",
             "filigrana_texto": e.filigrana_texto or "", "descriptor_cobro": e.descriptor_cobro or "",
             "gratuito": e.precio <= 0,
+            # El módulo no admite reservar en un evento cuyo día ya pasó (E-EVENTO-01).
+            "pasado": e.sindicato_id is not None and fiesta.dia_pasado(e.fecha_hora),
             "modelo_ticket": ticket_modelos.normalizar(e.modelo_ticket),
             "ticket_con_foto": bool(e.ticket_con_foto)}
 
@@ -10856,7 +10858,8 @@ def _fiesta_reservar(s: Session, evento_id: int, precio: int, minutos: int, cant
     s.commit()                            # cierra lo anterior: el lock arranca limpio
     bloqueado = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
                        .where(FiestaEvento.id == evento_id).with_for_update()).one()
-    if bloqueado.estado != "publicado":
+    if bloqueado.estado != "publicado" or (bloqueado.sindicato_id is not None
+                                           and fiesta.dia_pasado(bloqueado.fecha_hora)):
         s.rollback()
         raise errores.ErrorApp("E-EVENTO-01")
     fiesta_vencer_pendientes(s, evento_id, commit=False)
@@ -10922,7 +10925,8 @@ def fiesta_crear_cortesia(s: Session, evento: FiestaEvento, nombre: str, dni: st
     s.commit()
     bloqueado = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
                        .where(FiestaEvento.id == evento_id).with_for_update()).one()
-    if bloqueado.estado != "publicado":
+    if bloqueado.estado != "publicado" or (bloqueado.sindicato_id is not None
+                                           and fiesta.dia_pasado(bloqueado.fecha_hora)):
         s.rollback()
         raise errores.ErrorApp("E-EVENTO-01")
     fiesta_vencer_pendientes(s, evento_id, commit=False)
@@ -11327,9 +11331,11 @@ def eventos_del_sindicato(s: Session, sindicato_id: int, alcance=None) -> list:
     return salida
 
 
-def _eventos_de_afiliado_q(sindicato_id: int, seccional_id: Optional[int]):
+def _eventos_de_afiliado_q(sindicato_id: int, seccional_id: Optional[int],
+                           con_finalizados: bool = False):
+    estados = ("publicado", "finalizado") if con_finalizados else ("publicado",)
     q = select(FiestaEvento).options(*_sin_bytes(FiestaEvento)).where(
-        FiestaEvento.sindicato_id == sindicato_id, FiestaEvento.estado == "publicado",
+        FiestaEvento.sindicato_id == sindicato_id, FiestaEvento.estado.in_(estados),
         FiestaEvento.acceso == "app")
     if seccional_id:
         return q.where((FiestaEvento.seccional_id == None) |         # noqa: E711
@@ -11346,8 +11352,10 @@ def eventos_para_afiliado(s: Session, sindicato_id: int, seccional_id: Optional[
 
 
 def evento_para_afiliado(s: Session, sindicato_id: int, seccional_id: Optional[int],
-                         evento_id: int) -> Optional[FiestaEvento]:
-    return s.exec(_eventos_de_afiliado_q(sindicato_id, seccional_id)
+                         evento_id: int, con_finalizados: bool = False) -> Optional[FiestaEvento]:
+    """Con `con_finalizados` también el evento terminado: se sigue viendo (con sus
+    entradas), pero no se ofrece en la lista ni admite reservas."""
+    return s.exec(_eventos_de_afiliado_q(sindicato_id, seccional_id, con_finalizados)
                   .where(FiestaEvento.id == evento_id)).first()
 
 

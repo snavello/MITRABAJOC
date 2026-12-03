@@ -16,11 +16,11 @@
 {% set con_foto = _t.con_foto if _t.con_foto is defined else (evento.foto|default(false)) %}
 {% set foto_url = _t.foto_url or ('/fiesta/foto/' ~ evento.id) %}
 {% set tk = {'modelo': modelo, 'con_foto': con_foto, 'foto_url': foto_url,
-             'logo_url': _t.logo_url or ('/static/fiesta/logo_supara_tinta.png?v=' ~ sello_static('fiesta/logo_supara_tinta.png')),
-             'logo_alt': _t.logo_alt or 'SUPARA'} %}
+             'logo_url': _t.logo_url or ('' if evento.sindicato_id|default(none) else ('/static/fiesta/logo_supara_tinta.png?v=' ~ sello_static('fiesta/logo_supara_tinta.png'))),
+             'logo_alt': _t.logo_alt or ('' if evento.sindicato_id|default(none) else 'SUPARA')} %}
 {% set volver_url = _t.volver_url or '/fiesta' %}
 {% set renovar_url = _t.renovar_url or url_renovar %}
-{% set texto_espera %}El QR para el ingreso va a aparecer al menos {{ horas_texto }} antes del evento.{% endset %}
+{% set texto_espera %}{% if evento.sindicato_id|default(none) %}El QR de tu entrada se habilita {{ horas_texto }} antes del evento.{% else %}El QR para el ingreso va a aparecer al menos {{ horas_texto }} antes del evento.{% endif %}{% endset %}
 <!doctype html>
 <html lang="es">
 <head>

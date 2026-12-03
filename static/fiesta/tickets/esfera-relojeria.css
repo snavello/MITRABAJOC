@@ -56,7 +56,7 @@
 [data-ticket="esfera-relojeria"] .te-logo { padding: 6px 12px; border-radius: 999px; background: #77797f; box-shadow: 0 0 0 1px #c7a465; }
 [data-ticket="esfera-relojeria"] .te-logo img { height: 32px; opacity: 1; }
 [data-ticket="esfera-relojeria"] .te-num { font: 500 11px/1 "Hanken Grotesk", sans-serif; letter-spacing: .24em; color: #dcc390; }
-[data-ticket="esfera-relojeria"] .te-evento { position: relative; z-index: 3; margin: 46px 0 12px; max-width: 64%; font: 400 clamp(28px, 7.6vw, 36px)/1.12 "Libre Caslon Text", Georgia, serif; color: #f3ecdc; }
+[data-ticket="esfera-relojeria"] .te-evento { position: relative; z-index: 3; margin: 46px 0 12px; max-width: 56%; font: 400 clamp(22px, 6vw, 32px)/1.14 "Libre Caslon Text", Georgia, serif; color: #f3ecdc; }
 [data-ticket="esfera-relojeria"] .te-cuando { position: relative; z-index: 3; font: 400 15px/1.45 "Hanken Grotesk", sans-serif; font-style: normal; color: #e5dcc4; }
 [data-ticket="esfera-relojeria"] .te-cuando b { font: italic 400 16px/1.4 "Libre Caslon Text", Georgia, serif; color: #dcc390; }
 [data-ticket="esfera-relojeria"] .te-dir { position: relative; z-index: 3; font: 400 13px/1.35 "Hanken Grotesk", sans-serif; font-style: normal; color: #e5dcc4; }
