@@ -113,6 +113,8 @@
     return h('article', { class: 'ev-tarjeta', id: 'ev-' + ev.id, 'aria-label': ev.nombre || 'Evento' }, cab, cuerpo);
   }
 
+  function rechazado(r) { return r.estado === 'pendiente' && (r.mp_estado === 'rejected' || r.mp_estado === 'cancelled'); }
+
   function filaReserva(est, r) {
     var ev = est.evento || {}, personas = r.cantidad + (r.cantidad === 1 ? ' persona' : ' personas');
     var f = h('div', { class: 'ev-res ' + r.estado, id: 'ev-res-' + r.id });
@@ -124,7 +126,7 @@
       f.appendChild(h('a', { class: 'ev-btn ev-btn-ver', href: enlace, text: 'Ver mi entrada' }));
       if (!r.entrada_habilitada && r.entrada_desde) {
         var hs = Number(r.horas_antes != null ? r.horas_antes : ev.horas_antes) || 0;
-        f.appendChild(h('p', { class: 'ev-mute', text: 'El código QR para entrar aparece ' + hs + (hs === 1 ? ' hora' : ' horas') + ' antes del evento.' }));
+        f.appendChild(h('p', { class: 'ev-mute', text: 'El QR de tu entrada se habilita ' + hs + (hs === 1 ? ' hora' : ' horas') + ' antes del evento.' }));
       }
       return f;
     }
@@ -133,9 +135,10 @@
     cuenta.dataset.venceMs = String(Date.now() + (Number(r.vence_en) || 0) * 1000 || aMs(r.vence));
     f.appendChild(h('div', { class: 'ev-res-txt' },
       h('b', { text: 'Reserva sin pagar · ' + pesos(r.importe) }), h('span', { text: personas }), cuenta));
+    if (rechazado(r)) f.appendChild(h('p', { class: 'ev-error', role: 'alert', text: 'El pago no se aprobó. Podés volver a intentarlo mientras la reserva siga vigente.' }));
     var acc = h('div', { class: 'ev-res-acc' });
     var url = r.init_point || r.url_pago;
-    var pagar = h('button', { type: 'button', class: 'ev-btn', text: 'Pagar ahora', onclick: function () {
+    var pagar = h('button', { type: 'button', class: 'ev-btn', text: rechazado(r) ? 'Volver a intentar el pago' : 'Pagar ahora', onclick: function () {
       if (!url) { avisar('error', 'No pudimos abrir el pago. Probá de nuevo en un momento.'); return; }
       location.href = url;
     } });
@@ -150,6 +153,10 @@
 
   function zonaReserva(est, ev, gratis, max, cant) {
     var z = h('div', { class: 'ev-reservar' });
+    if (ev.estado === 'finalizado' || ev.pasado) {
+      z.appendChild(h('p', { class: 'ev-mute', text: ev.estado === 'finalizado' ? 'Este evento ya terminó.' : 'Este evento ya pasó.' }));
+      return z;
+    }
     if (max <= 0) {
       var motivo = (est.disponibles_generales || 0) <= 0
         ? 'Se agotaron las entradas. Si alguna reserva sin pagar vence, vuelven a estar disponibles.'
@@ -240,6 +247,13 @@
     (async function ciclo() {
       var fila = null;
       try { fila = await pedir(API + '/' + eventoId + '/reserva/' + reservaId); } catch (_) { /* se reintenta */ }
+      if (fila && fila.estado === 'pendiente' && (fila.mp_estado === 'rejected' || fila.mp_estado === 'cancelled')) {
+        delete sondeos[reservaId];
+        history.replaceState(null, '', location.pathname + location.search);
+        await recargarUno(eventoId);
+        avisar('error', 'El pago no se aprobó. Podés volver a intentarlo desde la reserva mientras siga vigente.');
+        return;
+      }
       if (fila && fila.estado !== 'pendiente') {
         delete sondeos[reservaId];
         history.replaceState(null, '', location.pathname + location.search);
@@ -295,7 +309,8 @@
       sondeoDelHash();
     } catch (e) {
       avisar('error', e.message);
-      $('ev-reintentar').hidden = false;
+      // Una afiliación que no está activa no se arregla reintentando: se avisa y nada más.
+      $('ev-reintentar').hidden = /no est[aá] activa/i.test(e.message || '');
     }
     $('ev-cargando').hidden = true;
   }

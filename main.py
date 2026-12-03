@@ -17459,8 +17459,8 @@ def _ev_app_ctx(request: Request) -> dict:
     return {"cuil": cuil, "sid": sid, "seccional_id": seccional_id}
 
 
-def _ev_app_evento(s, ctx: dict, evento_id: int):
-    ev = db.evento_para_afiliado(s, ctx["sid"], ctx["seccional_id"], evento_id)
+def _ev_app_evento(s, ctx: dict, evento_id: int, con_finalizados: bool = False):
+    ev = db.evento_para_afiliado(s, ctx["sid"], ctx["seccional_id"], evento_id, con_finalizados)
     if not ev:
         raise HTTPException(404, "No existe ese evento.")
     return ev
@@ -17638,11 +17638,16 @@ def _ev_cortesia(request: Request, s, ev, datos: dict, quien: str) -> dict:
         raise HTTPException(400, "Falta el nombre.")
     if not fiesta.dni_valido(dni):
         raise HTTPException(400, "El DNI tiene que tener 7 u 8 dígitos.")
-    r = db.fiesta_crear_cortesia(s, ev, nombre, dni, datos.get("cantidad") or 1,
+    cantidad = datos.get("cantidad")
+    if cantidad is None or cantidad == "":
+        cantidad = 1
+    if not fiesta.cantidad_valida(cantidad):
+        raise HTTPException(400, "La cantidad de entradas tiene que ser un número de 1 en adelante.")
+    r = db.fiesta_crear_cortesia(s, ev, nombre, dni, cantidad,
                                  fiesta.sin_control(datos.get("leyenda"), 100), quien)
     url = f"{_base_url(request)}/eventos/entrada/{r.id}?t={r.token}"
     reserva_id, cantidad = r.id, r.cantidad
-    titulo, cuando, lugar, horas = ev.nombre, fiesta.fecha_texto(ev.fecha_hora), ev.lugar, ev.horas_antes
+    titulo, cuando, lugar, horas = ev.nombre, fiesta.fecha_texto(ev.fecha_hora, con_anio=True), ev.lugar, ev.horas_antes
     s.close()              # el mail sale con la conexión ya devuelta al pool
     enviado = False
     if mail and correo.habilitado():
@@ -17683,6 +17688,11 @@ def _ev_validar_config(s, datos: dict, ev, puede_seccional: bool) -> dict:
     fecha_hora = str(datos.get("fecha_hora", "")).strip().replace(" ", "T")
     if not fiesta.parsear(fecha_hora):
         raise HTTPException(400, "La fecha y hora no se entienden (AAAA-MM-DDTHH:MM).")
+    for clave, que in (("precio", "El precio"), ("tope_por_afiliado", "El tope por afiliado"),
+                       ("tope_general", "El tope general")):
+        crudo = datos.get(clave)
+        if isinstance(crudo, float) and not crudo.is_integer():
+            raise HTTPException(400, f"{que}: poné un número entero, sin decimales.")
     v = {
         "nombre": nombre, "lugar": lugar, "fecha_hora": fecha_hora,
         "direccion": fiesta.sin_control(datos.get("direccion"), 200),
@@ -17696,6 +17706,8 @@ def _ev_validar_config(s, datos: dict, ev, puede_seccional: bool) -> dict:
         "minutos_vencimiento": _fiesta_entero(datos, "minutos_vencimiento", 1, 1440, "El vencimiento"),
     }
     _fiesta_exigir_importe_que_entra(v["precio"], v["tope_por_afiliado"])
+    if v["tope_por_afiliado"] > v["tope_general"]:
+        raise HTTPException(400, "El tope por afiliado no puede ser mayor que el tope general de entradas.")
     if "modelo_ticket" in datos:
         if not ticket_modelos.es_valido(datos.get("modelo_ticket")):
             raise HTTPException(422, "Ese modelo de ticket no existe.")
@@ -17753,6 +17765,8 @@ def _ev_cambiar_estado(s, ev, nuevo: str) -> dict:
     if nuevo == "publicado":
         if not ev.nombre.strip() or not fiesta.parsear(ev.fecha_hora):
             raise HTTPException(409, "Para publicar el evento hace falta el nombre y la fecha.")
+        if fiesta.evento_pasado(ev.fecha_hora):
+            raise HTTPException(400, "La fecha del evento ya pasó: corregila antes de publicarlo.")
         if ev.precio > 0 and _ev_cobro(s, ev)["modo"] == "apagado":
             raise HTTPException(409, "Para cobrar entradas, plataforma tiene que cargar las credenciales "
                                      "de MercadoPago del sindicato. Un evento gratuito se publica igual.")
@@ -17857,7 +17871,7 @@ def _ev_ingreso_qr(s, ev, quien: str, datos: dict) -> dict:
     if not verificar_codigo_efimero(token, k):
         raise ErrorApp("E-FIESTA-07")
     if r.estado != "pagada":
-        raise ErrorApp("E-FIESTA-09")
+        raise ErrorApp({"anulada": "E-EVENTO-04", "vencida": "E-EVENTO-05"}.get(r.estado, "E-FIESTA-09"))
     if datos.get("solo_verificar"):
         return {"ok": True, "registrado": False, "reserva": db.fiesta_reserva_dict(r),
                 "ya_ingresados": r.ingresados, "faltan": r.cantidad - r.ingresados}
@@ -17924,7 +17938,7 @@ def _ev_entrada_render(request: Request, s, ev, r, t: str = ""):
     renovar = f"{API_EVENTOS}/entrada/{rid}/qr" + (f"?t={t}" if t else "")
     return templates.TemplateResponse("fiesta_entrada.html", {
         "request": request, "evento": evento, "reserva": reserva, "habilitada": habilitada,
-        "entrada_desde": fiesta.fecha_texto(desde),
+        "entrada_desde": fiesta.fecha_texto(desde, con_anio=True),
         "horas_antes": horas_antes, "horas_texto": fiesta.horas_texto(horas_antes),
         "qr_svg": qr_svg(qr_texto) if qr_texto else "", "qr_vence_en": vence_en,
         "filigrana": filigrana_svg(filigrana_texto, "#9a7d3e", "#efdfb4"),
@@ -18257,7 +18271,7 @@ def api_app_eventos(request: Request):
 def api_app_evento(evento_id: int, request: Request):
     ctx = _ev_app_ctx(request)
     with db.get_session() as s:
-        ev = _ev_app_evento(s, ctx, evento_id)
+        ev = _ev_app_evento(s, ctx, evento_id, con_finalizados=True)
         nombre, _ = _ev_app_persona(s, ctx)
         return JSONResponse(_ev_estado(s, ev, cuil=ctx["cuil"], nombre=nombre), headers=_SIN_CACHE)
 
@@ -18266,14 +18280,16 @@ def api_app_evento(evento_id: int, request: Request):
 def api_app_evento_reservar(evento_id: int, request: Request, datos: dict = Body(...)):
     ctx = _ev_app_ctx(request)
     with db.get_session() as s:
-        ev = _ev_app_evento(s, ctx, evento_id)
+        ev = _ev_app_evento(s, ctx, evento_id, con_finalizados=True)
+        if ev.estado != "publicado":
+            raise ErrorApp("E-EVENTO-01")
         nombre, trabajador_id = _ev_app_persona(s, ctx)
         return _ev_reservar(request, s, ev, lambda: db.fiesta_crear_reserva_app(
             s, ev, ctx["cuil"], nombre, trabajador_id, datos.get("cantidad")))
 
 
-def _ev_app_reserva(s, ctx: dict, evento_id: int, reserva_id: int):
-    ev = _ev_app_evento(s, ctx, evento_id)
+def _ev_app_reserva(s, ctx: dict, evento_id: int, reserva_id: int, con_finalizados: bool = False):
+    ev = _ev_app_evento(s, ctx, evento_id, con_finalizados)
     db.fiesta_vencer_pendientes(s, ev.id)
     r = s.get(db.FiestaReserva, reserva_id)
     if not r or r.evento_id != ev.id or r.cuil != ctx["cuil"]:
@@ -18285,7 +18301,7 @@ def _ev_app_reserva(s, ctx: dict, evento_id: int, reserva_id: int):
 def api_app_evento_reserva(evento_id: int, reserva_id: int, request: Request):
     ctx = _ev_app_ctx(request)
     with db.get_session() as s:
-        ev, r = _ev_app_reserva(s, ctx, evento_id, reserva_id)
+        ev, r = _ev_app_reserva(s, ctx, evento_id, reserva_id, con_finalizados=True)
         return JSONResponse(_ev_reserva_publica(r, ev), headers=_SIN_CACHE)
 
 
@@ -18305,7 +18321,7 @@ def eventos_ver_pagina(evento_id: int, request: Request):
     except HTTPException:
         return RedirectResponse("/ingresar", status_code=303)
     with db.get_session() as s:
-        ev = _ev_app_evento(s, ctx, evento_id)
+        ev = _ev_app_evento(s, ctx, evento_id, con_finalizados=True)
         nombre, _ = _ev_app_persona(s, ctx)
         evento = db.fiesta_evento_dict(s, ev)
         modo = _ev_cobro(s, ev)["modo"]
@@ -18655,7 +18671,8 @@ def plataforma_sindicato_mp_guardar(sindicato_id: int, request: Request, datos: 
         if datos.get("quitar") is True:
             pendientes = db.eventos_pendientes_de_pago(s, sindicato_id)
             if pendientes and datos.get("forzar") is not True:
-                raise HTTPException(409, f"Hay {pendientes} reserva(s) pendiente(s) de pago en los eventos de este "
+                hay = "Hay 1 reserva pendiente" if pendientes == 1 else f"Hay {pendientes} reservas pendientes"
+                raise HTTPException(409, f"{hay} de pago en los eventos de este "
                                          "sindicato: sin las credenciales no se podría validar su pago. "
                                          "Lo más seguro es esperar a que se paguen o venzan.")
             db.eventos_quitar_mp(s, sindicato_id, usuario.usuario)
@@ -18667,6 +18684,10 @@ def plataforma_sindicato_mp_guardar(sindicato_id: int, request: Request, datos: 
                 raise HTTPException(400, "Falta el access token o el secreto del webhook.")
             if len(token) > 500 or len(secreto) > 500:
                 raise HTTPException(400, "Alguno de los valores es demasiado largo.")
+            previo = db.eventos_mp_estado(s, sindicato_id)
+            if (previo["token"] or previo["secreto"]) and not previo["legibles"] and not (token and secreto):
+                # Lo guardado no se puede descifrar: cargar una sola quedaría mezclado con algo ilegible.
+                raise HTTPException(400, "Las credenciales guardadas no se pueden leer: cargá las dos de nuevo.")
             try:
                 db.eventos_guardar_mp(s, sindicato_id, token, secreto, usuario.usuario)
             except secretos.ErrorSecretos:

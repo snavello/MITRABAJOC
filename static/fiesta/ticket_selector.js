@@ -143,9 +143,16 @@
 
       // logo
       var logo = frag.querySelector('.te-logo img');
-      if (logo) {
-        logo.setAttribute('src', op.logoUrl || logoDefecto || '');
+      var logoT = frag.querySelector('.te-logo-t');
+      var logoSrc = op.logoUrl || logoDefecto || '';
+      if (logo && logoSrc) {
+        logo.setAttribute('src', logoSrc);
         logo.setAttribute('alt', op.logoAlt || 'Logo');
+        if (logoT) logoT.hidden = true;
+      } else {
+        // sin logo: el nombre del sindicato en texto (nunca el logo de otro)
+        if (logo) logo.parentNode.removeChild(logo);
+        if (logoT) { logoT.hidden = false; logoT.textContent = op.logoAlt || ''; }
       }
       // la foto del evento, solo en los modelos que la llevan dentro del ticket
       if (conFoto && m.clave !== GALA && op.fotoUrl) {

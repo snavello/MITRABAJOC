@@ -19,3 +19,8 @@ body.fs-lectura [data-escritura] { opacity: .6; }
 .fs-grid-form select { width: 100%; }
 
 #bloque-ticket .ts { margin-top: 10px; }
+
+/* Nombres largos o sin espacios: parten donde haga falta y las tablas no se salen de la pantalla. */
+.fs-enc-txt b { overflow-wrap: anywhere; }
+.fs-tabla td, .fs-tabla th { overflow-wrap: anywhere; }
+.fs-tabla-caja { max-width: 100%; overflow-x: auto; }

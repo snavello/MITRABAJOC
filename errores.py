@@ -165,6 +165,8 @@ MENSAJES = {
     "E-EVENTO-02": (503, "No se pueden guardar credenciales de cobro en este entorno: falta la "
                          "clave de cifrado del servidor. Los eventos gratuitos funcionan igual."),
     "E-EVENTO-03": (400, "Ese cambio de estado no se puede hacer."),
+    "E-EVENTO-04": (409, "Esta entrada fue anulada y no permite el ingreso."),
+    "E-EVENTO-05": (409, "Esta reserva venció sin pagarse: no habilita el ingreso."),
 
     # --- Red de seguridad --------------------------------------------------
     "E-INTERNO-00": (500, "Se produjo un error inesperado y no pudimos completar la "

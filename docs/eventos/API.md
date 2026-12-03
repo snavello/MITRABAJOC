@@ -31,7 +31,9 @@ la foto y las páginas. Un error con código lleva `{"detail", "codigo"}`; los d
   borrador→publicado, publicado→finalizado, publicado→borrador (solo sin reservas
   pendientes o pagadas, 409). Cualquier otra: `E-EVENTO-03` (400). Publicar exige
   nombre y fecha y, si `precio > 0`, cobro disponible (credenciales del sindicato o
-  `MP_MOCK=1`; si no, 409).
+  `MP_MOCK=1`; si no, 409). **Publicar un evento cuya fecha ya pasó** (el día, en hora de
+  Buenos Aires) da 400; reservar o crear una cortesía para un día pasado da `E-EVENTO-01`.
+  El dict del evento trae `pasado` y su `fecha_texto` lleva el año.
 - **Cobro**: `mp_modo` = `apagado` | `real` | `mock`. Un sindicato sin credenciales
   de MercadoPago (token **y** secreto del webhook) está `apagado` aunque las variables
   `MP_*` del entorno existan; `MP_MOCK=1` simula para todos. Precio 0 = gratuito: la
@@ -39,7 +41,10 @@ la foto y las páginas. Un error con código lleva `{"detail", "codigo"}`; los d
   `E-FIESTA-05`.
 - **Errores de la reserva** (los de siempre): `E-FIESTA-02` sin cupo general,
   `E-FIESTA-03` pasa el tope por afiliado, `E-FIESTA-04` MercadoPago no respondió
-  (la reserva se anula), `E-EVENTO-01` el evento no está publicado.
+  (la reserva se anula), `E-EVENTO-01` el evento no está publicado o ya pasó. En la puerta: `E-EVENTO-04` entrada
+  anulada y `E-EVENTO-05` reserva vencida (antes ambas caían en `E-FIESTA-09`).
+  La configuración y las cortesías rechazan con 400 decimales, `tope_por_afiliado` mayor que
+  `tope_general` y cantidades menores a 1.
 - **Evento**: `db.fiesta_evento_dict` →
   `{id, nombre, fecha_hora, fecha_texto, lugar, direccion, url_mapa, leyenda_ticket,
   precio, tope_por_afiliado, tope_general, horas_antes, minutos_vencimiento,
@@ -202,8 +207,10 @@ sindicatos pasa a `apagado` y plataforma las vuelve a cargar). Dependencia nueva
 ## Para quien hace las pantallas, además de esto
 
 - El módulo existe en todos los entornos (E16), a diferencia de `/fiesta`.
-- `GET /api/app/eventos` no lista los `finalizado`: un ticket de un evento terminado
-  sigue abriéndose por su URL, pero la app no lo ofrece.
+- `GET /api/app/eventos` no lista los `finalizado`, pero el detalle, la reserva y
+  `/eventos/ver` de uno finalizado responden (se puede ver la entrada); reservar da `E-EVENTO-01`.
+- Guardar credenciales de MercadoPago exige las dos (token y secreto) y 400 si las guardadas
+  no se pueden leer con la clave actual.
 - Tras `reservar` con cobro, redirigir al `init_point`; al volver, sondear
   `…/reserva/{id}` hasta que `estado` deje de ser `pendiente` (el pago lo confirma
   solo el aviso, nunca la URL de vuelta).

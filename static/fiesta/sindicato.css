@@ -105,6 +105,7 @@
 .fs-tabla th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--f-texto-suave); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid rgba(244,239,228,.2); }
 .fs-tabla td { padding: 10px; border-bottom: 1px solid rgba(244,239,228,.1); vertical-align: middle; }
 .fs-tabla .num { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.fs-tabla th.num { font-family: inherit; }
 .fs-tabla td.acc > * { margin: 0 6px 4px 0; }
 .fs-pildora { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
   background: rgba(244,239,228,.1); border: 1px solid rgba(244,239,228,.2); }

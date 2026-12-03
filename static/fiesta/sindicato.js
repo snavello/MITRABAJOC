@@ -157,13 +157,30 @@
   };
   function activar(nombre) {
     if (!document.querySelector('.fs-tab[data-tab="' + nombre + '"]')) nombre = tabs[0].dataset.tab;
-    tabs.forEach(function (t) { t.setAttribute('aria-selected', t.dataset.tab === nombre ? 'true' : 'false'); });
+    tabs.forEach(function (t) {
+      var sel = t.dataset.tab === nombre;
+      t.setAttribute('aria-selected', sel ? 'true' : 'false');
+      t.setAttribute('tabindex', sel ? '0' : '-1');      // tabindex itinerante: flechas, Inicio y Fin
+    });
     document.querySelectorAll('.fs-panel').forEach(function (p) { p.hidden = p.dataset.panel !== nombre; });
     if (nombre !== 'puerta') detenerCamara();
     try { history.replaceState(null, '', '#' + nombre); } catch (_) {}
     (cargadores[nombre] || function () {})();
   }
   tabs.forEach(function (t) { t.addEventListener('click', function () { activar(t.dataset.tab); }); });
+  $('tabs').addEventListener('keydown', function (ev) {
+    var i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    var n = tabs.length, j = -1;
+    if (ev.key === 'ArrowRight') j = (i + 1) % n;
+    else if (ev.key === 'ArrowLeft') j = (i - 1 + n) % n;
+    else if (ev.key === 'Home') j = 0;
+    else if (ev.key === 'End') j = n - 1;
+    if (j < 0) return;
+    ev.preventDefault();
+    activar(tabs[j].dataset.tab);
+    tabs[j].focus();
+  });
   // La pestaña inicial se activa al final del script (necesita todo ya definido).
   setTimeout(function () { activar(location.hash.slice(1) || tabs[0].dataset.tab); }, 0);
   document.addEventListener('visibilitychange', function () {
@@ -375,6 +392,8 @@
       return resultado('mal', 'Ya ingresó todo', nom, det);
     }
     if (cod === 'E-FIESTA-07') return resultado('mal', 'Código vencido', '', 'Que la persona renueve la pantalla de su entrada.');
+    if (cod === 'E-EVENTO-04') return resultado('mal', 'Entrada anulada', '', 'Esta entrada fue anulada y no permite el ingreso.');
+    if (cod === 'E-EVENTO-05') return resultado('mal', 'Reserva vencida', '', 'Esta reserva venció sin pagarse y no permite el ingreso.');
     if (cod === 'E-FIESTA-09') return resultado('mal', 'Reserva sin pagar', '', 'Esta entrada todavía no está paga.');
     if (e.status === 404) return resultado('mal', 'No existe', '', 'Ese código no corresponde a ninguna entrada.');
     resultado('mal', 'No se pudo registrar', '', textoError(e));
@@ -449,6 +468,12 @@
     $('res-menos').hidden = false; $('cant-valor').textContent = String(cant);
     $('res-cerrar').textContent = 'Cancelar';
   }
+  // Al destildar «Elegir cuántas pasan» se olvida la cantidad: cada escaneo nuevo vuelve a
+  // registrar a todas las que faltan.
+  $('chk-elegir').addEventListener('change', function () {
+    cant = 1; pendienteQr = null;
+    if (!this.checked && $('res').classList.contains('pregunta')) cerrarResultado();
+  });
   $('cant-menos').addEventListener('click', function () { cant = Math.max(1, cant - 1); $('cant-valor').textContent = cant; });
   $('cant-mas').addEventListener('click', function () { cant = Math.min(maxCant, cant + 1); $('cant-valor').textContent = cant; });
   $('btn-registrar-menos').addEventListener('click', async function () {

@@ -754,7 +754,7 @@ def test_una_pendiente_vencida_devuelve_el_cupo(mp_pref):
 
 
 def test_anular_una_cortesia_devuelve_el_cupo_y_no_se_anula_dos_veces():
-    c, eid = _evento(precio=0, tope_general=2, nombre="Cortesia anula")
+    c, eid = _evento(precio=0, tope_general=2, tope_por_afiliado=2, nombre="Cortesia anula")
     r = c.post(f"/admin/eventos/{eid}/cortesia", json={"nombre": "Inv", "dni": "30111222", "cantidad": 2})
     assert r.status_code == 200, r.text
     rid = r.json()["reserva_id"]
@@ -1658,3 +1658,126 @@ def test_el_aviso_y_la_vuelta_de_mercadopago_se_arman_con_la_url_publica(monkeyp
     r = _afiliado(ANA).post(f"/api/app/eventos/{eid}/reservar", json={"cantidad": 1})
     assert r.status_code == 200, r.text
     assert visto["base"] == "https://app.ejemplo.test"
+
+
+# =====================================================================
+# Segunda vuelta del QA de pantallas: reglas de servidor
+# =====================================================================
+def _fecha_de_evento(eid, iso):
+    with db.get_session() as s:
+        ev = s.get(FiestaEvento, eid)
+        ev.fecha_hora = iso
+        s.add(ev)
+        s.commit()
+
+
+def _pasada(dias=3):
+    return (fechas.ahora() - timedelta(days=dias)).strftime("%Y-%m-%dT%H:%M")
+
+
+def test_no_se_publica_un_evento_cuya_fecha_ya_paso():
+    c = _panel(GENERAL, "gen")
+    eid = _alta(c, nombre="Fecha vieja", fecha_hora=_pasada())
+    r = c.post(f"/admin/eventos/{eid}/estado", json={"estado": "publicado"})
+    assert r.status_code == 400 and "ya pasó" in r.json()["detail"]
+    _fecha_de_evento(eid, _futuro())
+    assert c.post(f"/admin/eventos/{eid}/estado", json={"estado": "publicado"}).status_code == 200
+
+
+def test_en_un_evento_cuyo_dia_ya_paso_no_se_reserva_ni_se_emiten_cortesias():
+    c, eid = _evento(precio=0, nombre="Pasó el día")
+    _fecha_de_evento(eid, _pasada())
+    r = _reservar(_afiliado(ANA), eid, 1)
+    assert r.status_code == 409 and r.json()["codigo"] == "E-EVENTO-01"
+    r = c.post(f"/admin/eventos/{eid}/cortesia", json={"nombre": "Invitada", "dni": "12345678", "cantidad": 1})
+    assert r.status_code == 409 and r.json()["codigo"] == "E-EVENTO-01"
+    det = _afiliado(ANA).get(f"/api/app/eventos/{eid}").json()
+    assert det["evento"]["pasado"] is True
+
+
+def test_el_mismo_dia_del_evento_todavia_se_puede_reservar():
+    _, eid = _evento(precio=0, nombre="Es hoy")
+    _fecha_de_evento(eid, fechas.hoy().strftime("%Y-%m-%dT00:01"))
+    assert _reservar(_afiliado(ANA), eid, 1).status_code == 200
+
+
+def test_la_fecha_del_evento_lleva_el_anio_en_el_modulo():
+    _, eid = _evento(nombre="Con año")
+    texto = _afiliado(ANA).get(f"/api/app/eventos/{eid}").json()["evento"]["fecha_texto"]
+    assert str((fechas.ahora() + timedelta(days=5)).year) in texto
+
+
+@pytest.mark.parametrize("campo,valor", [("precio", 1.5), ("tope_por_afiliado", 2.5), ("tope_general", 10.2)])
+def test_un_numero_con_decimales_se_rechaza_y_no_se_redondea(campo, valor):
+    c = _panel(GENERAL, "gen")
+    r = c.post("/admin/eventos", json={"nombre": "Decimales", "fecha_hora": _futuro(), "lugar": "Salón", "precio": 0,
+                                       "tope_general": 10, "tope_por_afiliado": 3, "horas_antes": 24, "acceso": "app",
+                                       campo: valor})
+    assert r.status_code == 400 and "entero" in r.json()["detail"]
+
+
+def test_el_tope_por_afiliado_no_puede_superar_el_tope_general():
+    c = _panel(GENERAL, "gen")
+    r = c.post("/admin/eventos", json={"nombre": "Topes", "fecha_hora": _futuro(), "lugar": "Salón", "precio": 0,
+                                       "tope_general": 2, "tope_por_afiliado": 5, "horas_antes": 24, "acceso": "app"})
+    assert r.status_code == 400 and "tope general" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("cantidad", [0, -2, "0", 1.5])
+def test_una_cortesia_con_cantidad_invalida_se_rechaza(cantidad):
+    c, eid = _evento(precio=0, nombre="Cortesías")
+    r = c.post(f"/admin/eventos/{eid}/cortesia", json={"nombre": "Invitada", "dni": "12345678", "cantidad": cantidad})
+    assert r.status_code == 400
+    assert c.post(f"/admin/eventos/{eid}/cortesia", json={"nombre": "Invitada", "dni": "12345678"}).status_code == 200
+
+
+def test_un_evento_finalizado_se_sigue_viendo_pero_no_admite_reservas():
+    c, eid, rid = _reserva_gratis(nombre="Terminó")
+    assert c.post(f"/admin/eventos/{eid}/estado", json={"estado": "finalizado"}).status_code == 200
+    ana = _afiliado(ANA)
+    det = ana.get(f"/api/app/eventos/{eid}")
+    assert det.status_code == 200 and det.json()["evento"]["estado"] == "finalizado"
+    assert any(r["id"] == rid for r in det.json()["reservas"])
+    assert ana.get(f"/api/app/eventos/{eid}/reserva/{rid}").status_code == 200
+    assert all(e["evento"]["id"] != eid for e in ana.get("/api/app/eventos").json()["eventos"])
+    r = _reservar(ana, eid, 1)
+    assert r.status_code == 409 and r.json()["codigo"] == "E-EVENTO-01"
+
+
+def test_la_puerta_dice_por_que_no_deja_pasar_una_reserva_anulada_o_vencida(mp_pref):
+    c, eid = _evento(precio=500, nombre="Puerta estados", tope_por_afiliado=5)
+    ana = _afiliado(ANA)
+    anulada = _reservar(ana, eid, 1).json()["reserva_id"]
+    assert ana.post(f"/api/app/eventos/{eid}/reserva/{anulada}/anular").status_code == 200
+    vencida = _reservar(ana, eid, 1).json()["reserva_id"]
+    with db.get_session() as s:
+        r = s.get(FiestaReserva, vencida)
+        r.estado = "vencida"
+        s.add(r)
+        s.commit()
+    pendiente = _reservar(ana, eid, 1).json()["reserva_id"]
+    for rid, codigo in ((anulada, "E-EVENTO-04"), (vencida, "E-EVENTO-05"), (pendiente, "E-FIESTA-09")):
+        tok = _token(rid)
+        k, _ = qr.codigo_efimero(tok)
+        r = c.post(f"/admin/eventos/{eid}/puerta/qr", json={"token": tok, "k": k})
+        assert r.status_code == 409 and r.json()["codigo"] == codigo, (rid, r.text)
+
+
+def test_con_credenciales_ilegibles_hay_que_cargar_las_dos(monkeypatch):
+    p = _plataforma()
+    sin = _sindicato("QA Credenciales Ilegibles", MODULOS.keys())
+    r = p.post(f"/plataforma/sindicato/{sin}/mercadopago", json={"access_token": "TEST-a", "webhook_secret": "sec-a"})
+    assert r.status_code == 200
+    monkeypatch.setenv("SECRETOS_CLAVE", secretos.generar_clave())
+    r = p.post(f"/plataforma/sindicato/{sin}/mercadopago", json={"access_token": "TEST-b"})
+    assert r.status_code == 400 and "cargá las dos de nuevo" in r.json()["detail"]
+    r = p.post(f"/plataforma/sindicato/{sin}/mercadopago", json={"access_token": "TEST-b", "webhook_secret": "sec-b"})
+    assert r.status_code == 200 and r.json()["legibles"] is True
+
+
+def test_quitar_credenciales_con_una_reserva_pendiente_habla_en_singular(mp_pref):
+    p = _plataforma()
+    c, eid = _evento(precio=500, nombre="Una pendiente")
+    assert _reservar(_afiliado(ANA), eid, 1).status_code == 200
+    r = p.post(f"/plataforma/sindicato/{SID}/mercadopago", json={"quitar": True})
+    assert r.status_code == 409 and "reserva(s)" not in r.json()["detail"]

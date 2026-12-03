@@ -65,9 +65,13 @@
 .te-cuerpo { position: relative; z-index: 2; padding: 34px 34px 30px 38px; display: flex; flex-direction: column; min-width: 0; }
 .te-marca { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .te-logo { display: flex; align-items: center; }
+.te-logo-t { font: 700 13px/1.1 var(--f-display, inherit); letter-spacing: .12em; text-transform: uppercase; max-width: 180px; overflow-wrap: anywhere; color: #fff; }
+.te-logo-t[hidden] { display: none; }
 .te-logo img { height: 46px; width: auto; max-width: 160px; display: block; opacity: .9; object-fit: contain; }
 .te-num { font: 600 12px/1 var(--te-f-mono); letter-spacing: .14em; color: var(--te-acento); text-transform: uppercase; }
 .te-evento { font: 700 clamp(26px, 4.6vw, 40px)/1.08 var(--te-f-tit); letter-spacing: .03em; margin: 20px 0 8px; color: var(--te-tinta); text-wrap: balance; overflow-wrap: anywhere; }
+/* El título del evento ocupa como mucho tres líneas (con puntos suspensivos): el alto del ticket es previsible. */
+.te-evento > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .te-cuando { font: italic 400 clamp(16px, 3.6vw, 20px)/1.35 var(--te-f-ser); color: var(--te-suave); margin: 0; }
 .te-cuando b { display: block; font-weight: 700; color: var(--te-tinta); }
 .te-lugar { display: block; }
@@ -105,7 +109,10 @@
 .te-espera .te-cuerpo { opacity: .78; }
 
 /* ingresó */
-.te-sello { position: absolute; z-index: 5; left: 34%; top: 66%; translate: -50% -50%; rotate: -11deg; pointer-events: none;
+/* El sello va siempre sobre el talón del QR (a la derecha, o abajo en el celular): nunca encima de
+   «ADMITE N PERSONAS», del titular ni del título. */
+.te-sello { position: absolute; z-index: 5; left: calc(100% - var(--stub) / 2); top: 50%; translate: -50% -50%; rotate: -11deg; pointer-events: none;
+  scale: .78; max-width: calc(var(--stub) - 10px);
   padding: 10px 26px 8px; border: 4px double var(--te-ok); border-radius: 10px; color: var(--te-ok); text-align: center;
   background: rgba(247, 243, 234, .35); animation: te-sella var(--mov-lento) var(--ease-entrada) 600ms backwards; }
 .te-sello b { display: block; font: 700 clamp(30px, 6vw, 46px)/1 var(--te-f-tit); letter-spacing: .18em; }
@@ -135,7 +142,7 @@
   .te-banda { margin: 20px 0 0; padding: 9px 12px; }
   .te-admite { margin-top: 20px; }
   .te-talon { border-left: 0; border-top: 2px dashed var(--te-perf); padding: 22px 20px 26px; }
-  .te-sello { left: 50%; top: 60%; }
+  .te-sello { left: 50%; top: calc(100% - var(--stub) / 2); scale: 1; max-width: calc(100% - 24px); }
 }
 @media (max-width: 720px) {
   .te-acciones .f-btn { flex: 1 1 100%; }
