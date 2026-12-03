@@ -29,7 +29,8 @@ db.crear_tablas()
 AFILIADO = "20387654329"
 AFILIADO_POCOS = "27387654321"
 HOJA = Path("static/temas/laguna-app.css")
-ORDEN = ["recibo", "credencial", "tramites", "novedades", "encuestas", "aportes", "capacitacion"]
+# «eventos» va al final (módulo opt-in, PLAN_EVENTOS.md); «afiliar» no figura porque solo la ve un delegado.
+ORDEN = ["recibo", "credencial", "tramites", "novedades", "encuestas", "aportes", "capacitacion", "eventos"]
 
 with db.get_session() as s:
     todo = Sindicato(nombre="Laguna App Todo", slug="laguna-app-todo", color_base="#0f2240",
