@@ -1,0 +1,77 @@
+/* ============================================================
+   Afiliar — pestaña de /app solo para delegados (estructura común)
+   ------------------------------------------------------------
+   Acá va la forma; los colores, las letras y los radios los pone el modelo
+   de diseño (static/temas/<modelo>-afiliar.css) redefiniendo las variables
+   --af-* de #tp-afiliar. Los valores de abajo son el piso, para que la
+   pestaña se lea aunque el modelo no cargue. El QR va SIEMPRE sobre blanco
+   y con su borde de silencio: es lo que lee la cámara de la otra persona.
+   Los estados (enviada / aceptada / no aceptada) son colores fijos.
+   ============================================================ */
+
+#tp-afiliar {
+  --af-fuente: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --af-titulo: var(--af-fuente);
+  --af-radio: 10px; --af-radio-ctl: 9px;
+  --af-sup: #fff; --af-tinta: var(--tinta); --af-mute: var(--gris); --af-linea: var(--linea);
+  --af-suave: #f1f8f7; --af-nota: #f4f4f4;
+  --af-sel: var(--marca-acento);
+  --af-tit-trans: none; --af-tit-peso: 600;
+  --af-env-bg: #fbf2e3; --af-env-txt: #6a3f06;
+  --af-ok-bg: #e3f3ec; --af-ok-txt: #1d6b52;
+  --af-no-bg: #fbe9e6; --af-no-txt: #8f2418;
+  font-family: var(--af-fuente);
+}
+#tp-afiliar *, #tp-afiliar *::before, #tp-afiliar *::after { box-sizing: border-box; }
+#tp-afiliar [hidden] { display: none !important; }
+
+#tp-afiliar .af-pila { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; max-width: 560px; }
+#tp-afiliar .af-bajada { font-size: 14px; line-height: 1.55; color: var(--af-tinta); }
+#tp-afiliar .af-nota { font-size: 12.5px; line-height: 1.55; color: var(--af-mute); }
+#tp-afiliar .af-kicker { margin: 0 0 12px; font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--af-mute); }
+#tp-afiliar .af-error { padding: 11px 14px; border-radius: var(--af-radio-ctl); font-size: 13.5px; line-height: 1.45; color: var(--af-no-txt); background: var(--af-no-bg); }
+#tp-afiliar .af-cod { display: block; margin-top: 3px; font-size: 11px; opacity: .8; }
+#tp-afiliar .af-aviso { padding: 12px 14px; border-radius: var(--af-radio-ctl); font-size: 13.5px; font-weight: 600; line-height: 1.45;
+  background: var(--af-env-bg); color: var(--af-env-txt); }
+
+#tp-afiliar .af-tarjeta { background: var(--af-sup); border-radius: var(--af-radio); padding: 18px; box-shadow: 0 0 0 1px var(--af-linea); }
+
+/* ---------- el QR ---------- */
+#tp-afiliar .af-qr-cuerpo { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+#tp-afiliar .af-qr { width: min(100%, 300px); aspect-ratio: 1; padding: 16px; border-radius: var(--af-radio);
+  background: #fff; box-shadow: 0 0 0 1px var(--af-linea); display: grid; place-items: center; line-height: 0;
+  transition: opacity var(--mov-medio, .3s) var(--ease-salida, ease); }
+#tp-afiliar .af-qr svg { width: 100%; height: 100%; display: block; }
+#tp-afiliar .af-qr.renovando { opacity: .4; }
+#tp-afiliar .af-qr.vencido { opacity: .25; }
+#tp-afiliar .af-esq { width: 100%; height: 100%; border-radius: 6px;
+  background: linear-gradient(100deg, #eef0f2 30%, #f8f9fa 50%, #eef0f2 70%) 0 0 / 220% 100%; animation: af-brillo 1.4s linear infinite; }
+@keyframes af-brillo { to { background-position: -120% 0; } }
+#tp-afiliar .af-tarjeta.sin-qr .af-qr-cuerpo { display: none; }
+#tp-afiliar .af-vence { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--af-mute); }
+#tp-afiliar .af-vence.vencido { color: var(--af-no-txt); font-weight: 650; }
+#tp-afiliar .af-tarjeta .af-nota { margin-top: 12px; }
+
+/* ---------- el día ---------- */
+#tp-afiliar .af-hoy { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: var(--af-tinta); }
+#tp-afiliar .af-barra { height: 8px; border-radius: 999px; background: var(--af-nota); overflow: hidden; box-shadow: inset 0 0 0 1px var(--af-linea); }
+#tp-afiliar .af-barra > span { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--af-sel);
+  transition: width var(--mov-lento, .6s) var(--ease-salida, ease); }
+#tp-afiliar .af-barra.lleno > span { background: var(--af-no-txt); }
+
+/* ---------- las solicitudes ---------- */
+#tp-afiliar .af-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+#tp-afiliar .af-fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--af-linea); }
+#tp-afiliar .af-fila:first-child { border-top: 0; padding-top: 0; }
+#tp-afiliar .af-fila-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#tp-afiliar .af-fila-nom { font-size: 14.5px; font-weight: 650; color: var(--af-tinta); overflow-wrap: anywhere; }
+#tp-afiliar .af-fila-fec { font-size: 12.5px; color: var(--af-mute); font-variant-numeric: tabular-nums; }
+#tp-afiliar .af-chip { display: inline-block; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; flex: none; }
+#tp-afiliar .af-chip.enviada { background: var(--af-env-bg); color: var(--af-env-txt); }
+#tp-afiliar .af-chip.aceptada { background: var(--af-ok-bg); color: var(--af-ok-txt); }
+#tp-afiliar .af-chip.rechazada { background: var(--af-no-bg); color: var(--af-no-txt); }
+
+@media (prefers-reduced-motion: reduce) {
+  #tp-afiliar .af-esq { animation: none; }
+  #tp-afiliar .af-qr, #tp-afiliar .af-barra > span { transition: none; }
+}

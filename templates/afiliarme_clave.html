@@ -1,0 +1,68 @@
+{% extends "_clave_base.html" %}
+{#- PLAN_AFILIACION_ONLINE.md, bloque 2: elegir la clave de quien ya fue aceptado.
+    Llega por el enlace del mail de aceptación (`/afiliarme/clave?t=...`, firmado,
+    7 días). El servidor dice si el enlace sirve (`valido`) y la pantalla pide la
+    clave nueva y su repetición; no abre sesión: al terminar lleva a /ingresar. -#}
+{% block titulo %}Elegí tu clave{% endblock %}
+{% block chip %}Afiliación{% endblock %}
+{% block mrz %}AFILIACION{% endblock %}
+
+{% block cuerpo %}
+    {% if not valido %}
+    <h1>Este enlace ya no sirve</h1>
+    <p class="bajada">El enlace para elegir tu clave ya se usó, venció o no es válido. Si todavía no elegiste una clave, pedile al sindicato que te lo mande de nuevo. Si ya la elegiste, entrá directo.</p>
+    <a class="enviar" href="/ingresar" style="display:block;text-align:center;text-decoration:none;padding:14px;margin-top:20px;border-radius:10px;font-family:var(--fuente-display);font-size:18px;letter-spacing:1.6px;text-transform:uppercase;background:linear-gradient(90deg,var(--miel),color-mix(in srgb,var(--miel) 82%,#8a5f14));color:#231a08;">Ir a ingresar</a>
+    {% else %}
+    <div id="ac-form">
+      <h1>Elegí tu clave</h1>
+      <p class="bajada">Ya sos parte de {{ sindicato }}. Elegí una clave para entrar a la app: al menos {{ clave_minima }} caracteres.</p>
+      <div class="error" id="ac-error" role="alert" hidden></div>
+      <form id="ac-f" autocomplete="off">
+        <input type="hidden" id="ac-t" value="{{ token }}">
+        <label for="ac-clave">Clave nueva</label>
+        <input type="password" id="ac-clave" minlength="{{ clave_minima }}" autocomplete="new-password" required>
+        <label for="ac-repetir">Repetí la clave</label>
+        <input type="password" id="ac-repetir" minlength="{{ clave_minima }}" autocomplete="new-password" required>
+        <button class="enviar" type="submit" id="ac-enviar">Guardar mi clave</button>
+      </form>
+    </div>
+    <div id="ac-listo" hidden>
+      <h1>Clave guardada</h1>
+      <p class="bajada">Listo: ya podés entrar a la app con tu CUIL y la clave que elegiste.</p>
+      <a class="enviar" href="/ingresar" style="display:block;text-align:center;text-decoration:none;padding:14px;margin-top:20px;border-radius:10px;font-family:var(--fuente-display);font-size:18px;letter-spacing:1.6px;text-transform:uppercase;background:linear-gradient(90deg,var(--miel),color-mix(in srgb,var(--miel) 82%,#8a5f14));color:#231a08;">Ingresar</a>
+    </div>
+    {% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if valido %}
+<script>
+(function () {
+  var f = document.getElementById('ac-f'), err = document.getElementById('ac-error');
+  function error(t, codigo) { err.textContent = t + (codigo ? ' (código ' + codigo + ')' : ''); err.hidden = false; }
+  f.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    err.hidden = true;
+    var clave = document.getElementById('ac-clave').value, rep = document.getElementById('ac-repetir').value;
+    if (clave.length < {{ clave_minima }}) { error('La clave tiene que tener al menos {{ clave_minima }} caracteres.'); return; }
+    if (clave !== rep) { error('Las dos claves no coinciden.'); return; }
+    var b = document.getElementById('ac-enviar'); b.disabled = true;
+    fetch('/afiliarme/clave', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+      body: JSON.stringify({ t: document.getElementById('ac-t').value, clave: clave, repetir: rep }) })
+      .then(function (r) {
+        return r.json().then(function (c) { return { r: r, c: c }; }, function () { return { r: r, c: null }; });
+      }, function () { throw { m: 'No pudimos comunicarnos con el servidor. Probá de nuevo.' }; })
+      .then(function (x) {
+        if (x.r.ok && x.c && x.c.ok) {
+          document.getElementById('ac-form').hidden = true; document.getElementById('ac-listo').hidden = false; return;
+        }
+        if (x.c && typeof x.c.detail === 'string') { error(x.c.detail, x.c.codigo); }
+        else { error(x.r.status >= 500 ? 'El servidor no respondió. Probá de nuevo en un minuto.' : 'No se pudo guardar la clave. Probá de nuevo.', 'HTTP ' + x.r.status); }
+        b.disabled = false;
+      })
+      .catch(function (e) { error(e && e.m ? e.m : 'No se pudo guardar la clave. Probá de nuevo.'); b.disabled = false; });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

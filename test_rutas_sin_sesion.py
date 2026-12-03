@@ -109,6 +109,8 @@ PUBLICAS = {
     # Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md): la entrada es el
     # QR efímero del delegado y la clave, el enlace firmado del mail; sin código
     # o token vigente redirigen o dan 410 y no entregan datos de nadie.
+    ("GET", "/afiliarme"): "la página de quien se afilia: sin pase muestra «pedile el QR a tu delegado» y ningún formulario",
+    ("GET", "/afiliarme/clave"): "pantalla de elegir la clave: sin enlace firmado vigente dice que no sirve y no muestra el formulario",
     ("GET", "/afiliarme/{token:tokenafil}"): "entrada por el QR del delegado: sin código vigente redirige con ?e=qr",
     ("GET", "/api/afiliarme/clave"): "¿sirve el enlace del mail? solo dice sí o no",
     ("POST", "/afiliarme/clave"): "elegir la clave con el enlace firmado del mail (410 si no sirve)",

@@ -52,6 +52,8 @@ FUNCIONALIDADES = [
     ("Afiliado", "Trámites", r"^/(api/tramite|tramite-nota-adjunto|tramite-respuesta-archivo)", "trabajador.html"),
     ("Afiliado", "Encuestas", r"^/api/encuesta", "trabajador.html"),
     ("Afiliado", "Grilla salarial y convenio", r"^/api/app/grilla", "trabajador.html"),
+    ("Afiliado", "Afiliar (el delegado)", r"^/api/app/afiliar", "trabajador.html"),
+    ("Afiliado", "Afiliarme (la persona, con el QR del delegado)", r"^/(afiliarme|api/afiliarme)", "afiliarme.html"),
     ("Afiliado", "Consultas al convenio", r"^/(app/convenio|api/convenio)", None),
     ("Afiliado", "Perfil y domicilio", r"^/(api/(perfil|geocodificar|localidades|seccionales)|perfil-foto)", None),
 
@@ -71,6 +73,7 @@ FUNCIONALIDADES = [
     ("Sindicato", "Reglas de control", r"^/admin/formula", "admin.html"),
     ("Sindicato", "Conceptos", r"^/admin/concepto", "admin.html"),
     ("Sindicato", "Trabajadores (padrón)", r"^/admin/trabajador", "admin.html"),
+    ("Sindicato", "Afiliaciones en línea", r"^/admin/afiliaciones", "admin.html"),
     ("Sindicato", "Aprendizaje", r"^/admin/aprender", "admin.html"),
     ("Sindicato", "Noticias", r"^/admin/noticia", "admin.html"),
     ("Sindicato", "Beneficios", r"^/admin/beneficio", "admin.html"),

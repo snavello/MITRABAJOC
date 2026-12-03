@@ -1,0 +1,29 @@
+/* ============================================================
+   Modelo LAGUNA — Afiliar (pestaña de /app, solo delegados)
+   ------------------------------------------------------------
+   La estructura está en static/afiliar_app.css; acá van la paleta, las
+   letras y las formas del modelo. Los colores salen de las variables --lg-*
+   de laguna-app.css: no se define ningún color nuevo (los tres de estado son
+   fijos y vienen de la hoja común). Esta hoja se carga DESPUÉS de
+   laguna-app.css. Todo selector empieza con html[data-tema="laguna"].
+   ============================================================ */
+
+html[data-tema="laguna"] #tp-afiliar {
+  --af-fuente: var(--lg-fuente); --af-titulo: var(--lg-fuente);
+  --af-radio: 10px; --af-radio-ctl: 6px;
+  --af-sup: #fff; --af-tinta: var(--lg-tinta); --af-mute: var(--lg-gris2);
+  --af-linea: var(--lg-linea);
+  --af-suave: var(--lg-agua-f2); --af-nota: var(--lg-claro);
+  --af-sel: var(--lg-turq);
+}
+html[data-tema="laguna"] #tp-afiliar .af-tarjeta {
+  box-shadow: 0 0 0 1px var(--lg-linea), 0 14px 30px -24px color-mix(in oklab, var(--lg-azul) 50%, transparent);
+}
+html[data-tema="laguna"] #tp-afiliar .af-tarjeta:first-of-type {
+  box-shadow: inset 0 3px 0 var(--lg-turq), 0 0 0 1px var(--lg-linea), 0 14px 30px -24px color-mix(in oklab, var(--lg-azul) 50%, transparent);
+}
+html[data-tema="laguna"] #tp-afiliar .af-kicker { letter-spacing: .18em; }
+html[data-tema="laguna"] #tp-afiliar .af-qr { box-shadow: 0 0 0 1px var(--lg-linea2); }
+html[data-tema="laguna"] #tp-afiliar .af-fila-nom { font-weight: 600; }
+html[data-tema="laguna"] #tp-afiliar .af-vence,
+html[data-tema="laguna"] #tp-afiliar .af-fila-fec { font-feature-settings: "tnum" 1; }
