@@ -89,3 +89,80 @@ def test_url_publica_por_defecto_y_configurada(monkeypatch):
     monkeypatch.setattr(entorno, "ENTORNO", "local")
     monkeypatch.delenv("URL_PUBLICA")
     assert entorno.url_publica() == ""
+
+
+@pytest.mark.parametrize("env,host,publica,apagado,esperado", [
+    ("pruebas", "mitrabajo-pruebas.onrender.com", None, None, "https://pruebas.micolmena.com.ar"),
+    ("pruebas", "Mitrabajo-Pruebas.onrender.com:443", None, None, "https://pruebas.micolmena.com.ar"),
+    ("demo", "mitrabajo.onrender.com", None, None, "https://demo.micolmena.com.ar"),
+    ("pruebas", "mitrabajo-pruebas.onrender.com", "https://app.ejemplo.org/", None, "https://app.ejemplo.org"),
+    # Por la dirección pública del entorno no se reenvía nada.
+    ("pruebas", "pruebas.micolmena.com.ar", None, None, ""),
+    ("demo", "demo.micolmena.com.ar", None, None, ""),
+    ("pruebas", None, None, None, ""),
+    # En local no hay reenvío, llegue por donde llegue.
+    ("local", "mitrabajo-pruebas.onrender.com", None, None, ""),
+    ("", "mitrabajo.onrender.com", None, None, ""),
+    # Nunca en círculo: si la dirección pública es una de las anteriores, se atiende ahí.
+    ("pruebas", "mitrabajo-pruebas.onrender.com", "https://mitrabajo-pruebas.onrender.com", None, ""),
+    ("demo", "mitrabajo.onrender.com", "https://mitrabajo-pruebas.onrender.com", None, ""),
+    # Solo hacia https.
+    ("pruebas", "mitrabajo-pruebas.onrender.com", "http://app.ejemplo.org", None, ""),
+    # La variable lo apaga.
+    ("pruebas", "mitrabajo-pruebas.onrender.com", None, "0", ""),
+    ("demo", "mitrabajo.onrender.com", None, "off", ""),
+    ("demo", "mitrabajo.onrender.com", None, "1", "https://demo.micolmena.com.ar"),
+])
+def test_reenvio_de_host(monkeypatch, env, host, publica, apagado, esperado):
+    monkeypatch.setattr(entorno, "ENTORNO", env)
+    for nombre, valor in (("URL_PUBLICA", publica), ("REENVIO_HOST_ANTERIOR", apagado)):
+        if valor is None:
+            monkeypatch.delenv(nombre, raising=False)
+        else:
+            monkeypatch.setenv(nombre, valor)
+    assert entorno.reenvio_de_host(host) == esperado
+
+
+def test_las_direcciones_anteriores_siguen_aceptadas():
+    assert set(entorno.HOSTS_ANTERIORES) <= entorno.hosts_permitidos()
+
+
+def test_middleware_reenvia_la_direccion_anterior(monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(entorno, "ENTORNO", "pruebas")
+    monkeypatch.delenv("URL_PUBLICA", raising=False)
+    monkeypatch.delenv("REENVIO_HOST_ANTERIOR", raising=False)
+    c = TestClient(main.app, raise_server_exceptions=False, follow_redirects=False)
+    vieja = {"host": "mitrabajo-pruebas.onrender.com"}
+    r = c.get("/ingresar", headers=vieja)
+    assert r.status_code == 308
+    assert r.headers["location"] == "https://pruebas.micolmena.com.ar/ingresar"
+    # Ruta y consulta viajan tal cual llegaron.
+    r = c.get("/v/abc123?n=Juan%20P%C3%A9rez&c=20111111112", headers=vieja)
+    assert r.status_code == 308
+    assert r.headers["location"] == "https://pruebas.micolmena.com.ar/v/abc123?n=Juan%20P%C3%A9rez&c=20111111112"
+    # Una ruta que empieza con dos barras no cambia el destino.
+    r = c.get("//ejemplo.invalid/x", headers=vieja)
+    assert r.status_code == 308
+    assert r.headers["location"].startswith("https://pruebas.micolmena.com.ar/")
+    # El 308 conserva el método: un POST también se reenvía, sin llegar a la ruta.
+    r = c.post("/admin/login", data={"cuit": "x", "clave": "y"}, headers=vieja)
+    assert r.status_code == 308
+    assert r.headers["location"] == "https://pruebas.micolmena.com.ar/admin/login"
+    assert "set-cookie" not in r.headers
+    # Las sondas de salud se atienden donde llegan.
+    assert c.get("/healthz", headers=vieja).status_code == 200
+    # Por la dirección pública, todo como siempre.
+    assert c.get("/ingresar", headers={"host": "pruebas.micolmena.com.ar"}).status_code == 200
+
+
+def test_middleware_no_reenvia_si_esta_apagado_ni_en_local(monkeypatch):
+    from fastapi.testclient import TestClient
+    c = TestClient(main.app, raise_server_exceptions=False, follow_redirects=False)
+    vieja = {"host": "mitrabajo-pruebas.onrender.com"}
+    monkeypatch.setattr(entorno, "ENTORNO", "pruebas")
+    monkeypatch.setenv("REENVIO_HOST_ANTERIOR", "0")
+    assert c.get("/ingresar", headers=vieja).status_code == 200
+    monkeypatch.delenv("REENVIO_HOST_ANTERIOR")
+    monkeypatch.setattr(entorno, "ENTORNO", "local")
+    assert c.get("/ingresar", headers=vieja).status_code == 200
