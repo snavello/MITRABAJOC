@@ -121,7 +121,7 @@ ALCANCE_POR_PREFIJO = [
     ("/admin/tramite-tipo-empresa", "sindicato"), ("/admin/tramite-empresa", "sindicato"),
     ("/admin/tramites-empresa-nuevos-cantidad", "sindicato"),
     # Todo lo demás recorta o exige alcance.
-    ("/admin/trabajador", "seccional"), ("/admin/noticia", "seccional"),
+    ("/admin/trabajador", "seccional"), ("/admin/afiliaciones", "seccional"), ("/admin/noticia", "seccional"),
     ("/admin/beneficio", "seccional"), ("/admin/notificacion", "seccional"),
     ("/admin/encuesta", "seccional"), ("/admin/lista", "seccional"),
     ("/admin/reportes", "seccional"), ("/admin/seccional", "seccional"),

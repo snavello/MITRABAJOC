@@ -151,3 +151,42 @@ def texto_aviso_mesa(proyecto: str, numero: int, titulo: str, enlace: str, motiv
         f"Colm3na"
     )
     return asunto, cuerpo
+
+
+def texto_codigo_afiliacion(codigo: str, minutos: int, sindicato: str = "") -> tuple[str, str]:
+    """(asunto, cuerpo) del mail con el código que confirma el mail de quien se
+    está afiliando en línea (PLAN_AFILIACION_ONLINE.md, A8)."""
+    gremio = " ".join(str(sindicato or "").split())[:80]
+    asunto = f"Tu código para afiliarte: {codigo}"
+    cuerpo = (
+        f"Tu código para confirmar tu mail en la afiliación"
+        + (f" a {gremio}" if gremio else "") + " es:\n\n"
+        f"    {codigo}\n\n"
+        f"Ingresalo en la pantalla de afiliación. Vence en {_minutos(minutos)}.\n\n"
+        f"Si no lo pediste vos, ignorá este mensaje.\n\n"
+        f"Colm3na"
+    )
+    return asunto, cuerpo
+
+
+def texto_afiliacion_aceptada(sindicato: str, enlace: str, dias: int, cuenta_existente: bool = False) -> tuple[str, str]:
+    """(asunto, cuerpo) del mail de bienvenida cuando el sindicato acepta la
+    solicitud. Lleva el enlace para elegir la clave (si todavía no tiene)."""
+    gremio = " ".join(str(sindicato or "").split())[:80] or "el sindicato"
+    asunto = f"Tu afiliación a {gremio} fue aceptada"
+    if cuenta_existente or not enlace:
+        resto = "Ya podés ingresar a la app con tu CUIL y tu clave de siempre."
+    else:
+        resto = (f"Para entrar a la app elegí tu clave desde este enlace (sirve una sola vez "
+                 f"y vence en {int(dias)} días):\n\n    {enlace}")
+    cuerpo = f"Bienvenido/a: {gremio} aceptó tu solicitud de afiliación.\n\n{resto}\n\nColm3na"
+    return asunto, cuerpo
+
+
+def texto_afiliacion_rechazada(sindicato: str) -> tuple[str, str]:
+    """(asunto, cuerpo) cuando se rechaza: sin motivo (es interno)."""
+    gremio = " ".join(str(sindicato or "").split())[:80] or "el sindicato"
+    asunto = f"Tu solicitud de afiliación a {gremio}"
+    cuerpo = (f"{gremio} no pudo aceptar tu solicitud de afiliación por este medio. "
+              f"Podés acercarte o consultar en tu sindicato.\n\nColm3na")
+    return asunto, cuerpo

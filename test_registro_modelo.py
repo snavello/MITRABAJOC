@@ -67,7 +67,7 @@ def test_constantes_del_plan():
                                      3: "recibo propio verificado",
                                      4: "confirmado por el sindicato"}
     assert db.ORIGENES_NIVEL == {"cuil_padron": 1, "mail_padron": 2, "mail_declarado": 2,
-                                 "recibo_propio": 3, "presencial": 4}
+                                 "recibo_propio": 3, "presencial": 4, "afiliacion_online": 4}
     # todo origen apunta a un nivel que tiene nombre
     assert set(db.ORIGENES_NIVEL.values()) <= set(db.NIVELES_FIABILIDAD)
 

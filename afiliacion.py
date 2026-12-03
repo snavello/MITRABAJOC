@@ -36,9 +36,10 @@ FASES = [
 ]
 
 
-def texto_antiguedad() -> str:
-    """El tope dicho como lo lee una persona: «6 meses», «3 años»."""
-    m = MESES_MAX_RECIBO
+def texto_antiguedad(meses: int = None) -> str:
+    """El tope dicho como lo lee una persona: «6 meses», «3 años». Sin
+    argumento, el de la herramienta de prueba."""
+    m = MESES_MAX_RECIBO if meses is None else int(meses)
     if m % 12 == 0:
         n = m // 12
         return "%d %s" % (n, "año" if n == 1 else "años")
@@ -66,11 +67,14 @@ def meses_de_antiguedad(periodo, hoy_texto: str):
     return (int(h.group(1)) * 12 + int(h.group(2))) - (anio * 12 + mes)
 
 
-def chequear_recibo(recibo: dict, declarado: dict, hoy_texto: str) -> dict:
+def chequear_recibo(recibo: dict, declarado: dict, hoy_texto: str, meses_max: int = None) -> dict:
     """Mira un recibo ya leído. Devuelve {estado, chequeos, resumen}: estado es
     aprobado / revisar / rechazado. Un recibo ajeno o vencido se rechaza; lo que
     no se pudo leer o parece adulterado pasa a revisión de una persona. El
-    resumen no lleva CUIL ni nombre: solo período, empleador y antigüedad."""
+    resumen no lleva CUIL ni nombre: solo período, empleador y antigüedad.
+    `meses_max`: la antigüedad máxima (por sindicato en la afiliación real);
+    sin él, la de la herramienta de prueba."""
+    meses_max = MESES_MAX_RECIBO if meses_max is None else int(meses_max)
     recibo = recibo or {}
     emp = recibo.get("empleado") or {}
     chequeos = []
@@ -105,11 +109,11 @@ def chequear_recibo(recibo: dict, declarado: dict, hoy_texto: str) -> dict:
         sumar("antiguedad", None, "No se pudo leer el período del recibo.")
     elif meses < 0:
         sumar("antiguedad", False, "El período del recibo es posterior a hoy.")
-    elif meses > MESES_MAX_RECIBO:
-        sumar("antiguedad", False, "El recibo tiene más de %s." % texto_antiguedad())
+    elif meses > meses_max:
+        sumar("antiguedad", False, "El recibo tiene más de %s." % texto_antiguedad(meses_max))
     else:
         sumar("antiguedad", True, "El recibo tiene %d mes(es): está dentro de los %s permitidos."
-              % (meses, texto_antiguedad()))
+              % (meses, texto_antiguedad(meses_max)))
 
     alerta = recibo.get("alerta_adulteracion") or {}
     if alerta.get("detectada"):
@@ -191,3 +195,138 @@ def bienvenida(nombre: str, sindicato: str) -> str:
     primero = (str(nombre or "").strip().split() or [""])[0].capitalize()
     return ("Bienvenido/a %s al sindicato %s" % (primero, sindicato) if primero
             else "Bienvenido/a al sindicato %s" % sindicato)
+
+
+# =====================================================================
+# Afiliación en línea REAL, por delegado (PLAN_AFILIACION_ONLINE.md)
+# =====================================================================
+# Todo lo de abajo es PURO (no importa `db`): reglas de estado, texto del
+# disclaimer, nombre que ve el delegado y validación de los datos declarados.
+# La herramienta de prueba de arriba no usa nada de esto.
+
+MESES_RECIBO_DEFECTO = 6              # A12: antigüedad máxima del recibo por sindicato
+TOPE_DIARIO_DEFECTO = 20              # A10: verificaciones por delegado y por día
+DIAS_FOTOS_PENDIENTE = 30             # A5: las fotos de una pendiente se borran a los 30 días
+HORAS_VERIFICADA_SIN_FIRMAR = 24      # una verificada que nadie firmó se descarta entera
+PASE_MINUTOS = 60                     # A9: lo que dura el pase de quien escaneó el QR
+CLAVE_ENLACE_DIAS = 7                 # A15: el enlace del mail para elegir la clave
+
+# Propósitos de los tokens firmados (auth.firmar_paso): uno por cosa, para que
+# un token de un flujo no sirva en otro.
+PROPOSITO_PASE = "afiliacion_pase"
+PROPOSITO_MAIL = "afiliacion_mail"            # el código se mandó (paso intermedio)
+PROPOSITO_MAIL_OK = "afiliacion_mail_ok"      # el mail quedó confirmado
+PROPOSITO_SOLICITUD = "afiliacion_solicitud"  # la referencia que /firmar exige
+PROPOSITO_CLAVE = "afiliacion_clave"          # el enlace del mail de aceptación
+PREFIJO_QR = "afiliar:"                       # A9: lo que firma el QR del delegado
+
+ESTADOS = ("verificada", "pendiente", "aceptada", "rechazada")
+ESTADOS_ABIERTOS = ("verificada", "pendiente")
+# A18: cómo ve el delegado cada estado (la «verificada» todavía no es una
+# solicitud enviada y no se le muestra).
+ESTADO_PARA_DELEGADO = {"pendiente": "enviada", "aceptada": "aceptada", "rechazada": "rechazada"}
+TRANSICIONES = {"verificada": ("pendiente",), "pendiente": ("aceptada", "rechazada")}
+
+TIPOS_IMAGEN = ("dni_frente", "dni_dorso", "selfie", "recibo")
+TIPOS_IMAGEN_OBLIGATORIOS = ("dni_frente", "selfie", "recibo")
+RESULTADOS = ("aprobable", "revisar")
+
+# Texto de MUESTRA (A7, A17): lo va a revisar Legales. `{porcentaje}` es el
+# número (sin el signo %, que va en el texto) y `{sindicato}` el nombre del gremio.
+DISCLAIMER_MUESTRA = (
+    "Al enviar esta solicitud declaro que:\n"
+    "1. Solicito mi afiliación a {sindicato} de forma libre y voluntaria, y acepto "
+    "el proceso de afiliación que establece la ley.\n"
+    "2. Acepto que se me descuente de mi sueldo la cuota sindical del {porcentaje} % "
+    "del sueldo.\n"
+    "3. Presto mi consentimiento para que {sindicato} trate los datos personales que "
+    "informo y las imágenes que envío para verificar mi identidad, conforme a la "
+    "Ley 25.326. Entiendo que las imágenes se eliminan cuando el sindicato resuelve "
+    "mi solicitud.")
+TOPE_DISCLAIMER = 4000
+
+
+def porcentaje_texto(valor) -> str:
+    """2 -> «2»; 2.5 -> «2,5»: el número del descuento en formato argentino,
+    sin ceros de más. Vacío si no es un número mayor que cero."""
+    try:
+        n = float(valor)
+    except (TypeError, ValueError):
+        return ""
+    if not n > 0:
+        return ""
+    texto = ("%.2f" % n).rstrip("0").rstrip(".")
+    return texto.replace(".", ",")
+
+
+def texto_disclaimer(plantilla: str, porcentaje, sindicato: str) -> str:
+    """El texto FINAL que lee y acepta la persona: la plantilla del sindicato
+    (o la de muestra si está vacía) con `{porcentaje}` y `{sindicato}` ya
+    puestos. Sin porcentaje mayor que cero devuelve "": no hay texto que diga
+    «X %», y por eso tampoco hay QR (A17). Reemplazo literal, no `format`: una
+    llave suelta en el texto de un sindicato no puede romper nada."""
+    pct = porcentaje_texto(porcentaje)
+    if not pct:
+        return ""
+    base = (plantilla or "").strip() or DISCLAIMER_MUESTRA
+    return base.replace("{porcentaje}", pct).replace("{sindicato}", (sindicato or "").strip())
+
+
+def nombre_corto(nombre, apellido) -> str:
+    """Lo que ve el delegado de cada solicitud (A18): primer nombre e inicial
+    del apellido, «Juan P.». Nunca el nombre completo."""
+    primero = (str(nombre or "").strip().split() or [""])[0].capitalize()
+    inicial = (str(apellido or "").strip()[:1]).upper()
+    if primero and inicial:
+        return "%s %s." % (primero, inicial)
+    return primero or (inicial + "." if inicial else "")
+
+
+def puede_pasar(de: str, a: str) -> bool:
+    return a in TRANSICIONES.get(de, ())
+
+
+def meses_validos(valor) -> int:
+    """La antigüedad máxima del recibo de un sindicato: entre 1 y 36 meses; lo
+    que no se entiende vuelve al valor por defecto."""
+    try:
+        n = int(valor)
+    except (TypeError, ValueError):
+        return MESES_RECIBO_DEFECTO
+    return n if 1 <= n <= 36 else MESES_RECIBO_DEFECTO
+
+
+def tope_valido(valor) -> int:
+    try:
+        n = int(valor)
+    except (TypeError, ValueError):
+        return TOPE_DIARIO_DEFECTO
+    return n if 1 <= n <= 500 else TOPE_DIARIO_DEFECTO
+
+
+def validar_datos(datos: dict) -> tuple:
+    """Normaliza y valida lo que la persona declara. Devuelve (limpios, errores):
+    `errores` es {campo: mensaje} (vacío si todo está bien). No mira el CUIL (el
+    verificador lo pone quien lo recibe), ni el mail (`correo.destino_valido`),
+    ni provincia y localidad (`geo.faltan_campos`)."""
+    errores = {}
+    limpios = {
+        "cuil": cuit.normalizar(datos.get("cuil")),
+        "dni": identidad.solo_digitos(datos.get("dni")),
+        "nombre": " ".join(str(datos.get("nombre") or "").split())[:100],
+        "apellido": " ".join(str(datos.get("apellido") or "").split())[:100],
+        "nacimiento": identidad.fecha_iso(datos.get("nacimiento")),
+        "genero": str(datos.get("genero") or "").strip().upper(),
+        "telefono": " ".join(str(datos.get("telefono") or "").split())[:40],
+    }
+    if not (identidad.palabras(limpios["nombre"]) and identidad.palabras(limpios["apellido"])):
+        errores["nombre"] = "Escribí tu nombre y tu apellido."
+    if not 7 <= len(limpios["dni"]) <= 8:
+        errores["dni"] = "El DNI tiene 7 u 8 números."
+    if not limpios["nacimiento"]:
+        errores["nacimiento"] = "Elegí tu fecha de nacimiento en el calendario."
+    if limpios["genero"] not in identidad.GENEROS:
+        errores["genero"] = "Elegí tu género (M o F)."
+    if limpios["telefono"] and len(identidad.solo_digitos(limpios["telefono"])) < 6:
+        errores["telefono"] = "El teléfono no parece válido."
+    return limpios, errores
