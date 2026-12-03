@@ -3637,6 +3637,18 @@ def afil_ya_afiliado_o_pendiente(s, sindicato_id: int, cuil: str) -> str:
     return "pendiente" if p else ""
 
 
+def afil_es_delegado(cuil: str, sindicato_id: int) -> bool:
+    """¿Esta persona tiene el tilde de delegado en este sindicato? La regla con
+    que las pantallas deciden si dibujan la pestaña «Afiliar»; el servidor del
+    QR vuelve a mirar todo por su cuenta (activo, registrado, módulo)."""
+    if not cuil or not sindicato_id:
+        return False
+    with get_session() as s:
+        return bool(s.exec(select(Trabajador.id).where(
+            Trabajador.sindicato_id == sindicato_id, Trabajador.cuil == cuil,
+            Trabajador.es_delegado == True)).first())                 # noqa: E712
+
+
 def afil_delegado_por_token(s, token: str):
     """El `Trabajador` que tiene ese token de credencial, o None."""
     if not token:
@@ -5142,6 +5154,9 @@ def _fila_padron(t: "Trabajador", c: Optional["CuentaTrabajador"]) -> dict:
         "fecha_afiliacion": t.fecha_afiliacion,
         "seccional_id": t.seccional_id,
         "es_empleado_sindicato": t.es_empleado_sindicato,
+        # El tilde «Delegado» (PLAN_AFILIACION_ONLINE.md A8): puede mostrar el QR
+        # de la afiliación en línea. Se dibuja solo con el módulo prendido.
+        "es_delegado": bool(t.es_delegado),
         "cuit_empleador": t.cuit_empleador,
         # Nivel de fiabilidad de la cuenta (PLAN_REGISTRO.md): solo tiene
         # sentido si la persona ya eligió clave.

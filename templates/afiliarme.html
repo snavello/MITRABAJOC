@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+{% from "_paleta_legible.html" import variables_legibles %}
+{#- PLAN_AFILIACION_ONLINE.md, bloque 2: la página de la PERSONA que se afilia.
+    Pública (sin sesión): entra con el pase de 60 minutos que le deja el QR del
+    delegado. Mobile-first, una pantalla por paso. El servidor decide el estado
+    de entrada (`entrada`): ok / qr / frenado / sinpase; static/afiliarme.js
+    arma los pasos y habla con /api/afiliarme/*. Con pase vigente se pinta con
+    la marca del sindicato del delegado; sin él, con la de Colm3na. -#}
+{% set _m = marca if marca else {} %}
+{% set _base = _m.color_base or (marca_plataforma.color_primario if marca_plataforma and marca_plataforma.color_primario else '#152238') %}
+{% set _pri = _m.color_primario or (marca_plataforma.color_secundario if marca_plataforma and marca_plataforma.color_secundario else '#1a7a6b') %}
+{% set _ac = _m.color_acento or '#f0a01e' %}
+{% set _apoyo = _m.color_secundario or _pri %}
+<title>{{ sindicato ~ ' — ' if sindicato else 'Colm3na — ' }}Afiliate</title>
+<link rel="stylesheet" href="/static/afiliarme.css?v={{ sello_static('afiliarme.css') }}">
+<style>
+  @font-face { font-family: 'Barlow Condensed'; font-weight: 700; font-style: normal; font-display: swap;
+    src: url('/static/fonts/barlow-condensed-bold.woff2?v={{ sello_static('fonts/barlow-condensed-bold.woff2') }}') format('woff2'); }
+  :root { --ap-base:{{ _base }}; --ap-pri:{{ _pri }}; --ap-ac:{{ _ac }};
+    {{ variables_legibles('ap', _base, _pri, _ac, _apoyo) }} }
+</style>
+</head>
+<body>
+<header class="ap-barra">
+  <div class="ap-marca">
+    {% if marca and marca.id and marca.logo %}<img class="ap-logo" src="/logo/{{ marca.id }}?v={{ marca.logo_v }}" alt="{{ sindicato }}">
+    {% elif sindicato %}<span class="ap-nombre">{{ sindicato }}</span>
+    {% else %}<span class="ap-nombre">Afiliación en línea</span>{% endif %}
+  </div>
+  <img class="ap-col" src="{{ '/logo-plataforma-oscuro' if marca_plataforma and marca_plataforma.logo_oscuro else ('/logo-plataforma' if marca_plataforma and marca_plataforma.logo else '/static/logo_mitrabajo.svg') }}" alt="Colm3na">
+</header>
+
+<main class="ap-pagina" id="ap-raiz" data-entrada="{{ entrada }}" data-pase="{{ pase_minutos }}">
+
+{% if entrada == 'qr' %}
+  <section class="ap-aviso-entrada" aria-labelledby="ap-t-qr">
+    <h1 id="ap-t-qr">Este código ya no sirve</h1>
+    <p>El código QR venció o no es válido. Pedile a tu delegado que te muestre uno nuevo en su pantalla y escanealo otra vez con la cámara de tu teléfono.</p>
+    <p class="ap-nota">Los códigos se renuevan solos cada 10 minutos.</p>
+  </section>
+{% elif entrada == 'frenado' %}
+  <section class="ap-aviso-entrada" aria-labelledby="ap-t-fr">
+    <h1 id="ap-t-fr">Hiciste demasiados intentos</h1>
+    <p>Por seguridad, esperá unos minutos y volvé a escanear el código de tu delegado.</p>
+  </section>
+{% elif entrada == 'sinpase' %}
+  <section class="ap-aviso-entrada" aria-labelledby="ap-t-sp">
+    <h1 id="ap-t-sp">Pedile el código a tu delegado</h1>
+    <p>Para afiliarte tenés que escanear, con la cámara de tu teléfono, el código QR que te muestra tu delegado. Es la forma de saber que estás con él.</p>
+    <p class="ap-nota">Si ya lo habías escaneado hace más de {{ pase_minutos }} minutos, el enlace venció: pedile uno nuevo.</p>
+  </section>
+{% else %}
+
+  <section class="ap-aviso-entrada" id="ap-no-listo" hidden aria-labelledby="ap-t-nl">
+    <h1 id="ap-t-nl">Todavía no está lista</h1>
+    <p>El sindicato todavía no dejó lista la afiliación en línea. Avisale a tu delegado para que lo resuelva y probá de nuevo más tarde.</p>
+  </section>
+
+  <section class="ap-aviso-entrada" id="ap-cargando" aria-live="polite">
+    <p class="ap-nota">Un momento…</p>
+  </section>
+
+  <div id="ap-asistente" hidden>
+    <div class="ap-progreso" id="ap-progreso" hidden>
+      <div class="ap-prog-txt"><span id="ap-prog-paso">Paso 1 de 6</span><b id="ap-prog-nombre">Tus datos</b></div>
+      <div class="ap-prog-barra" role="progressbar" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1" id="ap-prog-barra"><span id="ap-prog-i"></span></div>
+    </div>
+
+    <p class="ap-sandbox" id="ap-sandbox" hidden>Versión de prueba: las verificaciones son simuladas.</p>
+
+    <!-- 1. datos -->
+    <section class="ap-paso" data-paso="datos" hidden aria-labelledby="ap-h-datos">
+      <h1 id="ap-h-datos">Tus datos</h1>
+      <p class="ap-ayuda">Escribilos como figuran en tu DNI. Con tu afiliación, <span data-sindicato>el sindicato</span> los guarda para tu ficha.</p>
+      <form id="ap-form-datos" autocomplete="off" novalidate>
+        <label class="ap-campo"><span>CUIL</span>
+          <input type="text" name="cuil" inputmode="numeric" data-cuit="persona" placeholder="20-12345678-3" autocomplete="off" required></label>
+        <div class="ap-dos">
+          <label class="ap-campo"><span>Nombre/s</span><input type="text" name="nombre" autocomplete="given-name" required></label>
+          <label class="ap-campo"><span>Apellido/s</span><input type="text" name="apellido" autocomplete="family-name" required></label>
+        </div>
+        <div class="ap-dos">
+          <label class="ap-campo"><span>DNI</span><input type="text" name="dni" inputmode="numeric" placeholder="12345678" required></label>
+          <label class="ap-campo"><span>Género (como figura en el DNI)</span>
+            <select name="genero" required><option value="">Elegí</option><option value="M">Masculino (M)</option><option value="F">Femenino (F)</option></select></label>
+        </div>
+        <label class="ap-campo"><span>Fecha de nacimiento</span><input type="date" name="nacimiento" min="1900-01-01" autocomplete="bday" required></label>
+
+        <fieldset class="ap-grupo">
+          <legend>Tu mail</legend>
+          <label class="ap-campo"><span>Mail</span><input type="email" name="mail" inputmode="email" autocomplete="email" placeholder="nombre@ejemplo.com" required></label>
+          <div id="ap-mail-canal" hidden>
+            <button type="button" class="ap-btn suave" id="ap-mail-enviar">Enviarme un código</button>
+            <div id="ap-mail-codigo" hidden>
+              <label class="ap-campo"><span id="ap-mail-pista">Escribí el código de 6 números que te mandamos</span>
+                <input type="text" id="ap-mail-cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="ap-cod" placeholder="000000"></label>
+              <button type="button" class="ap-btn suave" id="ap-mail-confirmar">Confirmar el código</button>
+            </div>
+            <p class="ap-ok" id="ap-mail-ok" hidden>Mail confirmado.</p>
+          </div>
+          <p class="ap-nota" id="ap-mail-sin" hidden>Por ahora no podemos confirmar tu mail con un código. Lo anotamos igual y se lo mostramos al sindicato como «sin confirmar».</p>
+          <p class="ap-error" id="ap-mail-error" role="alert" hidden></p>
+        </fieldset>
+
+        <fieldset class="ap-grupo">
+          <legend>Dónde vivís</legend>
+          <label class="ap-campo"><span>Provincia</span>
+            <select name="provincia" required autocomplete="address-level1">
+              <option value="">Elegí tu provincia</option>
+              {% for p in provincias %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+            </select></label>
+          <label class="ap-campo"><span>Localidad</span>
+            <input type="text" name="localidad" list="ap-localidades" placeholder="Rosario" autocomplete="off" required></label>
+          <datalist id="ap-localidades"></datalist>
+          <label class="ap-campo"><span>Teléfono <i>(opcional)</i></span><input type="tel" name="telefono" inputmode="tel" autocomplete="tel"></label>
+        </fieldset>
+      </form>
+      <p class="ap-error" id="ap-error-datos" role="alert" hidden></p>
+    </section>
+
+    <!-- 2. DNI -->
+    <section class="ap-paso" data-paso="dni" hidden aria-labelledby="ap-h-dni">
+      <h1 id="ap-h-dni">Tu DNI</h1>
+      <p class="ap-ayuda">Sacale una foto al <b>frente</b> y, si podés, al <b>dorso</b>. Que se lea todo y no haya reflejos.</p>
+      <h2 class="ap-sub">Frente</h2>
+      <div data-captura="frente"></div>
+      <h2 class="ap-sub">Dorso <i>(opcional)</i></h2>
+      <div data-captura="dorso"></div>
+    </section>
+
+    <!-- 3. selfie -->
+    <section class="ap-paso" data-paso="selfie" hidden aria-labelledby="ap-h-selfie">
+      <h1 id="ap-h-selfie">Tu selfie</h1>
+      <p class="ap-ayuda">Sacate una selfie con la cámara, de frente y con buena luz, sin lentes oscuros ni gorra. La usamos para comprobar que sos vos.</p>
+      <div data-captura="selfie"></div>
+    </section>
+
+    <!-- 4. recibo -->
+    <section class="ap-paso" data-paso="recibo" hidden aria-labelledby="ap-h-recibo">
+      <h1 id="ap-h-recibo">Tu recibo de sueldo</h1>
+      <p class="ap-ayuda">Un recibo de los últimos <b data-antiguedad>meses</b>, con tu nombre y tu CUIL. Puede ser una foto o el PDF original.</p>
+      <div data-captura="recibo"></div>
+    </section>
+
+    <!-- 5. verificación -->
+    <section class="ap-paso" data-paso="proceso" hidden aria-live="polite"><div class="ap-proceso" id="ap-proceso"></div></section>
+
+    <!-- 6. disclaimer y firma -->
+    <section class="ap-paso" data-paso="firma" hidden aria-labelledby="ap-h-firma">
+      <h1 id="ap-h-firma">Leé y firmá</h1>
+      <p class="ap-ayuda">Este es el texto que aceptás al afiliarte. Leelo completo.</p>
+      <div class="ap-disclaimer" id="ap-disclaimer" tabindex="0" role="document" aria-label="Texto de la afiliación"></div>
+      <label class="ap-tilde"><input type="checkbox" id="ap-acepto"> <span>Leí y acepto</span></label>
+      <h2 class="ap-sub">Tu firma</h2>
+      <p class="ap-ayuda">Firmá con el dedo dentro del recuadro.</p>
+      <div class="ap-pad"><canvas id="ap-pad" aria-label="Recuadro de firma"></canvas><span class="ap-pad-x" aria-hidden="true">✕</span><span class="ap-pad-linea" aria-hidden="true"></span></div>
+      <p class="ap-error" id="ap-error-firma" role="alert" hidden></p>
+      <div class="ap-acciones">
+        <button type="button" class="ap-btn suave" id="ap-borrar-firma">Borrar la firma</button>
+        <button type="button" class="ap-btn principal" id="ap-confirmar-firma" disabled>Enviar mi solicitud</button>
+      </div>
+    </section>
+
+    <!-- 7. final -->
+    <section class="ap-paso" data-paso="fin" hidden aria-live="polite"><div class="ap-proceso" id="ap-fin"></div></section>
+
+    <nav class="ap-nav" id="ap-nav" hidden>
+      <button class="ap-btn suave" id="ap-atras" type="button">← Atrás</button>
+      <button class="ap-btn principal" id="ap-siguiente" type="button">Siguiente →</button>
+    </nav>
+  </div>
+{% endif %}
+</main>
+
+<footer class="ap-pie">Tus datos y tus fotos se usan solo para esta afiliación y se tratan con confidencialidad.</footer>
+
+{% if entrada == 'ok' %}
+<script src="/static/cuit.js?v={{ sello_static('cuit.js') }}"></script>
+<script src="/static/afiliarme.js?v={{ sello_static('afiliarme.js') }}"></script>
+{% endif %}
+</body>
+</html>

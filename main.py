@@ -2721,6 +2721,7 @@ def admin_trabajadores_lista(request: Request, cuil: str = "", nombre: str = "",
     html = templates.get_template("_padron_filas.html").render(
         trabajadores=p["filas"], alcance_propio=alcance, administra_areas=administra,
         seccional_por_id=seccional_por_id, etiquetas_precision=geo.ETIQUETAS_PRECISION,
+        modulos=_modulos_de(sid),
         vacio_texto=("Nadie del padrón coincide con esa búsqueda."
                      if (cuil.strip() or nombre.strip() or declarados) else None))
     return {"html": html, "total": p["total"], "pagina": p["pagina"],
@@ -8809,6 +8810,13 @@ def _grilla_convenio_disponible(sid: int) -> bool:
                 and convenio_fichas.existe(db.convenio_grilla_de(sid)))
 
 
+def _afiliar_disponible(sid: int, cuil: str, modulos: set) -> bool:
+    """La pestaña «Afiliar» (y su acceso en la portada) existe solo para un
+    delegado de un sindicato con el módulo `afiliacion_online` prendido: la
+    misma regla con que `GET /api/app/afiliar/estado` contesta 200."""
+    return bool("afiliacion_online" in modulos and db.afil_es_delegado(cuil, sid))
+
+
 @app.get("/app", response_class=HTMLResponse)
 def app_trabajador(request: Request):
     """La app del trabajador. Si está en varios sindicatos y no eligió, muestra el selector."""
@@ -8851,6 +8859,7 @@ def app_trabajador(request: Request):
             "tramites_novedades": db.contar_tramites_con_novedades(cuil, sid_activo),
             "apariencia": db.apariencia_de(sid_activo, cuil),
             "grilla_convenio_disponible": _grilla_convenio_disponible(sid_activo),
+            "afiliar_disponible": _afiliar_disponible(sid_activo, cuil, _modulos_de(sid_activo)),
         }
         # El QR (y la verificación pública que hay detrás) solo tiene sentido
         # una vez que el sindicato generó el código real de la credencial.
@@ -8926,6 +8935,7 @@ def app_portada(request: Request):
                                     if "encuestas" in _modulos_de(sid_activo) else 0,
             "modulos": _modulos_de(sid_activo),
             "grilla_convenio_disponible": _grilla_convenio_disponible(sid_activo),
+            "afiliar_disponible": _afiliar_disponible(sid_activo, cuil, _modulos_de(sid_activo)),
             # Tarjeta no bloqueante "Confirmá tu mail" para las cuentas de nivel 1.
             "aviso_mail": _aviso_mail_de(cuil),
             "version": VERSION_TRABAJADOR, "fecha_version": FECHA_VERSION,
@@ -13068,6 +13078,38 @@ def _afil_contexto(request: Request) -> dict:
         return {"delegado_id": t.id, "sid": t.sindicato_id, "cfg": cfg}
 
 
+@app.get("/afiliarme")
+def afiliarme_pagina(request: Request, e: str = ""):
+    """La página de la persona que se afilia (bloque 2). Una sola pantalla con
+    todos los pasos, que habla con `/api/afiliarme/*`. El servidor decide el
+    ESTADO DE ENTRADA y la página dibuja solo ese: `qr` (el código venció o no
+    sirve), `frenado` (demasiados intentos), `sinpase` (llegó sin escanear nada
+    o el pase venció) o `ok`. Solo con pase vigente se pinta con la marca del
+    sindicato del delegado; sin él, con la de Colm3na. Nunca se cachea."""
+    entrada = "sinpase"
+    marca, sid = {}, 0
+    try:
+        ctx = _afil_contexto(request)
+        entrada, sid = "ok", ctx["sid"]
+        marca = db.marca_sindicato(sid)
+    except ErrorApp:
+        entrada = e if e in ("qr", "frenado") else "sinpase"
+    resp = templates.TemplateResponse("afiliarme.html", {
+        "request": request, "entrada": entrada, "marca": marca, "sindicato": marca.get("nombre", "") if marca else "",
+        "marca_plataforma": db.marca_plataforma(), "provincias": db.PROVINCIAS_AR,
+        "pase_minutos": afiliacion.PASE_MINUTOS})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/afiliarme/localidades")
+def api_afiliarme_localidades(request: Request, provincia: str = "", q: str = ""):
+    """Sugerencias de localidad para quien se afilia (el mismo Georef del
+    registro), solo con el pase de la afiliación vigente."""
+    _afil_contexto(request)
+    return {"localidades": geo.sugerir_localidades(provincia, q)}
+
+
 @app.get("/api/afiliarme/estado")
 def api_afiliarme_estado(request: Request):
     ctx = _afil_contexto(request)
@@ -13369,6 +13411,23 @@ def _afil_mandar_aceptada(request: Request, sindicato_id: int, solicitud_id: int
     asunto, cuerpo = correo.texto_afiliacion_aceptada(nombre_sindicato, enlace, afiliacion.CLAVE_ENLACE_DIAS,
                                                       cuenta_existente)
     return bool(correo.enviar(mail, asunto, cuerpo))
+
+
+@app.get("/afiliarme/clave")
+def afiliarme_clave_pagina(request: Request, t: str = ""):
+    """La pantalla de elegir la clave (enlace del mail de aceptación). Dice si el
+    enlace sirve antes de pedir nada; no lleva datos de la persona."""
+    datos = auth.leer_paso(t, afiliacion.PROPOSITO_CLAVE)
+    nombre = ""
+    if datos and isinstance(datos.get("sol"), int):
+        with db.get_session() as s:
+            nombre = db.afil_clave_pendiente(s, datos.get("sid") or 0, datos["sol"]) or ""
+    resp = templates.TemplateResponse("afiliarme_clave.html", {
+        "request": request, "valido": bool(nombre), "sindicato": nombre, "token": t if nombre else "",
+        "marca_plataforma": db.marca_plataforma(), "clave_minima": 8})
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
 
 
 @app.get("/api/afiliarme/clave")

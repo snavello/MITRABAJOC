@@ -1128,6 +1128,12 @@
 <link rel="stylesheet" href="/static/temas/{{ apariencia.tema }}-eventos.css?v={{ sello_static('temas/' ~ apariencia.tema ~ '-eventos.css') }}">
 {% endif %}
 {% endif %}
+{% if afiliar_disponible %}
+<link rel="stylesheet" href="/static/afiliar_app.css?v={{ sello_static('afiliar_app.css') }}">
+{% if apariencia and apariencia.tema in ('laguna', 'noticiero') %}
+<link rel="stylesheet" href="/static/temas/{{ apariencia.tema }}-afiliar.css?v={{ sello_static('temas/' ~ apariencia.tema ~ '-afiliar.css') }}">
+{% endif %}
+{% endif %}
 </head>
 <body class="mesa franja">
 {% include "_entorno.html" %}
@@ -1250,6 +1256,44 @@
     <!-- Paso 3: resultado / cargando -->
     <div id="resultado"></div>
     <p class="nota">Es una verificación orientativa, no un dictamen legal. Tu recibo se procesa para esta revisión; no lo compartimos con terceros.</p>
+  </div>
+  {% endif %}
+
+  <!-- ============ PESTAÑA: AFILIAR (solo delegados) ============ -->
+  {# PLAN_AFILIACION_ONLINE.md A2/A9/A18: solo un delegado de un sindicato con el
+     módulo prendido (lo decide el servidor: afiliar_disponible). El QR y la
+     lista salen de /api/app/afiliar/*; static/afiliar_app.js los dibuja. #}
+  {% if afiliar_disponible %}
+  <div class="tpanel" data-mov-vista id="tp-afiliar">
+    <h1 class="titulo-pagina">Afiliar</h1>
+    <div class="af-pila" id="af-raiz">
+      <p class="af-bajada">Mostrale este código a la persona que se quiere afiliar. Lo escanea con la cámara de su teléfono y completa el trámite ahí mismo: sus datos, el DNI, una selfie y un recibo de sueldo. Después el sindicato revisa la solicitud.</p>
+      <p class="af-error" id="af-error" role="alert" hidden></p>
+
+      <section class="af-tarjeta" id="af-qr-tarjeta" aria-labelledby="af-qr-tit">
+        <h2 class="af-kicker" id="af-qr-tit">Código de afiliación</h2>
+        <div class="af-qr-cuerpo">
+          <div class="af-qr" id="af-qr" role="img" aria-label="Código QR para afiliarse">
+            <div class="af-esq" id="af-qr-esq"></div>
+          </div>
+          <p class="af-vence" id="af-vence" aria-live="off"></p>
+        </div>
+        <p class="af-aviso" id="af-aviso" role="status" hidden></p>
+        <p class="af-nota" id="af-qr-nota">El código se renueva solo cada 10 minutos. Podés mostrarlo a varias personas seguidas, por ejemplo en una asamblea.</p>
+      </section>
+
+      <section class="af-tarjeta" aria-labelledby="af-hoy-tit">
+        <h2 class="af-kicker" id="af-hoy-tit">Tu día</h2>
+        <p class="af-hoy" id="af-hoy">&nbsp;</p>
+        <div class="af-barra" id="af-barra" role="progressbar" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" aria-label="Afiliaciones de hoy"><span id="af-barra-i"></span></div>
+      </section>
+
+      <section class="af-tarjeta" aria-labelledby="af-lista-tit">
+        <h2 class="af-kicker" id="af-lista-tit">Las solicitudes que iniciaste</h2>
+        <ul class="af-lista" id="af-lista"></ul>
+        <p class="af-nota" id="af-lista-vacia" hidden>Todavía no iniciaste ninguna solicitud.</p>
+      </section>
+    </div>
   </div>
   {% endif %}
 
@@ -1655,6 +1699,7 @@
     <g id="ic-capac"><path d="M12 4 2 9l10 5 10-5z"/><path d="M6 11v5c0 1 3 2.5 6 2.5s6-1.5 6-2.5v-5"/></g>
     <g id="ic-cred"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/><path d="M6 16c.6-1.3 1.7-2 3-2s2.4.7 3 2"/></g>
     <g id="ic-eventos"><path d="M3 9a2 2 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a2 2 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><line x1="14" y1="5" x2="14" y2="8"/><line x1="14" y1="11" x2="14" y2="13"/><line x1="14" y1="16" x2="14" y2="19"/></g>
+    <g id="ic-afiliar"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6 1.6 0 3 .6 4 1.5"/><path d="M18 11v6"/><path d="M15 14h6"/></g>
     <g id="ic-grilla"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="14.5" x2="21" y2="14.5"/><line x1="9.5" y1="10" x2="9.5" y2="19"/></g>
     <g id="ic-home"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9a1 1 0 0 0 1 1h3v-6h4v6h3a1 1 0 0 0 1-1v-9"/></g>
     <g id="ic-x"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></g>
@@ -1675,6 +1720,7 @@
   {% if 'recibos' in modulos %}<button class="tab-t" data-tp="recibo"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-recibo"/></svg></span>Mis Recibos</button>{% endif %}
   {% if grilla_convenio_disponible %}<button class="tab-t" data-tp="grilla" aria-label="Grilla salarial y convenio"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-grilla"/></svg></span>Grilla y con&shy;venio</button>{% endif %}
   {% if marca and 'credencial' in modulos %}<button class="tab-t" data-tp="credencial"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-cred"/></svg></span>Creden&shy;cial</button>{% endif %}
+  {% if afiliar_disponible %}<button class="tab-t" data-tp="afiliar"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-afiliar"/></svg></span>Afiliar</button>{% endif %}
   {% if 'tramites' in modulos %}<button class="tab-t" data-tp="tramites" style="position:relative;"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-tramites"/></svg></span>Trámites<span class="tab-badge-tram" id="badge-tramites" style="display:{{ 'flex' if tramites_novedades else 'none' }};">{{ tramites_novedades or '' }}</span></button>{% endif %}
   {% if 'noticias' in modulos %}<button class="tab-t" data-tp="novedades"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-nov"/></svg></span>Nove&shy;dades</button>{% endif %}
   {% if 'encuestas' in modulos %}<button class="tab-t" data-tp="encuestas" style="position:relative;"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-encuestas"/></svg></span>Encuestas<span class="tab-badge-tram" id="badge-encuestas" style="display:none;"></span></button>{% endif %}
@@ -3817,6 +3863,9 @@ document.addEventListener('DOMContentLoaded', () => {
 {% if 'eventos' in modulos %}
 {% if not grilla_convenio_disponible %}<script src="/static/numeros_ar.js?v={{ sello_static('numeros_ar.js') }}"></script>{% endif %}
 <script defer src="/static/eventos_app.js?v={{ sello_static('eventos_app.js') }}"></script>
+{% endif %}
+{% if afiliar_disponible %}
+<script defer src="/static/afiliar_app.js?v={{ sello_static('afiliar_app.js') }}"></script>
 {% endif %}
 <script defer src="/static/flota.js?v={{ sello_static('flota.js') }}"></script>
 </body>

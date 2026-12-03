@@ -833,9 +833,11 @@ def test_toda_plantilla_con_data_cuit_carga_cuit_js_con_sello():
             con_marca.append(p.name)
             assert re.search(r"""<script src="/static/cuit\.js\?v=\{\{ sello_static\('cuit\.js'\) \}\}"></script>""",
                              texto), f"{p.name} marca inputs con data-cuit y no carga cuit.js con sello"
-    # las pantallas de las puertas de alta
+    # las pantallas de las puertas de alta (`afiliarme.html` es la de la
+    # afiliación en línea: ahí también nace un CUIL)
     assert set(con_marca) == {"admin.html", "plataforma.html", "plataforma_completar.html",
-                              "trabajador_login.html", "empresa_login.html"}, con_marca
+                              "trabajador_login.html", "empresa_login.html",
+                              "afiliarme.html"}, con_marca
     print("OK  test_toda_plantilla_con_data_cuit_carga_cuit_js_con_sello")
 
 
