@@ -16,7 +16,7 @@ servidor responde con el mock (`MOCK_EXTRACTOR=1`) la corrida se corta.
 
 Uso:
     python carga/lote_bancaria.py extraer
-    python carga/probar_lote_bancaria.py --base-url https://mitrabajo-pruebas.onrender.com \
+    python carga/probar_lote_bancaria.py --base-url https://pruebas.micolmena.com.ar \
         --etiqueta sonnet-5-5 --muestra 60                   # ensayo: plan y costo estimado
     ... --si                                               # corre
     python carga/probar_lote_bancaria.py --comparar carga/log/lote_bancaria/*.csv
@@ -50,7 +50,7 @@ import lote_bancaria as L  # noqa: E402
 SALIDA = Path(__file__).resolve().parent / "log" / "lote_bancaria"
 USUARIOS = Path(__file__).resolve().parent / "usuarios_bancaria.csv"
 TOLERANCIA = 1.0          # pesos, como la de los totales de la app
-HOSTS_PROHIBIDOS = ("mitrabajo.onrender.com", "mitrabajo-demo")
+HOSTS_PROHIBIDOS = ("mitrabajo.onrender.com", "mitrabajo-demo", "demo.micolmena.com.ar")
 # Tokens por recibo para el costo del ENSAYO (orden de magnitud: imagen +
 # prompt de entrada, JSON de ~17 líneas de salida). El costo real sale de UsoIA.
 TOKENS_ESTIMADOS = (5000, 2200)

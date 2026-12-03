@@ -114,8 +114,8 @@ def test_landing_con_los_ocho_accesos():
             assert f'href="{base}{ruta}"' in r.text, (base, ruta)
     # Los dos entornos se anuncian con su nombre y su host, y nada de esto
     # tiene que terminar indexado por un buscador.
-    assert "mitrabajo-pruebas.onrender.com" in r.text
-    assert "mitrabajo.onrender.com" in r.text
+    assert "pruebas.micolmena.com.ar" in r.text
+    assert "demo.micolmena.com.ar" in r.text
     assert 'name="robots" content="noindex' in r.text
     assert 'id="distintivo-entorno"' in r.text      # es una página más de Pruebas
     print("OK  test_landing_con_los_ocho_accesos")

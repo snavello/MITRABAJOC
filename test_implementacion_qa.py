@@ -630,9 +630,11 @@ def test_el_enlace_del_aviso_no_depende_del_header_host(monkeypatch):
     _cliente_equipo(email=mail_eq)
     pid = _proyecto()
     sin = _cliente_sindicato(pid)
-    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola", "texto": "x"}, headers={"host": "pruebas.micolmena.com.ar"})
+    # Un host que la app acepta y que no es el origen público del entorno.
+    monkeypatch.setenv("HOSTS_PERMITIDOS", "otro.ejemplo.org")
+    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola", "texto": "x"}, headers={"host": "otro.ejemplo.org"})
     cuerpos = [c for d, a, c in enviados if d == mail_eq]
-    assert cuerpos and all("pruebas.micolmena.com.ar" not in c for c in cuerpos)
+    assert cuerpos and all("otro.ejemplo.org" not in c for c in cuerpos)
 
 
 # =====================================================================

@@ -11,7 +11,7 @@ IA a cada línea de descuento. **Gasta créditos** (una lectura por recibo).
 
 Uso:
     python carga/variantes_cuota.py generar                     # -> carga/variantes_cuota/
-    python carga/variantes_cuota.py enviar --base-url https://mitrabajo-pruebas.onrender.com --si
+    python carga/variantes_cuota.py enviar --base-url https://pruebas.micolmena.com.ar --si
 El dueño de los recibos es el primer CUIL del lote (`--cuil`, default el de
 BBVA 20185331424) y su clave sale de `carga/usuarios_bancaria.csv`.
 """
@@ -137,7 +137,7 @@ if __name__ == "__main__":
             print(f"  {c['archivo']:28} {c['cuota']}")
     elif args[:1] == ["enviar"] and "--base-url" in args:
         base = args[args.index("--base-url") + 1].rstrip("/")
-        if "mitrabajo.onrender.com" in base or "mitrabajo-demo" in base:
+        if "mitrabajo.onrender.com" in base or "mitrabajo-demo" in base or "demo.micolmena.com.ar" in base:
             raise SystemExit("Nunca contra la demo.")
         if "--si" not in args:
             print(f"Ensayo: {len(VARIANTES)} lecturas reales contra {base}. Con --si se mandan.")

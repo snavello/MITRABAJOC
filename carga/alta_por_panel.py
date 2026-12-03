@@ -14,7 +14,7 @@ código por mail, el CUIL se informa y se saltea: no se inventa el código.
 Un CUIL que ya entra con su clave se deja como está.
 
 Uso:
-    python carga/alta_por_panel.py --base-url https://mitrabajo-pruebas.onrender.com \
+    python carga/alta_por_panel.py --base-url https://pruebas.micolmena.com.ar \
         --admin-cuit 20333444551 --admin-clave ... --azar 10 --semilla 20261103      # ensayo
     ... --si
 La selección (`--azar N --semilla S`) es la misma que usa
@@ -115,7 +115,7 @@ def main(argv=None):
     ap.add_argument("--si", action="store_true")
     a = ap.parse_args(argv)
     base = a.base_url.rstrip("/")
-    if "mitrabajo.onrender.com" in base or "mitrabajo-demo" in base:
+    if "mitrabajo.onrender.com" in base or "mitrabajo-demo" in base or "demo.micolmena.com.ar" in base:
         raise SystemExit("Nunca contra la demo.")
     recibos = L.muestra_azar(L.manifiesto(), a.azar, a.semilla)
     cuils = {L.solo_digitos(r["cuil"]) for r in recibos}

@@ -10,7 +10,7 @@ informe -- no aparece en la lista de la app. Pedido explícito de Sd
 la herramienta.
 
 Uso (lo llama correr.sh automáticamente al final; también se puede a mano):
-    PIN_ENTORNOS=xxxxxxxx BASE_URL=https://mitrabajo-pruebas.onrender.com \
+    PIN_ENTORNOS=xxxxxxxx BASE_URL=https://pruebas.micolmena.com.ar \
     python carga/publicar.py carga/log/2026-09-10_web2c4g_2workers/ \
         --config '{"workers_uvicorn": 2, "plan_web": "2c-4g", "plan_db": "2c-4g"}'
 

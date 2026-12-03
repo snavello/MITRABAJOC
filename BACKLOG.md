@@ -13,7 +13,7 @@ se hace.
   por un error de ingreso a MercadoPago (Fiesta SUPARA). Pendiente: identificar
   qué se tocó y si hace falta un cambio (por ejemplo, avisar «revisá mayúsculas»).
 
-- [ ] **Promover a la demo la tanda del 2026-11-06** (SDN, 2026-11-06, guardado
+- [x] **Promover a la demo la tanda del 2026-11-06** (SDN, 2026-11-06, guardado
   para después): en Pruebas quedó verificado por SDN todo lo de ese día
   (Trabajador 0.59.05, Admin 0.80.02, Plataforma 0.65.13: semáforo con vuelta a
   ARCA, pantalla que explica los 502, lectura de fotos con pico de 29 MiB y cupo
@@ -27,6 +27,35 @@ se hace.
   2. Render, MITRABAJO-demo: `MALLOC_ARENA_MAX=2` como en Pruebas.
   3. Después de promover: correr `achicar_imagenes.py` en la demo (pendiente
      desde la promoción anterior) y mirar la memoria en reposo a los 5 minutos.
+  HECHO el 2026-12-02: `main` se promovió a la Demo con `python promover_demo.py
+  --sin-backup` (tag `demo-2026-12-02-v0.64.04`, merge `0660457`, alrededor de las
+  15:40 de Buenos Aires). La Demo pasó de Trabajador 0.47.01 / Admin 0.65.01 /
+  Plataforma 0.52.03 a 0.64.04 / 0.81.06 / 0.92.08: 626 commits y 32 migraciones
+  (de `c7e9a1d3f5b2` a `a8c1e5d3b7f9`), que corrieron en el Pre-Deploy sin errores.
+  Antes: respaldo de la base de la Demo en la PC (`backups/demo-2026-12-02-1534.dump`,
+  49 MB, fuera de git), ensayo de las 32 migraciones sobre una copia local en
+  Postgres 18 (7,6 segundos, sin errores) y prueba de la app nueva contra esa copia
+  en modo demo. La base de la Demo tiene además recuperación a un momento puntual
+  en Render. Se cargó `MALLOC_ARENA_MAX=2` en el servicio. Después: 15 rutas
+  verificadas por HTTP con el código esperado, por `demo.micolmena.com.ar` y por
+  `mitrabajo.onrender.com` (la Demo tiene dominio propio desde hoy);
+  `achicar_imagenes.py` corrido como Job de Render en la Demo: 6 imágenes de 4,94 MB
+  a 0,22 MB, total 3,83 MB en 53 imágenes, ninguna sobre su objetivo; memoria en
+  reposo a los 4 minutos del despliegue: 187 MiB. No cambió: los datos de la Demo
+  (siguen siendo los sintéticos) y `/entornos` sigue sin existir en la Demo. Lo que
+  quedó pendiente está en los dos ítems siguientes.
+
+- [x] **Google en la Demo** (2026-12-02): HECHO el 2026-12-02. Las dos direcciones
+  de retorno, `https://pruebas.micolmena.com.ar/ingresar/google/callback` y
+  `https://demo.micolmena.com.ar/ingresar/google/callback`, quedaron registradas en
+  el cliente de Google, y la Demo usa el mismo cliente que Pruebas.
+
+- [ ] **`promover_demo.py` en Windows** (2026-12-02): al promover, la lista de
+  commits salió vacía («Commits que van a la demo (0)») y un hilo lector de
+  `subprocess` tiró `UnicodeDecodeError` (cp1252) porque la salida de `git log`
+  trae bytes fuera de esa página de códigos; el merge, el tag y el push se hicieron
+  bien. Arreglo propuesto: `encoding="utf-8", errors="replace"` en el
+  `subprocess.run` de `git()`.
 
 - [ ] **Bitácora de cambios de Reglas** (2026-11-05): en Pruebas las tolerancias
   de JUBILACION, PAMI y OBRASOCIAL estaban en $ 5.000 y no hay forma de saber
@@ -52,8 +81,8 @@ se hace.
   (PR #215). Se resolvió con un tope de LADO por tipo y webp, no con un tope de
   bytes como proponía el ítem original (150/300 KB): los 100/150/400 KB son solo el
   peso objetivo con el que el script decide qué filas tocar. Detalle en
-  HISTORIAL.md, «Toda imagen se achica al subirla: topes por tipo». Falta correr el
-  script en la Demo (con la próxima promoción).
+  HISTORIAL.md, «Toda imagen se achica al subirla: topes por tipo». El script
+  se corrió en la Demo el 2026-12-02.
 
 - [ ] **Trámites: seis brechas verificadas contra el código** (2026-10-16,
   Parte 2 del cierre del Asistente de trámites, aprobadas por SDN; las
