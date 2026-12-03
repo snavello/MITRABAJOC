@@ -12098,7 +12098,9 @@ de ese día). Las fotos viven hasta que el sindicato resuelve o 30 días, lo que
 (la limpieza corre al arrancar y al abrir la pestaña del delegado). De un rechazo automático
 no se guarda nada de la persona: solo `AfiliacionIntento`, que es además el contador del
 tope diario del delegado. Cada apertura de una foto desde el panel queda registrada.
-Migración `c1d3e5f7a9b2`. Errores `E-AFIL-01` a `E-AFIL-15`.
+Migración `c1d3e5f7a9b2`, idempotente como todas las posteriores a la Mesa (Pruebas puede
+recibir un clonado con la marca de Alembic más vieja y volver a correrlas). Errores
+`E-AFIL-01` a `E-AFIL-15`.
 
 **Lo que encontró el QA independiente de servidor y se corrigió antes de fusionar.** Los
 topes (por delegado y día, por CUIL y hora, por IP) se anotaban después de gastar, así que
