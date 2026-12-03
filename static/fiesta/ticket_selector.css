@@ -1,0 +1,69 @@
+/* Selector del modelo de ticket (templates/_ticket_selector.html + ticket_selector.js).
+   Funciona sobre fondo oscuro (la app del sindicato, por defecto) y sobre claro: todos los colores
+   son variables --ts-* con su valor por defecto. Para fondo claro alcanza con `class="ts ts-claro"`
+   o con pisar las variables. Teléfono primero; la grilla se acomoda sola. */
+.ts {
+  --ts-tinta: #eef0f6; --ts-suave: #b4bccd; --ts-borde: rgba(255, 255, 255, .2); --ts-card: rgba(255, 255, 255, .05);
+  --ts-acento: #e8b84b; --ts-sobre-acento: #111522; --ts-foco: #8fc2ff; --ts-modal: #11162a; --ts-velo: rgba(4, 6, 14, .72);
+  color: var(--ts-tinta); font: 400 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.ts-claro {
+  --ts-tinta: #151a26; --ts-suave: #4c5466; --ts-borde: rgba(21, 26, 38, .22); --ts-card: #fff;
+  --ts-acento: #1c4fd8; --ts-sobre-acento: #fff; --ts-foco: #1c4fd8; --ts-modal: #f4f5f8; --ts-velo: rgba(21, 26, 38, .55);
+}
+.ts, .ts *, .ts *::before, .ts *::after { box-sizing: border-box; }
+.ts [hidden] { display: none !important; }
+
+.ts-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 16px; }
+.ts-foto { display: inline-flex; border: 1px solid var(--ts-borde); border-radius: 999px; padding: 3px; background: var(--ts-card); }
+.ts-sw { appearance: none; border: 0; background: transparent; color: var(--ts-tinta); font: 600 14px/1 inherit; padding: 11px 18px; min-height: 44px; border-radius: 999px; cursor: pointer;
+  transition: background var(--mov-rapido, 160ms) var(--ease-salida, ease), color var(--mov-rapido, 160ms) var(--ease-salida, ease); }
+.ts-sw[aria-pressed="true"] { background: var(--ts-acento); color: var(--ts-sobre-acento); }
+.ts-sw.ts-sw-off { opacity: .45; cursor: not-allowed; }
+.ts-ayuda { margin: 0; flex: 1 1 220px; color: var(--ts-suave); font-size: 13px; }
+
+.ts-grilla { align-items: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 16px 12px; justify-items: center; }
+.ts-item { height: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; max-width: 190px; }
+.ts-card { appearance: none; width: 100%; flex: 1 1 auto; justify-content: flex-start; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 8px 10px; border: 2px solid var(--ts-borde); border-radius: 14px;
+  background: var(--ts-card); color: var(--ts-tinta); cursor: pointer; text-align: center; position: relative; font: inherit;
+  transition: border-color var(--mov-rapido, 160ms) var(--ease-salida, ease), translate var(--mov-rapido, 160ms) var(--ease-salida, ease); }
+@media (hover: hover) { .ts-card:hover { border-color: var(--ts-suave); translate: 0 -2px; } }
+.ts-card:active { scale: .985; }
+.ts-card[aria-checked="true"] { border-color: var(--ts-acento); box-shadow: 0 0 0 1px var(--ts-acento); }
+.ts-card:focus-visible, .ts-btn:focus-visible, .ts-sw:focus-visible { outline: 3px solid var(--ts-foco); outline-offset: 2px; }
+.ts-nombre { font: 600 13px/1.25 inherit; min-height: 2.5em; display: flex; align-items: center; justify-content: center; }
+.ts-marca-sel { position: absolute; top: 14px; right: 14px; z-index: 3; padding: 4px 9px; border-radius: 999px; background: var(--ts-acento); color: var(--ts-sobre-acento); font: 700 11px/1 inherit; letter-spacing: .04em; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
+
+/* la miniatura: el marcado real de la página, a 390 px de ancho y achicado */
+.ts-marco { display: block; width: calc(390px * var(--ts-s, .385)); overflow: hidden; border-radius: 6px; position: relative; }
+.ts-mini { position: relative; width: 390px; transform: scale(var(--ts-s, .385)); transform-origin: 0 0; pointer-events: none; overflow: hidden; }
+.ts-mini .f-fondo { position: absolute; inset: 0; z-index: 0; }
+.ts-pad { position: relative; z-index: 1; padding: 16px 16px 20px; }
+.ts-mini *, .ts-mini *::before, .ts-mini *::after { animation: none !important; transition: none !important; }
+.ts-mini .te-sombra { filter: none; }
+
+/* la vista en grande: la página entera de un teléfono */
+.ts-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 12px; }
+.ts-modal-fondo { position: absolute; inset: 0; background: var(--ts-velo); }
+.ts-modal-caja { position: relative; display: flex; flex-direction: column; width: min(100%, 430px); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+  background: var(--ts-modal); border: 1px solid var(--ts-borde); border-radius: 16px; overflow: hidden; box-shadow: 0 24px 60px rgba(0, 0, 0, .55); }
+.ts-modal-cab, .ts-modal-pie { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
+.ts-modal-cab { border-bottom: 1px solid var(--ts-borde); }
+.ts-modal-pie { border-top: 1px solid var(--ts-borde); justify-content: center; }
+.ts-modal-cab b { font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
+.ts-modal-cuerpo { overflow: auto; overscroll-behavior: contain; flex: 1 1 auto; display: flex; justify-content: center; background: #000; }
+.ts-mini-grande { transform: none; pointer-events: auto; flex: none; width: 390px; max-width: 100%; min-height: 100%; }
+
+.ts-btn { appearance: none; border: 1px solid var(--ts-acento); background: var(--ts-acento); color: var(--ts-sobre-acento); border-radius: 999px; padding: 10px 16px; min-height: 44px; font: 700 14px/1 inherit; cursor: pointer; }
+.ts-btn[disabled] { opacity: .55; cursor: default; }
+.ts-btn-sec { background: transparent; color: var(--ts-tinta); border-color: var(--ts-borde); font-weight: 600; }
+.ts-grande { padding: 8px 12px; min-height: 44px; font-size: 13px; width: 100%; }
+
+@media (max-width: 400px) {
+  .ts-grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 8px; }
+  .ts { --ts-s: .34; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ts-card, .ts-sw { transition: none; }
+  .ts-card:hover { translate: none; }
+}
