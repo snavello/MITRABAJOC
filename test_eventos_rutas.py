@@ -177,7 +177,7 @@ def test_toda_ruta_del_panel_de_eventos_esta_clasificada():
     ruta = {r.path for r in main.app.routes if getattr(r, "path", "").startswith("/admin/eventos")}
     sin = sorted(p for p in ruta if p not in main.PERMISOS_RUTAS)
     assert not sin, f"rutas de /admin/eventos sin sección: {sin}"
-    puerta = {p for p in ruta if "/puerta/" in p}
+    puerta = {p for p in ruta if "/puerta/" in p or p.endswith("/puerta")}
     assert puerta and all(main.PERMISOS_RUTAS[p] == "eventos_puerta" for p in puerta)
     assert all(main.PERMISOS_RUTAS[p] == "eventos" for p in ruta - puerta)
 
