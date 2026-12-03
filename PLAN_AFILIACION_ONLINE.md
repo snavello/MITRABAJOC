@@ -238,3 +238,10 @@ A22 quedan como están; esto dice cómo se leen.
   que un delegado abre su pestaña, además de al abrir la bandeja.
 - **Borrar una seccional** deja sus solicitudes sin seccional (las ve quien
   tiene alcance general).
+- **Del QA de pantallas**: aceptar una solicitud pide una confirmación dentro del
+  modal; los datos del primer paso se validan antes de sacar las fotos
+  (`POST /api/afiliarme/datos`, misma función que la verificación, sin gastar ni
+  guardar); el texto de aceptación propio tiene que incluir `{porcentaje}`;
+  nombre, apellido, teléfono y mail tienen tope de largo y lo que se pasa se
+  rechaza; y **edad mínima de 16 años** (art. 13 de la Ley 23.551, a confirmar
+  por Legales junto con el texto).

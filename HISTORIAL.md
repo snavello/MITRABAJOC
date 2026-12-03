@@ -12115,10 +12115,27 @@ dado de baja o sin clave dejó de poder generar el QR. Borrar una seccional deja
 solicitudes sin seccional en vez de fallar. Tests: `test_afiliacion_online.py`, `_rutas`,
 `_qa` y `_pantallas`.
 
+**Lo que encontró el QA independiente de pantallas y se corrigió.** Aceptar una afiliación
+era un solo clic: ahora pide un segundo paso dentro del modal, que dice qué va a pasar y que
+no se puede deshacer, y después avisa a qué mail salió el enlace. El modal no manejaba el
+foco: entra al abrir, Tab no sale y al cerrar vuelve al botón que lo abrió. Los datos del
+primer paso se validaban recién al final, con las fotos ya sacadas: hay una ruta nueva,
+`POST /api/afiliarme/datos`, que valida sin gastar ni guardar nada con la misma función que
+`/verificar` (`main._afil_validar_declaracion`), incluido «ya estás afiliado»; pide el pase y
+cuenta para el freno por IP. Se podía guardar un texto de aceptación sin el marcador
+`{porcentaje}`: ahora se rechaza. Nombre, apellido, teléfono y mail tienen tope de largo y lo
+que se pasa se rechaza en vez de truncarse. **Edad mínima de 16 años** (`afiliacion.EDAD_MINIMA`,
+la que fija el art. 13 de la Ley 23.551; a confirmar por Legales junto con el texto): menos
+que eso se rechaza en los chequeos locales, antes de cualquier gasto. Atrás del navegador
+vuelve al paso anterior en vez de sacar de la página, salir con datos cargados avisa, y
+recargar después de enviar muestra la pantalla final. `/afiliarme/clave` da sus propios
+mensajes en castellano. Los porcentajes van en formato argentino («1,5 %»). Tests:
+`test_afiliacion_online_pantallas_qa.py`.
+
 **Lo que queda.** El texto de aceptación es de muestra: lo revisa Legales. Falta probar con
 la clave real de Didit y con la cámara de un teléfono, y decidir quién paga las
 verificaciones. Las pantallas del panel usan las variables del modelo y no tienen hoja
-propia; la página pública va con la marca del sindicato.
+propia; la página pública va con la marca del sindicato y no cambia con el modelo.
 
 ## Módulo Eventos (2026-12-03, Trabajador 0.65.01, Admin 0.82.01, Plataforma 0.93.01)
 
@@ -12183,6 +12200,23 @@ eventos fallaba: sus eventos pasan a ser de todo el sindicato. Y los textos con 
 de control o invisibles se sanean en la puerta (`fiesta.limpiar`). Tests:
 `test_eventos.py`, `_rutas`, `_qa`, `_pantallas`, `test_secretos.py`,
 `test_ticket_modelos.py`.
+
+**Lo que encontró el QA independiente de pantallas y se corrigió.** El ticket de un sindicato
+sin logo cargado salía con el logo de SUPARA, en los 14 modelos: ahora lleva el nombre del
+sindicato en texto, y el logo de SUPARA queda solo en la herramienta. Un pago rechazado
+dejaba al afiliado en «Confirmando el pago…»: ahora lo dice y ofrece volver a pagar. Se podía
+publicar un evento con la fecha pasada y reservarlo: publicar da 400 y, pasado el día del
+evento, no se reserva ni se emiten cortesías (`fiesta.evento_pasado`, `fiesta.dia_pasado`).
+Las fechas del módulo llevan el año. Un nombre largo sin espacios rompía la tabla del panel.
+El sello «INGRESÓ» tapaba datos del ticket con un título largo: el título se limita a tres
+líneas y el sello va sobre el talón. En la puerta, una entrada anulada y una reserva vencida
+tienen cada una su texto (`E-EVENTO-04`, `E-EVENTO-05`) en vez de «sin pagar». Precio y topes
+con decimales, un tope por afiliado mayor que el general y una cortesía de cero entradas se
+rechazan en vez de corregirse en silencio. La ficha de plataforma, con el usuario genérico,
+explica de entrada que hace falta un usuario con nombre propio; y si lo guardado no se puede
+leer, exige cargar las dos credenciales. Un evento finalizado se sigue viendo, con las
+entradas de la persona, y no admite reservas. Las pestañas de la gestión se recorren con las
+flechas. Tests: `test_eventos_pantallas_qa.py`.
 
 **Lo que queda.** Generar `SECRETOS_CLAVE` y cargarla en cada entorno, crear la aplicación
 de MercadoPago del primer sindicato y probar la cámara de la puerta en un teléfono. Las

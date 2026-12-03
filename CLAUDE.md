@@ -2378,14 +2378,19 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     cuenta con clave; quien ya tiene cuenta con clave por otro sindicato
     conserva sus datos y su clave; los topes (por delegado y día, por CUIL y
     hora, por IP) se anotan antes de gastar; todo archivo se reconoce por su
-    contenido antes de cualquier verificación. Sin `DIDIT_API_KEY` no se
+    contenido antes de cualquier verificación. Los datos del primer paso se
+    validan antes de sacar las fotos (`POST /api/afiliarme/datos`, la misma
+    función que la verificación, sin gastar ni guardar); **edad mínima 16
+    años** (`afiliacion.EDAD_MINIMA`); un texto de aceptación propio tiene que
+    incluir `{porcentaje}`; y aceptar pide una confirmación dentro del modal. Sin `DIDIT_API_KEY` no se
     genera el QR. **El texto de aceptación es de muestra: lo tiene que
     revisar Legales.** La herramienta de prueba de `/entornos` (punto 54)
     queda como está. Tablas `SolicitudAfiliacion` y `AfiliacionIntento`
     (migración `c1d3e5f7a9b2`). Hecho por agentes, con QA independiente de
     servidor y de pantallas. Tests `test_afiliacion_online*.py`. **Queda**:
     probar con la clave real de Didit y la cámara de un teléfono, el texto de
-    Legales y decidir quién paga las verificaciones.
+    Legales (que además confirme la edad mínima) y decidir quién paga las
+    verificaciones.
 
 56. **Módulo Eventos** (2026-12-03, mismas versiones; `PLAN_EVENTOS.md`
     E1–E22, contrato `docs/eventos/API.md`; pedido de SDN: llevar a la app
@@ -2422,7 +2427,11 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     eventos sin sindicato; `precio × tope por afiliado` tiene que entrar en
     un entero; borrar una seccional deja sus eventos para todo el sindicato;
     un id que no cabe en un entero es 404 en toda la app
-    (`numero_fuera_de_rango`). Migración `d2e4f6a8b0c3`. Tests
+    (`numero_fuera_de_rango`). **El logo de SUPARA queda solo en la
+    herramienta**: un sindicato sin logo muestra su nombre en el ticket. Un
+    evento con la fecha pasada no se publica y, pasado su día, no admite
+    reservas ni cortesías; uno finalizado se sigue viendo con las entradas de
+    la persona. Las fechas del módulo llevan el año. Migración `d2e4f6a8b0c3`. Tests
     `test_eventos*.py`, `test_secretos.py`, `test_ticket_modelos.py`. **Queda
     de SDN**: generar `SECRETOS_CLAVE` y cargarla en cada entorno, crear la
     aplicación de MercadoPago del primer sindicato y probar la cámara de la

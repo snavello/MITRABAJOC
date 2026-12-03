@@ -252,3 +252,10 @@ Definido por Code, a confirmar:
 - **El cobro y los mails salen con la conexión de la base ya devuelta**: la
   reserva descuenta el cupo en su transacción, se cierra, y recién ahí se habla
   con MercadoPago o se manda el mail de una cortesía.
+- **Del QA de pantallas**: el logo de SUPARA queda solo en la herramienta (un
+  sindicato sin logo muestra su nombre en el ticket); un evento con la fecha
+  pasada no se publica y, pasado su día, no admite reservas ni cortesías; un
+  evento finalizado se sigue viendo con las entradas de la persona; las fechas
+  llevan el año; precio y topes son enteros y el tope por afiliado no supera al
+  general; en la puerta, anulada (`E-EVENTO-04`) y vencida (`E-EVENTO-05`)
+  tienen su propio texto.
