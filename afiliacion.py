@@ -11,6 +11,7 @@ las validaciones, y el resultado no lleva CUIL, nombre ni DNI.
 import base64
 import io
 import re
+import unicodedata
 
 import cuit
 import imagenes
@@ -304,6 +305,39 @@ def tope_valido(valor) -> int:
     return n if 1 <= n <= 500 else TOPE_DIARIO_DEFECTO
 
 
+TOPE_DOMICILIO = 80          # largo máximo de provincia y localidad
+
+
+def tiene_control(texto) -> bool:
+    """¿Trae algún carácter de control (NUL incluido)? Tabulador y saltos de
+    línea no cuentan: al normalizar los espacios se vuelven un espacio."""
+    return any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in str(texto or ""))
+
+
+def sin_control(texto, tope: int = 0) -> str:
+    """El texto sin caracteres de control (los saltos cuentan como espacio),
+    recortado a `tope` si se lo pide. Para búsquedas y motivos."""
+    limpio = "".join(" " if c in "\t\n\r" else c for c in str(texto or "")
+                     if c in "\t\n\r" or unicodedata.category(c) != "Cc")
+    limpio = limpio.strip()
+    return limpio[:tope] if tope else limpio
+
+
+def validar_domicilio(provincia, localidad) -> tuple:
+    """(domicilio, errores) de provincia y localidad: sin caracteres de control
+    y de hasta TOPE_DOMICILIO. No mira que estén completas (`geo.faltan_campos`)."""
+    errs = {}
+    dom = {}
+    for clave, valor in (("provincia", provincia), ("localidad", localidad)):
+        crudo = str(valor or "")
+        if tiene_control(crudo):
+            errs[clave] = "Hay caracteres que no se pueden usar."
+        elif len(crudo.strip()) > TOPE_DOMICILIO:
+            errs[clave] = "Es demasiado largo (hasta %d caracteres)." % TOPE_DOMICILIO
+        dom[clave] = crudo.strip()[:TOPE_DOMICILIO]
+    return dom, errs
+
+
 def validar_datos(datos: dict) -> tuple:
     """Normaliza y valida lo que la persona declara. Devuelve (limpios, errores):
     `errores` es {campo: mensaje} (vacío si todo está bien). No mira el CUIL (el
@@ -319,8 +353,11 @@ def validar_datos(datos: dict) -> tuple:
         "genero": str(datos.get("genero") or "").strip().upper(),
         "telefono": " ".join(str(datos.get("telefono") or "").split())[:40],
     }
+    for clave in ("nombre", "apellido", "telefono"):
+        if tiene_control(datos.get(clave)):
+            errores[clave] = "Hay caracteres que no se pueden usar."
     if not (identidad.palabras(limpios["nombre"]) and identidad.palabras(limpios["apellido"])):
-        errores["nombre"] = "Escribí tu nombre y tu apellido."
+        errores.setdefault("nombre", "Escribí tu nombre y tu apellido.")
     if not 7 <= len(limpios["dni"]) <= 8:
         errores["dni"] = "El DNI tiene 7 u 8 números."
     if not limpios["nacimiento"]:
@@ -328,5 +365,5 @@ def validar_datos(datos: dict) -> tuple:
     if limpios["genero"] not in identidad.GENEROS:
         errores["genero"] = "Elegí tu género (M o F)."
     if limpios["telefono"] and len(identidad.solo_digitos(limpios["telefono"])) < 6:
-        errores["telefono"] = "El teléfono no parece válido."
+        errores.setdefault("telefono", "El teléfono no parece válido.")
     return limpios, errores

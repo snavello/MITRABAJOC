@@ -3644,13 +3644,21 @@ def afil_delegado_por_token(s, token: str):
     return s.exec(select(Trabajador).where(Trabajador.token == token)).first()
 
 
+def afil_tiene_clave(s, cuil: str) -> bool:
+    """¿La persona tiene cuenta con clave en la app? Es lo que hace falta para
+    ser delegado. No usa `Trabajador.registrado`, que dice otra cosa («ya estaba
+    en este padrón cuando creó su cuenta», de lo que depende `padron_responde_por`)."""
+    clave = s.exec(select(CuentaTrabajador.clave_hash).where(CuentaTrabajador.cuil == cuil)).first()
+    return bool(clave)
+
+
 def afil_delegado_habilitado(s, delegado_id: int):
     """El `Trabajador` delegado en condiciones de generar QR y de sostener un
     pase (delegado, activo y registrado) con el módulo prendido en su sindicato;
     None si no. La misma pregunta se hace al mostrar el QR, al escanearlo y en
     cada paso de la persona: si al delegado lo dan de baja, el proceso se corta."""
     t = s.get(Trabajador, delegado_id) if delegado_id else None
-    if not t or not t.es_delegado or not t.activo or not t.registrado:
+    if not t or not t.es_delegado or not t.activo or not afil_tiene_clave(s, t.cuil):
         return None
     sind = s.get(Sindicato, t.sindicato_id, options=_sin_bytes(Sindicato))
     if not sind or not sind.activo or "afiliacion_online" not in (sind.modulos_habilitados or []):
@@ -3839,7 +3847,8 @@ def afil_lista(s, sindicato_id: int, alcance, estado: str = "", q: str = "",
         conteos[est] = n
     if estado in ("pendiente", "aceptada", "rechazada"):
         cond.append(SolicitudAfiliacion.estado == estado)
-    texto = (q or "").strip()[:60]
+    import afiliacion
+    texto = afiliacion.sin_control(q, 60)
     if texto:
         patron = "%" + texto.replace("\\", "").replace("%", "").replace("_", "") + "%"
         cond.append(or_(SolicitudAfiliacion.nombre.ilike(patron), SolicitudAfiliacion.apellido.ilike(patron),
@@ -3921,6 +3930,20 @@ def _afil_borrar_imagenes(s, solicitud_id: int) -> None:
         s.delete(im)
 
 
+def _afil_seccional_valida(valor) -> int:
+    """El id de seccional que mandó quien acepta: un entero positivo de 32 bits
+    (o su texto en dígitos). Cualquier otra cosa es E-AFIL-10."""
+    if isinstance(valor, bool):
+        raise errores.ErrorApp("E-AFIL-10")
+    if isinstance(valor, float) and valor.is_integer():
+        valor = int(valor)
+    if isinstance(valor, str) and valor.strip().isascii() and valor.strip().isdigit():
+        valor = int(valor.strip())
+    if not isinstance(valor, int) or not 0 < valor <= 2147483647:
+        raise errores.ErrorApp("E-AFIL-10")
+    return valor
+
+
 def afil_aceptar(s, sindicato_id: int, solicitud_id: int, alcance, quien: str,
                  seccional_id=None) -> dict:
     """Acepta una solicitud PENDIENTE en una sola transacción (A15): crea o
@@ -3935,7 +3958,10 @@ def afil_aceptar(s, sindicato_id: int, solicitud_id: int, alcance, quien: str,
         return {}
     if sol.estado != "pendiente":
         raise errores.ErrorApp("E-AFIL-09")
-    destino = sol.seccional_id if seccional_id in (None, "", 0) else int(seccional_id)
+    if seccional_id is None or seccional_id == "" or seccional_id == 0 and not isinstance(seccional_id, bool):
+        destino = sol.seccional_id
+    else:
+        destino = _afil_seccional_valida(seccional_id)
     if destino:
         sec = s.get(Seccional, destino)
         if not sec or sec.sindicato_id != sindicato_id:

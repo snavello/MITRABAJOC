@@ -12951,7 +12951,7 @@ def _afil_delegado_ctx(request: Request) -> dict:
             raise HTTPException(403, "No sos delegado de tu sindicato.")
         cfg = _afil_cfg(s, sid)
         ctx = {"id": t.id, "sid": sid, "cuil": cuil, "token": token, "activo": bool(t.activo),
-               "registrado": bool(t.registrado), "cfg": cfg,
+               "registrado": db.afil_tiene_clave(s, cuil), "cfg": cfg,
                "usados": db.afil_intentos_hoy(s, sid, t.id)}
     return ctx
 
@@ -12975,9 +12975,32 @@ def _afil_qr(request: Request, ctx: dict) -> dict:
     return {"qr": qr_svg(url), "vence_en": vence_en}
 
 
+@app.on_event("startup")
+def _startup_afiliacion():
+    """A5: las fotos de una solicitud pendiente se borran a los 30 días aunque
+    nadie abra la bandeja. Nunca tumba el arranque (la tabla puede no existir
+    todavía si el código llega antes que la migración)."""
+    try:
+        with db.get_session() as s:
+            db.afil_limpiar(s)
+            s.commit()
+    except Exception as e:
+        print(f"[afiliacion] no se pudo limpiar al arrancar ({type(e).__name__})")
+
+
+def _afil_limpiar_seguro() -> None:
+    try:
+        with db.get_session() as s:
+            db.afil_limpiar(s)
+            s.commit()
+    except Exception as e:
+        print(f"[afiliacion] la limpieza falló ({type(e).__name__})")
+
+
 @app.get("/api/app/afiliar/estado")
 def api_app_afiliar_estado(request: Request):
     ctx = _afil_delegado_ctx(request)
+    _afil_limpiar_seguro()
     motivo = _afil_motivo_no_habilitado(ctx)
     cuerpo = {"habilitado": not motivo, "motivo": motivo, "sindicato": ctx["cfg"]["nombre"],
               "usados_hoy": ctx["usados"], "tope_diario": ctx["cfg"]["tope_diario"]}
@@ -13115,6 +13138,31 @@ def _afil_rechazo(resp: dict) -> dict:
     return resp
 
 
+_MIME_DE_TIPO = {"jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "pdf": "application/pdf"}
+
+
+async def _imagen_afiliacion(archivo, tope: int, que: str, pdf: bool = True):
+    """(nombre, bytes, mime) de un archivo de la afiliación, o None si no vino.
+    El tipo sale del CONTENIDO (`imagenes.tipo_de_documento`, solo cabecera) y
+    el mime que sigue es el detectado, nunca el que declara el cliente: lo que
+    no es JPG, PNG, WEBP o PDF da E-IMAGEN-02 antes de gastar nada, y una
+    imagen con demasiados píxeles E-IMAGEN-01. `pdf=False` (la selfie) no
+    admite PDF."""
+    if archivo is None or not archivo.filename:
+        return None
+    datos = await archivo.read()
+    if not datos:
+        return None
+    if len(datos) > tope:
+        raise HTTPException(422, f"{que} pesa más de {tope // 1048576} MB.")
+    _exigir_imagen_manejable(datos, "")
+    tipo = imagenes.tipo_de_documento(datos)
+    if tipo == "pdf" and not pdf:
+        raise ErrorApp("E-IMAGEN-02")
+    return ("imagen" + {"jpeg": ".jpg", "png": ".png", "webp": ".webp", "pdf": ".pdf"}[tipo], datos,
+            _MIME_DE_TIPO[tipo])
+
+
 @app.post("/api/afiliarme/verificar")
 async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(None), frente: UploadFile = File(None),
                                   dorso: UploadFile = File(None), recibo: UploadFile = File(None),
@@ -13144,18 +13192,19 @@ async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(No
         if not prueba or prueba.get("mail") != mail or prueba.get("d") != ctx["delegado_id"]:
             raise ErrorApp("E-AFIL-13")
         confirmado = True
-    domicilio = {"provincia": provincia.strip(), "localidad": localidad.strip()}
+    domicilio, errs_dom = afiliacion.validar_domicilio(provincia, localidad)
+    errs.update(errs_dom)
     for faltante in geo.faltan_campos(domicilio):
-        errs[faltante] = "Completá %s." % faltante.lower()
+        errs.setdefault(faltante, "Completá %s." % faltante.lower())
     if errs:
         cuerpo = errores.cuerpo("E-AFIL-08")
         cuerpo["campos"] = errs
         return JSONResponse(status_code=422, content=cuerpo)
     declarado = {**limpios, "mail": mail}
-    img_selfie = await _imagen_identidad(selfie, identidad.TOPE_CARA_BYTES, IDENTIDAD_MIMES_CARA, "La selfie")
-    img_frente = await _imagen_identidad(frente, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El frente del DNI")
-    img_dorso = await _imagen_identidad(dorso, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El dorso del DNI")
-    img_recibo = await _imagen_identidad(recibo, afiliacion.TOPE_RECIBO_BYTES, IDENTIDAD_MIMES_DOC, "El recibo")
+    img_selfie = await _imagen_afiliacion(selfie, identidad.TOPE_CARA_BYTES, "La selfie", pdf=False)
+    img_frente = await _imagen_afiliacion(frente, identidad.TOPE_DOCUMENTO_BYTES, "El frente del DNI")
+    img_dorso = await _imagen_afiliacion(dorso, identidad.TOPE_DOCUMENTO_BYTES, "El dorso del DNI")
+    img_recibo = await _imagen_afiliacion(recibo, afiliacion.TOPE_RECIBO_BYTES, "El recibo")
     if img_selfie is None or img_frente is None or img_recibo is None:
         raise ErrorApp("E-AFIL-08", "Faltan la selfie, el frente del DNI o el recibo.")
     # Lo que se guarda para quien revise, ya achicado: así una imagen rota se
@@ -13206,10 +13255,15 @@ async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(No
         intento_id = db.afil_reservar_intento(s, d, cfg["tope_diario"])      # E-AFIL-04 si ya llegó al tope
 
     resultado_intento, gastos = "error", 0
+    # A10: todo intento que llega a una llamada paga cuenta para los dos topes
+    # (el diario del delegado y el del CUIL por hora), salga como salga.
+    identidad.anotar_intento(limpios["cuil"])
     try:
         try:
+            gastos += 1                      # llegó a la lectura paga: cuenta aunque falle
             leido, ms = await _leer_recibo_afiliacion(img_recibo[1], img_recibo[2], declarado, ctx["sid"])
         except HTTPException:
+            gastos -= 1                      # un rechazo nuestro, antes de llamar a nadie
             raise
         except Exception:
             fase("recibo", "error", [{"clave": "lectura", "ok": None,
@@ -13219,12 +13273,10 @@ async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(No
             resp.update({"resultado": "error", "puede_firmar": False,
                          "motivos": ["No pudimos leer el recibo: probá con otra foto o con el PDF original."]})
             return resp
-        gastos += 1
         chequeo = afiliacion.chequear_recibo(leido, declarado, fechas.hoy_texto(), cfg["meses_recibo"])
         fase("recibo", chequeo["estado"], chequeo["chequeos"], ms=ms)
         if chequeo["estado"] == "rechazado":
             sin_correr(cortar_identidad)
-            identidad.anotar_intento(limpios["cuil"])
             resultado_intento = "rechazar"
             return _afil_rechazo(_cierre_afiliacion(fases, t0, gastos, "rechazar", chequeo["resumen"]))
         try:
@@ -13233,7 +13285,6 @@ async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(No
             print(f"[afiliarme] fallo inesperado: {type(e).__name__}: {e}")
             raise HTTPException(502, "No se pudo completar la verificación. Probá de nuevo en un momento.")
         gastos += identidad.gasto_estimado(res["pasos"])
-        identidad.anotar_intento(limpios["cuil"])
         estados = res["veredicto"]["estados"]
         for p in res["pasos"]:
             if p["clave"] == "local":
@@ -13285,6 +13336,8 @@ def api_afiliarme_firmar(request: Request, payload: dict = Body(...)):
     if not ok:
         raise HTTPException(422, motivo)
     cfg = ctx["cfg"]
+    if not cfg["texto"]:
+        raise ErrorApp("E-AFIL-12")      # el sindicato dejó la función sin cuota o sin texto: no se firma
     with db.get_session() as s:
         # El texto y el porcentaje quedaron congelados al verificar: lo que la
         # persona leyó es lo que se guarda, aunque el sindicato lo haya cambiado.
@@ -13403,7 +13456,19 @@ def admin_afiliaciones_configuracion_guardar(request: Request, payload: dict = B
     return {"ok": True}
 
 
+_ID_MAX = 2147483647          # un entero de 32 bits: más que eso no existe
+
+
+def _afil_id(n) -> int:
+    """Un id de la URL o del formulario: fuera del rango de un entero de 32 bits
+    (o no positivo) no puede existir, así que es 404 y nunca llega a la base."""
+    if not isinstance(n, int) or isinstance(n, bool) or not 0 < n <= _ID_MAX:
+        raise HTTPException(404, "No existe esa solicitud.")
+    return n
+
+
 def _afil_solicitud_o_404(s, request: Request, sid: int, solicitud_id: int):
+    _afil_id(solicitud_id)
     sol = db.afil_solicitud_de(s, sid, solicitud_id, _alcance_de(request))
     if not sol:
         raise HTTPException(404, "No existe esa solicitud.")
@@ -13451,6 +13516,7 @@ def admin_afiliacion_firma(request: Request, solicitud_id: int):
 @app.post("/admin/afiliaciones/{solicitud_id}/aceptar")
 def admin_afiliacion_aceptar(request: Request, solicitud_id: int, payload: dict = Body(default={})):
     sid = _afil_sid_modulo(request)
+    _afil_id(solicitud_id)
     alcance = _alcance_de(request)
     with db.get_session() as s:
         quien = _afil_quien(s, request)
@@ -13468,7 +13534,8 @@ def admin_afiliacion_aceptar(request: Request, solicitud_id: int, payload: dict 
 @app.post("/admin/afiliaciones/{solicitud_id}/rechazar")
 def admin_afiliacion_rechazar(request: Request, solicitud_id: int, payload: dict = Body(...)):
     sid = _afil_sid_modulo(request)
-    motivo = str((payload or {}).get("motivo") or "").strip()
+    _afil_id(solicitud_id)
+    motivo = afiliacion.sin_control((payload or {}).get("motivo"), 500) if isinstance(payload, dict) else ""
     if not motivo:
         raise ErrorApp("E-AFIL-08", "Escribí el motivo del rechazo (es interno: la persona no lo ve).")
     alcance = _alcance_de(request)
@@ -13509,6 +13576,8 @@ def admin_trabajador_delegado(request: Request, trabajador_id: int = Form(...), 
     sid = exigir_sindicato(request)
     _exigir_modulo(sid, "afiliacion_online")
     alcance = _alcance_de(request)
+    if not 0 < trabajador_id <= _ID_MAX:
+        raise HTTPException(404, "No existe esa persona en tu padrón.")
     with db.get_session() as s:
         t = s.get(Trabajador, trabajador_id)
         if not t or t.sindicato_id != sid or not db.en_alcance(alcance, t.seccional_id):

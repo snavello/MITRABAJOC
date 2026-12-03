@@ -44,10 +44,11 @@ Además `E-IDENT-01` (CUIL con verificador inválido) en `/verificar`.
   `{fases:[{clave,estado,chequeos,ms}], resultado: "aprobable"|"revisar"|"rechazar"|"error", puede_firmar, motivos, llamadas_pagas, ms, recibo:{periodo,empleador,meses}, solicitud, disclaimer}`.
   - `aprobable`/`revisar` → `puede_firmar=true`, trae `solicitud` (referencia firmada, 60 min) y `disclaimer`. La solicitud queda `verificada` (todavía no existe para el sindicato) y se descarta a las 24 h si no se firma.
   - `rechazar` → `puede_firmar=false`, `codigo:"E-AFIL-05"`, `mensaje`. **No se guarda nada de la persona** (solo el intento).
-  - `error` (no se pudo leer el recibo) → `puede_firmar=false`, sin gasto contado: pedir otra foto.
+  - `error` (no se pudo leer el recibo) → `puede_firmar=false`: pedir otra foto. La lectura llegó a la IA, así que **cuenta** para el tope diario del delegado y el del CUIL por hora, como cualquier intento que llega a una llamada paga.
+  - Antes de gastar: nombre, apellido, teléfono, provincia y localidad sin caracteres de control (NUL incluido) y provincia/localidad de hasta 80 caracteres, si no 422 `E-AFIL-08` con `campos`; el tipo de selfie, frente, dorso y recibo sale del contenido (JPG, PNG, WEBP o PDF; la selfie no admite PDF), si no 400 `E-IMAGEN-02` (o `E-IMAGEN-01` por píxeles).
   - Nada de lo que declaró (CUIL, DNI, nombre) vuelve en la respuesta.
   Antes de gastar: 403/422/409/429 con los códigos de arriba. 422 de datos trae `campos: {campo: mensaje}`.
-- `POST /api/afiliarme/firmar` `{solicitud, firma: "data:image/png;base64,...", acepto: true}` → `{ok, estado:"pendiente", mail:"j***@dominio", mensaje}`. Guarda la firma y el momento; el texto y el porcentaje que quedan son los que devolvió `/verificar` (se congelan ahí: es lo que la persona leyó, aunque el sindicato los cambie después). `solicitud` es la referencia de `/verificar`. Fallas: 409 `E-AFIL-06`, 422 si falta `acepto` o la firma no tiene trazo.
+- `POST /api/afiliarme/firmar` `{solicitud, firma: "data:image/png;base64,...", acepto: true}` → `{ok, estado:"pendiente", mail:"j***@dominio", mensaje}`. Guarda la firma y el momento; el texto y el porcentaje que quedan son los que devolvió `/verificar` (se congelan ahí: es lo que la persona leyó, aunque el sindicato los cambie después). `solicitud` es la referencia de `/verificar`. Fallas: 409 `E-AFIL-06`, 409 `E-AFIL-12` si el sindicato ya no tiene la función lista (cuota en 0 o sin texto; la solicitud sigue `verificada`), 422 si falta `acepto` o la firma no tiene trazo.
 
 ## Elegir la clave (enlace del mail de aceptación, token firmado de 7 días)
 
@@ -74,3 +75,9 @@ Además `E-IDENT-01` (CUIL con verificador inválido) en `/verificar`.
 - Las páginas `GET /afiliarme` y `GET /afiliarme/clave` no existen en este bloque (el servidor solo redirige a ellas).
 - La pestaña «Afiliar» del delegado en `/app` y el acceso en la portada dependen de `GET /api/app/afiliar/estado` (403 = no mostrar la pestaña).
 - Los avisos del canal de mail apagado: `canal_mail=false` en `/api/afiliarme/estado` → la pantalla no pide código y avisa que el mail quedó sin confirmar.
+
+## Notas de contrato (segunda pasada)
+
+- **Delegado habilitado** = marcado delegado, activo y con cuenta con clave en la app (`CuentaTrabajador.clave_hash`); ya no depende de `Trabajador.registrado`.
+- **Panel**: un id de solicitud o de trabajador fuera del rango de 32 bits es 404; `seccional_id` de `aceptar` tiene que ser un entero positivo de 32 bits (o vacío = la del delegado), si no 422 `E-AFIL-10`; `q` de la bandeja y `motivo` del rechazo se limpian de caracteres de control (el motivo sigue siendo obligatorio).
+- **Fotos**: se borran a los 30 días de firmadas también al arrancar la app y en `GET /api/app/afiliar/estado`, no solo al abrir la bandeja.
