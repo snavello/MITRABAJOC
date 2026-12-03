@@ -75,3 +75,9 @@
   #panel-afiliaciones #afa-tabla tr.afa-fila { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 4px; border-bottom: 1px solid #eee; }
   #panel-afiliaciones #afa-tabla tr.afa-fila td { border: 0; padding: 1px 4px; background: transparent; }
 }
+
+/* Segundo paso de «Aceptar» y errores junto a cada campo de la configuración */
+#afa-overlay .afa-confirma { padding: 12px 14px; border: 1px solid var(--linea); border-left: 4px solid var(--marca-acento, #c58a00); border-radius: 8px; background: #fff8e6; margin: 8px 0; }
+#afa-overlay .afa-confirma p { margin: 0; }
+#panel-afiliaciones small.afa-msg { display: block; margin-top: 4px; font-size: 12px; }
+#panel-afiliaciones input.malo, #panel-afiliaciones textarea.malo { border-color: #b3261e; }

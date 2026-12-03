@@ -56,6 +56,7 @@
           : (x.r.status >= 500 ? 'El servidor no respondió. Probá de nuevo en un minuto.' : 'No se pudo completar la operación.');
         var e = new Error(msg);
         e.codigo = (x.json && x.c && x.c.codigo) || ('HTTP ' + x.r.status);
+        if (x.json && x.c && x.c.campos) e.campos = x.c.campos;
         e.status = x.r.status;
         throw e;
       }
@@ -66,6 +67,12 @@
     return pedir(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(cuerpo || {}) });
   }
   function conCodigo(e) { return e.message + (e.codigo ? ' (código ' + e.codigo + ')' : ''); }
+  /* El porcentaje en formato argentino: 1.5 -> «1,5» (el « %» lo pone quien lo muestra). */
+  function pctTexto(v) {
+    var n = parseFloat(String(v).replace(',', '.'));
+    if (!(n > 0)) return '';
+    return (Math.round(n * 100) / 100).toString().replace('.', ',');
+  }
   function aviso(id, texto) { var e = $(id); e.textContent = texto || ''; e.hidden = !texto; }
 
   // ---------------------------------------------------------------- bandeja
@@ -93,7 +100,7 @@
           h('td', { text: f.seccional || '—' }),
           h('td', null, verificacion(f.resultado)),
           h('td', null, chip(f.estado)),
-          h('td', null, h('button', { type: 'button', class: 'sec mini', text: 'Abrir',
+          h('td', null, h('button', { type: 'button', class: 'sec mini', text: 'Abrir', 'data-afa-abrir': String(f.id),
             on: { click: function (ev) { ev.stopPropagation(); abrir(f.id); } } })));
         cuerpo.append(tr);
       });
@@ -179,11 +186,8 @@
       bAceptar.addEventListener('click', function () {
         var sec = opciones.length > 1 ? $('afa-aceptar-sec').value : (opciones.length === 1 ? opciones[0].value : '');
         if (opciones.length > 1 && !sec) { aviso('afa-m-error', 'Elegí a qué seccional va la persona.'); return; }
-        bAceptar.disabled = true; bRechazar.disabled = true; aviso('afa-m-error', '');
-        postJson(BASE + '/' + d.id + '/aceptar', sec ? { seccional_id: parseInt(sec, 10) } : {}).then(function (r) {
-          resultado(r.mail_enviado ? 'Aceptada. Le mandamos el mail para que elija su clave.'
-            : 'Aceptada. No pudimos mandarle el mail' + (r.cuenta_existente ? ' (ya tenía cuenta: entra con su clave de siempre).' : ': usá «Reenviar el mail» más tarde.'));
-        }).catch(function (e) { aviso('afa-m-error', conCodigo(e)); bAceptar.disabled = false; bRechazar.disabled = false; });
+        aviso('afa-m-error', '');
+        confirmarAceptar(d, caja, sec);
       });
       bRechazar.addEventListener('click', function () { formRechazo(d, caja); });
       caja.append(h('div', { class: 'afa-dest' }, h('label', null, 'Seccional de destino ', elegir)), h('div', { class: 'afa-botones' }, bAceptar, bRechazar));
@@ -199,6 +203,28 @@
         h('p', { class: 'muted', text: 'Sirve solo si la persona todavía no eligió su clave; el enlace nuevo reemplaza al anterior.' }));
     }
     return caja;
+  }
+  /* Aceptar no se deshace (empadrona, manda el mail, borra las fotos): hay un
+     segundo paso DENTRO del modal, como el rechazo. */
+  function confirmarAceptar(d, caja, sec) {
+    vaciar(caja);
+    var bSi = h('button', { type: 'button', id: 'afa-aceptar-si', text: 'Sí, aceptar' });
+    var bVolver = h('button', { type: 'button', class: 'sec', text: 'Volver',
+      on: { click: function () { aviso('afa-m-error', ''); caja.replaceWith(acciones(d)); } } });
+    bSi.addEventListener('click', function () {
+      bSi.disabled = true; bVolver.disabled = true; aviso('afa-m-error', '');
+      postJson(BASE + '/' + d.id + '/aceptar', sec ? { seccional_id: parseInt(sec, 10) } : {}).then(function (r) {
+        var a = r.mail_enviado ? 'Afiliación aceptada. Le enviamos el mail a ' + (r.mail || 'su casilla') + ' para que elija su clave.'
+          : r.cuenta_existente ? 'Afiliación aceptada. Ya tenía cuenta: entra con su clave de siempre.'
+          : 'Afiliación aceptada. No pudimos mandarle el mail (el envío no está disponible o falló): usá «Reenviar el mail» más tarde.';
+        resultado(a);
+      }).catch(function (e) { aviso('afa-m-error', conCodigo(e)); bSi.disabled = false; bVolver.disabled = false; });
+    });
+    caja.append(h('div', { class: 'afa-confirma', role: 'alert' },
+      h('p', null, h('b', { text: '¿Aceptar esta afiliación? ' }),
+        'Se suma al padrón, se le envía el mail para elegir su clave y se borran las fotos. No se puede deshacer.')),
+      h('div', { class: 'afa-botones' }, bSi, bVolver));
+    bSi.focus();
   }
   function formRechazo(d, caja) {
     vaciar(caja);
@@ -219,7 +245,7 @@
   function resultado(texto) {
     aviso('afa-m-ok', texto);
     cargar();
-    pedir(BASE + '/' + est.abierta).then(dibujar).catch(function () {});
+    pedir(BASE + '/' + est.abierta).then(function (d) { dibujar(d); aviso('afa-m-ok', texto); $('afa-m-ok').scrollIntoView({ block: 'nearest' }); }).catch(function () {});
   }
   function dibujar(d) {
     var c = d.datos || {};
@@ -246,19 +272,47 @@
         ? h('img', { class: 'afa-firma', alt: 'Firma de la persona', src: BASE + '/' + d.id + '/firma' })
         : h('p', { class: 'muted', text: 'Esta solicitud no tiene firma.' })),
       seccion('Texto que aceptó', h('div', { class: 'afa-texto', text: d.disclaimer_texto || '—' }),
-        h('p', { class: 'muted', text: 'Cuota sindical aceptada: ' + (d.cuota_pct != null ? d.cuota_pct + ' %' : '—') })),
+        h('p', { class: 'muted', text: 'Cuota sindical aceptada: ' + (pctTexto(d.cuota_pct) ? pctTexto(d.cuota_pct) + ' %' : '—') })),
       acciones(d));
   }
+  /* Foco del modal: al abrir entra al título, Tab no sale mientras está abierto
+     y al cerrar vuelve al botón «Abrir» de la fila. */
+  var FOCO = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   function abrir(id) {
     est.abierta = id;
+    est.disparador = document.activeElement;
+    est.disparadorId = id;
     $('afa-overlay').classList.add('abierto');
+    var tit = $('afa-m-titulo'); tit.setAttribute('tabindex', '-1');
     vaciar($('afa-m-cuerpo')).append(document.createTextNode('Cargando…'));
+    setTimeout(function () { tit.focus(); }, 0);
     pedir(BASE + '/' + id).then(dibujar).catch(function (e) {
       vaciar($('afa-m-cuerpo')).append(h('div', { class: 'afa-msg msg err', role: 'alert', text: conCodigo(e) }));
     });
   }
-  function cerrar() { $('afa-overlay').classList.remove('abierto'); est.abierta = 0; }
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && $('afa-overlay').classList.contains('abierto')) cerrar(); });
+  function cerrar() {
+    var estabaAbierto = $('afa-overlay').classList.contains('abierto');
+    $('afa-overlay').classList.remove('abierto');
+    var id = est.disparadorId, previo = est.disparador;
+    est.abierta = 0;
+    if (!estabaAbierto) return;
+    var destino = previo && document.body.contains(previo) && previo.offsetParent ? previo
+      : (id ? document.querySelector('[data-afa-abrir="' + id + '"]') : null) || $('afa-q');
+    if (destino) destino.focus();
+  }
+  document.addEventListener('keydown', function (ev) {
+    var ov = $('afa-overlay');
+    if (!ov.classList.contains('abierto')) return;
+    if (ev.key === 'Escape') { cerrar(); return; }
+    if (ev.key !== 'Tab') return;
+    var caja = ov.querySelector('.modal-recibo');
+    var items = [].filter.call(caja.querySelectorAll(FOCO), function (e) { return e.offsetParent !== null; });
+    if (!items.length) { ev.preventDefault(); return; }
+    var primero = items[0], ultimo = items[items.length - 1], activo = document.activeElement;
+    if (!caja.contains(activo)) { ev.preventDefault(); primero.focus(); }
+    else if (ev.shiftKey && (activo === primero || activo === $('afa-m-titulo'))) { ev.preventDefault(); ultimo.focus(); }
+    else if (!ev.shiftKey && activo === ultimo) { ev.preventDefault(); primero.focus(); }
+  });
 
   // ---------------------------------------------------------------- subpestañas
   [].forEach.call(document.querySelectorAll('.afa-subtab'), function (b) {
@@ -270,11 +324,6 @@
   });
 
   // ---------------------------------------------------------------- configuración
-  function pctTexto(v) {
-    var n = parseFloat(String(v).replace(',', '.'));
-    if (!(n > 0)) return '';
-    return (Math.round(n * 100) / 100).toString().replace('.', ',');
-  }
   function previa() {
     var cuota = $('afa-cuota').value, pct = pctTexto(cuota);
     $('afa-cuota-aviso').hidden = !!pct;
@@ -296,16 +345,30 @@
       previa();
     }).catch(function (e) { aviso('afa-cfg-error', conCodigo(e)); });
   }
+  function limpiarCampos() {
+    ['cuota', 'meses', 'tope', 'texto'].forEach(function (k) { aviso('afa-e-' + k, ''); $('afa-' + k).classList.remove('malo'); });
+  }
   if (ES_SUPER) {
+    ['afa-cuota', 'afa-meses', 'afa-tope', 'afa-texto'].forEach(function (id) { $(id).addEventListener('input', limpiarCampos); });
     ['afa-cuota', 'afa-texto'].forEach(function (id) { $(id).addEventListener('input', previa); });
     $('afa-cfg').addEventListener('submit', function (ev) {
       ev.preventDefault();
-      aviso('afa-cfg-error', ''); aviso('afa-cfg-ok', '');
+      aviso('afa-cfg-error', ''); aviso('afa-cfg-ok', ''); limpiarCampos();
       var b = $('afa-guardar'); b.disabled = true;
       postJson(BASE + '/configuracion', { cuota_pct: $('afa-cuota').value.replace(',', '.') || '0', meses_recibo: $('afa-meses').value,
         tope_diario: $('afa-tope').value, disclaimer: $('afa-texto').value }).then(function () {
         aviso('afa-cfg-ok', 'Guardado.');
-      }).catch(function (e) { aviso('afa-cfg-error', conCodigo(e)); }).then(function () { b.disabled = false; });
+      }).catch(function (e) {
+        if (e.campos) {                   // un mensaje por campo, junto al campo
+          var ids = { cuota_pct: 'cuota', meses_recibo: 'meses', tope_diario: 'tope', disclaimer: 'texto' };
+          Object.keys(e.campos).forEach(function (k) {
+            if (!ids[k]) return;
+            aviso('afa-e-' + ids[k], e.campos[k]); $('afa-' + ids[k]).classList.add('malo');
+          });
+          var primero = Object.keys(e.campos).map(function (k) { return ids[k]; }).filter(Boolean)[0];
+          if (primero) $('afa-' + primero).focus();
+        } else aviso('afa-cfg-error', conCodigo(e));
+      }).then(function () { b.disabled = false; });
     });
   }
 

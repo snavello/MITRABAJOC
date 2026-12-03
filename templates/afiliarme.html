@@ -81,11 +81,11 @@
         <label class="ap-campo"><span>CUIL</span>
           <input type="text" name="cuil" inputmode="numeric" data-cuit="persona" placeholder="20-12345678-3" autocomplete="off" required></label>
         <div class="ap-dos">
-          <label class="ap-campo"><span>Nombre/s</span><input type="text" name="nombre" autocomplete="given-name" required></label>
-          <label class="ap-campo"><span>Apellido/s</span><input type="text" name="apellido" autocomplete="family-name" required></label>
+          <label class="ap-campo"><span>Nombre/s</span><input type="text" name="nombre" autocomplete="given-name" maxlength="80" required></label>
+          <label class="ap-campo"><span>Apellido/s</span><input type="text" name="apellido" autocomplete="family-name" maxlength="80" required></label>
         </div>
         <div class="ap-dos">
-          <label class="ap-campo"><span>DNI</span><input type="text" name="dni" inputmode="numeric" placeholder="12345678" required></label>
+          <label class="ap-campo"><span>DNI</span><input type="text" name="dni" inputmode="numeric" placeholder="12345678" maxlength="12" required></label>
           <label class="ap-campo"><span>Género (como figura en el DNI)</span>
             <select name="genero" required><option value="">Elegí</option><option value="M">Masculino (M)</option><option value="F">Femenino (F)</option></select></label>
         </div>
@@ -93,7 +93,7 @@
 
         <fieldset class="ap-grupo">
           <legend>Tu mail</legend>
-          <label class="ap-campo"><span>Mail</span><input type="email" name="mail" inputmode="email" autocomplete="email" placeholder="nombre@ejemplo.com" required></label>
+          <label class="ap-campo"><span>Mail</span><input type="email" name="mail" inputmode="email" autocomplete="email" placeholder="nombre@ejemplo.com" maxlength="120" required></label>
           <div id="ap-mail-canal" hidden>
             <button type="button" class="ap-btn suave" id="ap-mail-enviar">Enviarme un código</button>
             <div id="ap-mail-codigo" hidden>
@@ -115,9 +115,9 @@
               {% for p in provincias %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
             </select></label>
           <label class="ap-campo"><span>Localidad</span>
-            <input type="text" name="localidad" list="ap-localidades" placeholder="Rosario" autocomplete="off" required></label>
+            <input type="text" name="localidad" list="ap-localidades" placeholder="Rosario" autocomplete="off" maxlength="80" required></label>
           <datalist id="ap-localidades"></datalist>
-          <label class="ap-campo"><span>Teléfono <i>(opcional)</i></span><input type="tel" name="telefono" inputmode="tel" autocomplete="tel"></label>
+          <label class="ap-campo"><span>Teléfono <i>(opcional)</i></span><input type="tel" name="telefono" inputmode="tel" autocomplete="tel" maxlength="30"></label>
         </fieldset>
       </form>
       <p class="ap-error" id="ap-error-datos" role="alert" hidden></p>

@@ -17,7 +17,7 @@
       <h1>Elegí tu clave</h1>
       <p class="bajada">Ya sos parte de {{ sindicato }}. Elegí una clave para entrar a la app: al menos {{ clave_minima }} caracteres.</p>
       <div class="error" id="ac-error" role="alert" hidden></div>
-      <form id="ac-f" autocomplete="off">
+      <form id="ac-f" autocomplete="off" novalidate>
         <input type="hidden" id="ac-t" value="{{ token }}">
         <label for="ac-clave">Clave nueva</label>
         <input type="password" id="ac-clave" minlength="{{ clave_minima }}" autocomplete="new-password" required>

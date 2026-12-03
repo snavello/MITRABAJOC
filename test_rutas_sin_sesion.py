@@ -112,6 +112,7 @@ PUBLICAS = {
     ("GET", "/afiliarme"): "la página de quien se afilia: sin pase muestra «pedile el QR a tu delegado» y ningún formulario",
     ("GET", "/afiliarme/clave"): "pantalla de elegir la clave: sin enlace firmado vigente dice que no sirve y no muestra el formulario",
     ("GET", "/afiliarme/{token:tokenafil}"): "entrada por el QR del delegado: sin código vigente redirige con ?e=qr",
+    ("POST", "/api/afiliarme/datos"): "valida los datos del paso 1: pide el pase de 60 minutos (403 sin él), no gasta ni guarda nada",
     ("GET", "/api/afiliarme/clave"): "¿sirve el enlace del mail? solo dice sí o no",
     ("POST", "/afiliarme/clave"): "elegir la clave con el enlace firmado del mail (410 si no sirve)",
     # Eventos (PLAN_EVENTOS.md): la Fiesta generalizada por sindicato. Mismas

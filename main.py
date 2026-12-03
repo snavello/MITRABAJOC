@@ -13226,6 +13226,75 @@ async def _imagen_afiliacion(archivo, tope: int, que: str, pdf: bool = True):
             _MIME_DE_TIPO[tipo])
 
 
+def _afil_validar_declaracion(ctx: dict, campos: dict, mail_token: str) -> tuple:
+    """LA validación de lo que la persona declara en el paso de datos: la usan
+    `/api/afiliarme/datos` (sin gastar ni guardar nada) y `/api/afiliarme/verificar`
+    (antes de la primera llamada paga), así no pueden diferir. Devuelve
+    (limpios, mail, mail_confirmado, domicilio, errores): `errores` es
+    {campo: mensaje} y quien llama contesta `_afil_422(errores)` si no está
+    vacío. El CUIL con módulo 11 es E-IDENT-01 y un mail sin
+    confirmar (con el canal prendido) E-AFIL-13."""
+    limpios, errs = afiliacion.validar_datos(campos, fechas.hoy_texto())
+    if _cuil_mal(limpios["cuil"]):
+        raise ErrorApp("E-IDENT-01")
+    mail = str(campos.get("mail") or "").strip().lower()
+    if not correo.destino_valido(mail):
+        errs["mail"] = "El mail no parece válido."
+    elif len(mail) > afiliacion.TOPES_TEXTO["mail"]:
+        errs["mail"] = "El mail es demasiado largo (hasta %d caracteres)." % afiliacion.TOPES_TEXTO["mail"]
+    confirmado = False
+    if correo.habilitado() and not errs.get("mail"):
+        prueba = auth.leer_paso(mail_token, afiliacion.PROPOSITO_MAIL_OK)
+        if not prueba or prueba.get("mail") != mail or prueba.get("d") != ctx["delegado_id"]:
+            raise ErrorApp("E-AFIL-13")
+        confirmado = True
+    domicilio, errs_dom = afiliacion.validar_domicilio(campos.get("provincia"), campos.get("localidad"))
+    errs.update(errs_dom)
+    for faltante in geo.faltan_campos(domicilio):
+        errs.setdefault(faltante, "Completá %s." % faltante.lower())
+    return limpios, mail, confirmado, domicilio, errs
+
+
+def _afil_422(errs: dict) -> JSONResponse:
+    cuerpo = errores.cuerpo("E-AFIL-08")
+    cuerpo["campos"] = errs
+    return JSONResponse(status_code=422, content=cuerpo)
+
+
+def _afil_exigir_libre(ctx: dict, cuil: str) -> None:
+    """409 si el CUIL ya está afiliado a este sindicato (E-AFIL-02) o ya tiene
+    una solicitud abierta (E-AFIL-03)."""
+    with db.get_session() as s:
+        ya = db.afil_ya_afiliado_o_pendiente(s, ctx["sid"], cuil)
+    if ya == "afiliado":
+        raise ErrorApp("E-AFIL-02")
+    if ya == "pendiente":
+        raise ErrorApp("E-AFIL-03")
+
+
+@app.post("/api/afiliarme/datos")
+def api_afiliarme_datos(request: Request, payload: dict = Body(...)):
+    """Valida los datos del paso 1 sin gastar ni guardar nada: la misma
+    validación que `/verificar` (`_afil_validar_declaracion`) más «ya estás
+    afiliado» y «ya tenés una solicitud». Pide el pase vigente. Contestar que un
+    CUIL ya está afiliado o tiene solicitud sirve para averiguar CUIL, así que
+    cada una de esas respuestas cuenta para el freno por IP de la afiliación."""
+    ctx = _afil_contexto(request)
+    if _login_bloqueado(request, _intentos_afiliacion):
+        raise ErrorApp("E-AFIL-15")
+    campos = {c: payload.get(c) for c in ("cuil", "dni", "nombre", "apellido", "nacimiento", "genero",
+                                           "telefono", "mail", "provincia", "localidad")}
+    limpios, _mail, _conf, _dom, errs = _afil_validar_declaracion(ctx, campos, str(payload.get("mail_token") or ""))
+    if errs:
+        return _afil_422(errs)
+    try:
+        _afil_exigir_libre(ctx, limpios["cuil"])
+    except ErrorApp:
+        _login_fallo(request, _intentos_afiliacion)
+        raise
+    return {"ok": True}
+
+
 @app.post("/api/afiliarme/verificar")
 async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(None), frente: UploadFile = File(None),
                                   dorso: UploadFile = File(None), recibo: UploadFile = File(None),
@@ -13242,27 +13311,12 @@ async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(No
     cfg = ctx["cfg"]
     if not cfg["texto"] or not identidad.configurado():
         raise ErrorApp("E-AFIL-12")
-    limpios, errs = afiliacion.validar_datos({"cuil": cuil, "dni": dni, "nombre": nombre, "apellido": apellido,
-                                              "nacimiento": nacimiento, "genero": genero, "telefono": telefono})
-    if _cuil_mal(limpios["cuil"]):
-        raise ErrorApp("E-IDENT-01")
-    mail = (mail or "").strip().lower()
-    if not correo.destino_valido(mail):
-        errs["mail"] = "El mail no parece válido."
-    confirmado = False
-    if correo.habilitado() and not errs.get("mail"):
-        prueba = auth.leer_paso(mail_token, afiliacion.PROPOSITO_MAIL_OK)
-        if not prueba or prueba.get("mail") != mail or prueba.get("d") != ctx["delegado_id"]:
-            raise ErrorApp("E-AFIL-13")
-        confirmado = True
-    domicilio, errs_dom = afiliacion.validar_domicilio(provincia, localidad)
-    errs.update(errs_dom)
-    for faltante in geo.faltan_campos(domicilio):
-        errs.setdefault(faltante, "Completá %s." % faltante.lower())
+    limpios, mail, confirmado, domicilio, errs = _afil_validar_declaracion(ctx, {
+        "cuil": cuil, "dni": dni, "nombre": nombre, "apellido": apellido, "nacimiento": nacimiento,
+        "genero": genero, "telefono": telefono, "mail": mail, "provincia": provincia, "localidad": localidad},
+        mail_token)
     if errs:
-        cuerpo = errores.cuerpo("E-AFIL-08")
-        cuerpo["campos"] = errs
-        return JSONResponse(status_code=422, content=cuerpo)
+        return _afil_422(errs)
     declarado = {**limpios, "mail": mail}
     img_selfie = await _imagen_afiliacion(selfie, identidad.TOPE_CARA_BYTES, "La selfie", pdf=False)
     img_frente = await _imagen_afiliacion(frente, identidad.TOPE_DOCUMENTO_BYTES, "El frente del DNI")
@@ -13278,12 +13332,7 @@ async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(No
         if im is not None:
             datos_g, mime_g, _n = _adjunto_achicado(im[1], im[2], im[0])
             guardables[tipo] = (datos_g, mime_g)
-    with db.get_session() as s:
-        ya = db.afil_ya_afiliado_o_pendiente(s, ctx["sid"], limpios["cuil"])
-    if ya == "afiliado":
-        raise ErrorApp("E-AFIL-02")
-    if ya == "pendiente":
-        raise ErrorApp("E-AFIL-03")
+    _afil_exigir_libre(ctx, limpios["cuil"])
     if identidad.intentos_usados(limpios["cuil"]) >= identidad.tope_intentos():
         raise ErrorApp("E-AFIL-15")
 
@@ -13516,15 +13565,37 @@ def admin_afiliaciones_configuracion(request: Request):
 def admin_afiliaciones_configuracion_guardar(request: Request, payload: dict = Body(...)):
     sid = _afil_sid_modulo(request)
     _exigir_super_admin(request)
+    errs = {}
+    pct = meses = tope = 0
     try:
         pct = float(str(payload.get("cuota_pct") if payload.get("cuota_pct") is not None else 0).replace(",", "."))
-        meses = int(payload.get("meses_recibo") or afiliacion.MESES_RECIBO_DEFECTO)
-        tope = int(payload.get("tope_diario") or afiliacion.TOPE_DIARIO_DEFECTO)
+        if not 0 <= pct <= 100:
+            raise ValueError
     except (TypeError, ValueError):
-        raise ErrorApp("E-AFIL-08", "Revisá los números.")
+        errs["cuota_pct"] = "Escribí un porcentaje entre 0 y 100, por ejemplo 2 o 1,5."
+    try:
+        meses = int(payload.get("meses_recibo") or afiliacion.MESES_RECIBO_DEFECTO)
+        if not 1 <= meses <= 36:
+            raise ValueError
+    except (TypeError, ValueError):
+        errs["meses_recibo"] = "Escribí un número de meses entre 1 y 36."
+    try:
+        tope = int(payload.get("tope_diario") or afiliacion.TOPE_DIARIO_DEFECTO)
+        if not 1 <= tope <= 500:
+            raise ValueError
+    except (TypeError, ValueError):
+        errs["tope_diario"] = "Escribí un tope entre 1 y 500."
     texto = str(payload.get("disclaimer") or "").strip()
-    if not 0 <= pct <= 100 or not 1 <= meses <= 36 or not 1 <= tope <= 500 or len(texto) > afiliacion.TOPE_DISCLAIMER:
-        raise ErrorApp("E-AFIL-08", "Revisá el porcentaje (0 a 100), los meses (1 a 36), el tope (1 a 500) y el largo del texto.")
+    if len(texto) > afiliacion.TOPE_DISCLAIMER:
+        errs["disclaimer"] = "El texto es demasiado largo (hasta %d caracteres)." % afiliacion.TOPE_DISCLAIMER
+    sin_marcador = bool(texto) and "{porcentaje}" not in texto and not errs.get("disclaimer")
+    if sin_marcador:
+        errs["disclaimer"] = ("El texto tiene que incluir {porcentaje}: ahí va la cuota que la persona acepta.")
+    if errs:
+        # Un solo mensaje por campo; el JSON lleva `campos` para ponerlo junto al campo.
+        solo_marcador = sin_marcador and set(errs) == {"disclaimer"}
+        return JSONResponse(status_code=400 if solo_marcador else 422,
+                            content={"detail": " ".join(errs.values()), "codigo": "E-AFIL-08", "campos": errs})
     with db.get_session() as s:
         sind = s.get(Sindicato, sid)
         sind.afiliacion_cuota_pct = pct
@@ -13614,7 +13685,8 @@ def admin_afiliacion_aceptar(request: Request, solicitud_id: int, payload: dict 
         existente = res["cuenta_existente"]
         s.commit()
     enviado = _afil_mandar_aceptada(request, sid, solicitud_id, mail, nombre_sind, existente)
-    return {"ok": True, "estado": "aceptada", "mail_enviado": enviado, "cuenta_existente": existente}
+    return {"ok": True, "estado": "aceptada", "mail_enviado": enviado, "cuenta_existente": existente,
+            "mail": correo.pista(mail) if mail else ""}
 
 
 @app.post("/admin/afiliaciones/{solicitud_id}/rechazar")

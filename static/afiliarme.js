@@ -28,6 +28,8 @@
   var mail = { confirmado: false, mail: '', token: '', tokenCodigo: '', cooldown: null };
   var ocupado = false, corrigiendo = false, solicitud = '', cronometro = null;
   var actual = 'datos';
+  var enviada = false;                  // la solicitud ya se mandó: recargar muestra la pantalla final
+  var CLAVE_ENVIADA = 'afiliarme_enviada';
   var secciones = {};
   [].forEach.call(document.querySelectorAll('[data-paso]'), function (s) { secciones[s.dataset.paso] = s; });
   var form = $('ap-form-datos');
@@ -51,6 +53,17 @@
   function poner(caja, hijos) { caja.replaceChildren.apply(caja, [].concat.apply([], hijos).filter(Boolean)); }
   function mostrarError(id, texto) { var e = $(id); e.textContent = texto || ''; e.hidden = !texto; }
   function subir() { window.scrollTo({ top: 0, behavior: 'auto' }); }
+  /* Un mensaje debajo del campo (se crea la primera vez). */
+  function errorCampo(n, texto) {
+    var c = campo(n), caja = c.closest('label') || c.parentNode;
+    var e = caja.querySelector('.ap-error-campo');
+    if (!texto) { if (e) e.remove(); c.classList.remove('malo'); c.removeAttribute('aria-invalid'); return; }
+    if (!e) { e = el('small', { className: 'ap-error-campo', role: 'alert' }); caja.append(e); }
+    e.textContent = texto; c.classList.add('malo'); c.setAttribute('aria-invalid', 'true');
+  }
+  function limpiarErroresCampo() {
+    [].forEach.call(form.elements, function (x) { if (x.name) errorCampo(x.name, ''); });
+  }
 
   /* Como pedirJson de /app: un 502 de Render trae HTML y nunca se lee a pelo
      con r.json(). Devuelve el JSON o lanza un Error con `.codigo` y, si el
@@ -248,6 +261,24 @@
     return d.length === 11;
   }
   function campo(n) { return form.elements[n]; }
+  var DOS_FECHA = /^(\d{4})-(\d{2})-(\d{2})$/;
+  function hoyLocal() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  /* Lo obvio, en el navegador y apenas se sale del campo; el servidor decide igual. */
+  function errorLocal(n) {
+    var v = campo(n).value.trim();
+    if (!v) return '';
+    if (n === 'dni') { var d = v.replace(/\D/g, ''); return d.length >= 7 && d.length <= 8 ? '' : 'El DNI tiene 7 u 8 números.'; }
+    if (n === 'mail') return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? '' : 'El mail no parece válido: revisalo.';
+    if (n === 'nacimiento') {
+      if (!DOS_FECHA.test(v)) return 'Elegí tu fecha de nacimiento en el calendario.';
+      if (v > hoyLocal()) return 'La fecha de nacimiento no puede ser futura: revisala.';
+      if (v < '1900-01-01') return 'Revisá la fecha de nacimiento.';
+    }
+    return '';
+  }
   function datosCompletos() {
     return ['cuil', 'nombre', 'apellido', 'dni', 'genero', 'nacimiento', 'mail', 'provincia', 'localidad']
       .every(function (n) { return campo(n).value.trim(); });
@@ -267,8 +298,13 @@
     bS.textContent = actual === 'recibo' ? 'Verificar →'
       : actual === 'datos' && corrigiendo && listas ? 'Volver a verificar →' : 'Siguiente →';
   }
-  function mostrar(clave) {
+  /* Cada paso entra al historial: Atrás del navegador vuelve al paso anterior en vez
+     de sacar a la persona de la página. */
+  function mostrar(clave, desdeHistorial) {
     actual = clave;
+    if (!desdeHistorial && !(history.state && history.state.ap === clave)) {
+      try { history.pushState({ ap: clave }, ''); } catch (e) { /* sin historial: no pasa nada */ }
+    }
     Object.keys(secciones).forEach(function (k) { secciones[k].hidden = k !== clave; });
     var i = PASOS.map(function (p) { return p.clave; }).indexOf(clave);
     var enPasos = ['datos', 'dni', 'selfie', 'recibo'].indexOf(clave) >= 0;
@@ -288,10 +324,16 @@
     Object.keys(capturadores).forEach(function (k) { capturadores[k].apagar(); });
     mostrar(clave);
   }
+  function marcarCampos(campos) {
+    var primero = null;
+    Object.keys(campos).forEach(function (n) {
+      if (campo(n)) { errorCampo(n, campos[n]); primero = primero || campo(n); }
+    });
+    if (primero) primero.focus();
+  }
   function siguiente() {
     if (actual === 'datos') {
-      mostrarError('ap-error-datos', '');
-      [].forEach.call(form.elements, function (e) { e.classList.remove('malo'); });
+      mostrarError('ap-error-datos', ''); limpiarErroresCampo();
       var faltan = ['cuil', 'nombre', 'apellido', 'dni', 'genero', 'nacimiento', 'mail', 'provincia', 'localidad']
         .filter(function (n) { return !campo(n).value.trim(); });
       if (faltan.length) {
@@ -301,16 +343,52 @@
       if (!cuilValido(campo('cuil').value)) {
         campo('cuil').classList.add('malo'); mostrarError('ap-error-datos', 'El CUIL no es válido: revisá los 11 números.'); campo('cuil').focus(); return;
       }
+      var locales = {};
+      ['dni', 'mail', 'nacimiento'].forEach(function (n) { var m = errorLocal(n); if (m) locales[n] = m; });
+      if (Object.keys(locales).length) { marcarCampos(locales); return; }
       if (!mailAlDia()) {
         mostrarError('ap-mail-error', 'Confirmá tu mail con el código que te mandamos para seguir.'); campo('mail').focus(); return;
       }
-      if (corrigiendo && foto.frente && foto.selfie && foto.recibo) { verificar(); return; }
-      ir('dni'); return;
+      // El servidor mira lo mismo que mirará al verificar (y si ya estás afiliado) sin gastar nada.
+      var bS = $('ap-siguiente'); bS.disabled = true;
+      var cuerpo = {};
+      ['cuil', 'dni', 'nombre', 'apellido', 'nacimiento', 'genero', 'mail', 'telefono', 'provincia', 'localidad']
+        .forEach(function (n) { cuerpo[n] = campo(n).value.trim(); });
+      cuerpo.mail_token = mail.token || '';
+      postJson(API + '/datos', cuerpo).then(function () {
+        bS.disabled = false;
+        if (corrigiendo && foto.frente && foto.selfie && foto.recibo) { verificar(); return; }
+        ir('dni');
+      }).catch(function (e) {
+        bS.disabled = false;
+        if (e.campos) { marcarCampos(e.campos); return; }
+        if (e.codigo === 'E-AFIL-13') { mostrarError('ap-mail-error', e.message); campo('mail').focus(); return; }
+        mostrarError('ap-error-datos', conCodigo(e));
+      });
+      return;
     }
     if (actual === 'dni') { ir('selfie'); return; }
     if (actual === 'selfie') { ir('recibo'); return; }
     if (actual === 'recibo') { verificar(); }
   }
+  var DE_PASOS = ['datos', 'dni', 'selfie', 'recibo'];
+  window.addEventListener('popstate', function (ev) {
+    var destino = ev.state && ev.state.ap;
+    if (!destino) return;
+    // Mientras se verifica o después de enviar, Atrás no mueve nada: se vuelve a poner el paso actual.
+    if (ocupado || enviada || actual === 'fin') { try { history.pushState({ ap: actual }, ''); } catch (e) {} return; }
+    if (destino === 'proceso' && !$('ap-proceso').children.length) destino = 'recibo';
+    if (destino === 'firma' && !solicitud) destino = 'recibo';
+    if (destino === 'fin') destino = actual;
+    Object.keys(capturadores).forEach(function (k) { capturadores[k].apagar(); });
+    mostrar(destino, true);
+  });
+  window.addEventListener('beforeunload', function (ev) {
+    if (enviada) return;
+    var hay = foto.frente || foto.dorso || foto.selfie || foto.recibo ||
+      [].some.call(form.elements, function (x) { return x.name && x.value && x.tagName !== 'BUTTON'; });
+    if (hay) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+  });
   function atras() {
     var orden = ['datos', 'dni', 'selfie', 'recibo'], i = orden.indexOf(actual);
     if (i > 0) ir(orden[i - 1]);
@@ -449,9 +527,8 @@
   function finalizarError(e) {
     pararCronometro(); ocupado = false;
     if (e.campos) {                     // datos mal cargados: se vuelve al formulario con lo marcado
-      mostrar('datos');
-      Object.keys(e.campos).forEach(function (n) { if (campo(n)) campo(n).classList.add('malo'); });
-      mostrarError('ap-error-datos', Object.keys(e.campos).map(function (n) { return e.campos[n]; }).join(' '));
+      mostrar('datos'); limpiarErroresCampo();
+      marcarCampos(e.campos);
       corrigiendo = true; return;
     }
     var caja = $('ap-proceso'), aro = nuevoAro();
@@ -537,6 +614,8 @@
     });
   });
   function final(d) {
+    enviada = true;
+    try { sessionStorage.setItem(CLAVE_ENVIADA, String(Date.now())); } catch (e) { /* sin almacenamiento: se pierde solo la marca */ }
     mostrar('fin');
     var caja = $('ap-fin'), aro = nuevoAro();
     aro.className = 'ap-aro ok';
@@ -577,11 +656,14 @@
     $('ap-mail-confirmar').addEventListener('click', confirmarCodigo);
     form.addEventListener('submit', function (ev) { ev.preventDefault(); });
     form.addEventListener('input', function (ev) {
-      ev.target.classList.remove('malo'); mostrarError('ap-error-datos', '');
+      if (ev.target.name) errorCampo(ev.target.name, ''); ev.target.classList.remove('malo'); mostrarError('ap-error-datos', '');
       if (ev.target.name === 'mail') {
         if (mail.confirmado && mail.mail !== ev.target.value.trim().toLowerCase()) resetMail();
         mostrarError('ap-mail-error', '');
       }
+    });
+    ['dni', 'mail', 'nacimiento'].forEach(function (n) {
+      campo(n).addEventListener('change', function () { var m = errorLocal(n); if (m) errorCampo(n, m); });
     });
     campo('cuil').addEventListener('blur', function () {      // el DNI sale del medio del CUIL
       var d = campo('cuil').value.replace(/\D/g, '');
@@ -590,7 +672,13 @@
     var espera = null;
     campo('localidad').addEventListener('input', function () { clearTimeout(espera); espera = setTimeout(sugerirLocalidades, 300); });
     window.addEventListener('pagehide', function () { Object.keys(capturadores).forEach(function (k) { capturadores[k].apagar(); }); });
-    mostrar('datos');
+    var marca = 0;
+    try { marca = parseInt(sessionStorage.getItem(CLAVE_ENVIADA) || '0', 10) || 0; } catch (e) { marca = 0; }
+    try { history.replaceState({ ap: 'datos' }, ''); } catch (e) {}
+    if (marca && Date.now() - marca < (estado.pase_minutos || 60) * 60000) {   // ya la envió: no se le muestra el formulario vacío
+      final({ mensaje: 'Tu solicitud ya fue enviada. Te vamos a avisar por mail cuando el sindicato la revise.' }); return;
+    }
+    mostrar('datos', true);
   }
   pedir(API + '/estado').then(iniciar).catch(function (e) {
     $('ap-cargando').hidden = true;

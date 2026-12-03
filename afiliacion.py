@@ -113,8 +113,9 @@ def chequear_recibo(recibo: dict, declarado: dict, hoy_texto: str, meses_max: in
     elif meses > meses_max:
         sumar("antiguedad", False, "El recibo tiene más de %s." % texto_antiguedad(meses_max))
     else:
-        sumar("antiguedad", True, "El recibo tiene %d mes(es): está dentro de los %s permitidos."
-              % (meses, texto_antiguedad(meses_max)))
+        sumar("antiguedad", True, "%s: está dentro de los %s permitidos."
+              % (("El recibo es de este mes" if meses == 0 else "El recibo tiene 1 mes" if meses == 1
+                  else "El recibo tiene %d meses" % meses), texto_antiguedad(meses_max)))
 
     alerta = recibo.get("alerta_adulteracion") or {}
     if alerta.get("detectada"):
@@ -328,30 +329,72 @@ def validar_domicilio(provincia, localidad) -> tuple:
     return dom, errs
 
 
-def validar_datos(datos: dict) -> tuple:
+EDAD_MINIMA = 16             # menos que eso no se afilia por este medio
+EDAD_MAXIMA = 100            # más que eso es casi seguro un error de tipeo
+TOPES_TEXTO = {"nombre": 80, "apellido": 80, "telefono": 30, "mail": 120}
+
+
+def edad_en_anios(nacimiento: str, hoy_texto: str):
+    """Años cumplidos a `hoy_texto` (ambos AAAA-MM-DD); None si no se entiende."""
+    n = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", str(nacimiento or ""))
+    h = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", str(hoy_texto or ""))
+    if not n or not h:
+        return None
+    ny, nm, nd = (int(x) for x in n.groups())
+    hy, hm, hd = (int(x) for x in h.groups())
+    return hy - ny - (1 if (hm, hd) < (nm, nd) else 0)
+
+
+def error_de_nacimiento(nacimiento: str, hoy_texto: str) -> str:
+    """El mensaje de una fecha de nacimiento que no sirve, o "" si sirve. Se
+    dice qué corregir: nunca se manda a «consultar» algo que la persona puede
+    arreglar sola."""
+    if not nacimiento:
+        return "Elegí tu fecha de nacimiento en el calendario."
+    if nacimiento < "1900-01-01":
+        return "Revisá la fecha de nacimiento."
+    if hoy_texto and nacimiento > hoy_texto:
+        return "La fecha de nacimiento no puede ser futura: revisala."
+    edad = edad_en_anios(nacimiento, hoy_texto)
+    if edad is None:
+        return ""
+    if edad < EDAD_MINIMA:
+        return "Para afiliarte tenés que tener al menos %d años." % EDAD_MINIMA
+    if edad > EDAD_MAXIMA:
+        return "Revisá la fecha de nacimiento."
+    return ""
+
+
+def validar_datos(datos: dict, hoy_texto: str = "") -> tuple:
     """Normaliza y valida lo que la persona declara. Devuelve (limpios, errores):
     `errores` es {campo: mensaje} (vacío si todo está bien). No mira el CUIL (el
     verificador lo pone quien lo recibe), ni el mail (`correo.destino_valido`),
-    ni provincia y localidad (`geo.faltan_campos`)."""
+    ni provincia y localidad (`geo.faltan_campos`). `hoy_texto` (AAAA-MM-DD,
+    hora de Buenos Aires) lo pone quien llama: este módulo no lee el reloj.
+    Sin él no se controla la edad. Un texto que pasa el tope se RECHAZA."""
     errores = {}
+    juntos = {c: " ".join(str(datos.get(c) or "").split()) for c in ("nombre", "apellido", "telefono")}
     limpios = {
         "cuil": cuit.normalizar(datos.get("cuil")),
         "dni": identidad.solo_digitos(datos.get("dni")),
-        "nombre": " ".join(str(datos.get("nombre") or "").split())[:100],
-        "apellido": " ".join(str(datos.get("apellido") or "").split())[:100],
+        "nombre": juntos["nombre"],
+        "apellido": juntos["apellido"],
         "nacimiento": identidad.fecha_iso(datos.get("nacimiento")),
         "genero": str(datos.get("genero") or "").strip().upper(),
-        "telefono": " ".join(str(datos.get("telefono") or "").split())[:40],
+        "telefono": juntos["telefono"],
     }
     for clave in ("nombre", "apellido", "telefono"):
         if tiene_control(datos.get(clave)):
             errores[clave] = "Hay caracteres que no se pueden usar."
+        elif len(limpios[clave]) > TOPES_TEXTO[clave]:
+            errores[clave] = "Es demasiado largo (hasta %d caracteres)." % TOPES_TEXTO[clave]
     if not (identidad.palabras(limpios["nombre"]) and identidad.palabras(limpios["apellido"])):
         errores.setdefault("nombre", "Escribí tu nombre y tu apellido.")
     if not 7 <= len(limpios["dni"]) <= 8:
         errores["dni"] = "El DNI tiene 7 u 8 números."
-    if not limpios["nacimiento"]:
-        errores["nacimiento"] = "Elegí tu fecha de nacimiento en el calendario."
+    msj = error_de_nacimiento(limpios["nacimiento"], hoy_texto)
+    if msj:
+        errores["nacimiento"] = msj
     if limpios["genero"] not in identidad.GENEROS:
         errores["genero"] = "Elegí tu género (M o F)."
     if limpios["telefono"] and len(identidad.solo_digitos(limpios["telefono"])) < 6:

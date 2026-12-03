@@ -699,7 +699,7 @@ PUERTAS = {
     "plataforma_alta_usuario", "plataforma_completar_guardar", "trabajador_registro",
     "empresa_registro", "trabajador_registro_iniciar", "empresa_registro_iniciar",
     # Afiliación en línea por delegado: el CUIL nace en la solicitud.
-    "api_afiliarme_verificar",
+    "api_afiliarme_verificar", "api_afiliarme_datos",
 }
 # Rutas que REFERENCIAN un número que ya existe: se busca tal cual, SIN verificador.
 REFERENCIAS = {
@@ -720,7 +720,8 @@ REFERENCIAS = {
 # de plataforma ("jperez").
 NO_ES_NUMERO = {"plataforma_usuarios_crear"}
 
-LLAMAN_AL_VERIFICADOR = {"_cuil_mal", "_cuit_mal", "_cuit_empresa_mal"}
+# `_afil_validar_declaracion` es el paso común de la afiliación en línea (datos y verificar): llama a `_cuil_mal`.
+LLAMAN_AL_VERIFICADOR = {"_cuil_mal", "_cuit_mal", "_cuit_empresa_mal", "_afil_validar_declaracion"}
 
 
 def _rutas_post_de_main():
