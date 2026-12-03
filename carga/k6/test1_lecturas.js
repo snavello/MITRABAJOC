@@ -5,7 +5,7 @@
 // porqué de "mis aportes"/"credencial" no siendo páginas propias.
 //
 // Uso:
-//   BASE_URL=https://mitrabajo-pruebas.onrender.com k6 run \
+//   BASE_URL=https://pruebas.micolmena.com.ar k6 run \
 //     --out json=log/test1_lecturas.json carga/k6/test1_lecturas.js
 //
 // Corta el escalón (no todo el test, k6 no aborta un escalón puntual) si el
@@ -17,7 +17,7 @@ import { check, sleep } from 'k6';
 import { Rate } from 'k6/metrics';
 import { SharedArray } from 'k6/data';
 
-const BASE_URL = (__ENV.BASE_URL || 'https://mitrabajo-pruebas.onrender.com').replace(/\/$/, '');
+const BASE_URL = (__ENV.BASE_URL || 'https://pruebas.micolmena.com.ar').replace(/\/$/, '');
 const errores = new Rate('errores_app');
 
 const usuarios = new SharedArray('usuarios', function () {

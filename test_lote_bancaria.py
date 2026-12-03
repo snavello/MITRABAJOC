@@ -222,6 +222,11 @@ def test_probar_lote_se_niega_contra_la_demo():
         P.main(["--base-url", "https://mitrabajo.onrender.com", "--etiqueta", "x"])
 
 
+def test_probar_lote_se_niega_contra_la_demo_en_su_dominio_propio():
+    with pytest.raises(SystemExit):
+        P.main(["--base-url", "https://demo.micolmena.com.ar", "--etiqueta", "x"])
+
+
 def test_costo_estimado_sale_del_catalogo():
     assert P.costo_estimado(100, "claude-sonnet-5-5") > P.costo_estimado(100, "claude-haiku-5-5") > 0
     assert P.costo_estimado(100, "modelo-que-no-existe") is None
@@ -287,6 +292,13 @@ def test_alta_por_panel_se_niega_contra_la_demo():
     import alta_por_panel as AP
     with pytest.raises(SystemExit):
         AP.main(["--base-url", "https://mitrabajo.onrender.com", "--admin-clave", "x",
+                 "--azar", "1", "--semilla", "1"])
+
+
+def test_alta_por_panel_se_niega_contra_la_demo_en_su_dominio_propio():
+    import alta_por_panel as AP
+    with pytest.raises(SystemExit):
+        AP.main(["--base-url", "https://demo.micolmena.com.ar", "--admin-clave", "x",
                  "--azar", "1", "--semilla", "1"])
 
 

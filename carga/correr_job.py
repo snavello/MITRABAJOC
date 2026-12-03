@@ -37,8 +37,8 @@ import render_admin
 import fechas
 
 BASE_URL = (os.getenv("RENDER_EXTERNAL_URL")
-            or {"pruebas": "https://mitrabajo-pruebas.onrender.com",
-                "demo": "https://mitrabajo.onrender.com"}.get(os.getenv("ENTORNO", ""), "")).rstrip("/")
+            or {"pruebas": "https://pruebas.micolmena.com.ar",
+                "demo": "https://demo.micolmena.com.ar"}.get(os.getenv("ENTORNO", ""), "")).rstrip("/")
 
 
 def percentil(valores, p):

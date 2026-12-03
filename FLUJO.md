@@ -10,13 +10,13 @@ cambio: dónde nace, dónde se ve primero, y cómo llega a la demo.
 | Dónde | Qué corre | Quién lo ve | Cómo cambia |
 |-------|-----------|-------------|-------------|
 | **Tu PC** | tu rama, tu Postgres de Docker | vos | cada vez que guardás |
-| **Pruebas** — mitrabajo-pruebas.onrender.com | la rama `main` | el equipo | **solo** con un push a `main` |
-| **Demo** — mitrabajo.onrender.com | la rama `demo` | sindicatos e inversor | **solo** corriendo `promover_demo.py` |
+| **Pruebas** — pruebas.micolmena.com.ar | la rama `main` | el equipo | **solo** con un push a `main` |
+| **Demo** — demo.micolmena.com.ar | la rama `demo` | sindicatos e inversor | **solo** corriendo `promover_demo.py` |
 
 Cada uno tiene su propia base de datos. Nada de lo que hagas en Pruebas
 puede tocar la demo.
 
-Para no equivocarse de entorno: **mitrabajo-pruebas.onrender.com/entornos**
+Para no equivocarse de entorno: **pruebas.micolmena.com.ar/entornos**
 lista los 8 logins (Trabajador, Sindicato, Empresa y Plataforma, en Pruebas
 y en Demo) con la versión que corre en cada uno. Solo existe en Pruebas.
 La página pide un PIN de ocho dígitos una vez por dispositivo (`PIN_ENTORNOS`).

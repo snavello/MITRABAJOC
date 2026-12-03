@@ -222,7 +222,7 @@ const NODOS = [
   // --- personas y perímetro
   {id:"usuarios", z:"usu", x:50, y:200, w:160, h:140, ico:"i-personas", k:"usuarios", t:"Afiliados", s:["sindicatos · empresas", "plataforma", "PWA instalable, recibe push"],
    plays:[{id:"recibo", titulo:"Un recibo, de punta a punta"}, {id:"error", titulo:"Un error o una anomalía"}],
-   ficha:{notas:["Entran hoy directo por HTTPS a *.onrender.com, sin perímetro propio.","La afiliación sindical es dato sensible por ley (Ley 25.326): Colm3na es encargado del tratamiento.","Sesión por inactividad de 15 min, cookie separada por rol, identidad firmada en el token."]}},
+   ficha:{notas:["Entran por HTTPS al dominio propio de cada entorno, detrás de Cloudflare.","La afiliación sindical es dato sensible por ley (Ley 25.326): Colm3na es encargado del tratamiento.","Sesión por inactividad de 15 min, cookie separada por rol, identidad firmada en el token."]}},
   {id:"cloudflare", z:"seg", estado:"planeado", x:50, y:400, w:160, h:150, ico:"i-cloudflare", marca:"cloudflare", k:"perímetro · planeado", t:"Cloudflare", s:["dominio a registrar", "DNS · certificado TLS", "proxy · WAF · rate limit", "oculta el origen de Render"], pagoFuturo:"plan Pro cuando haya usuarios reales + dominio anual",
    ficha:{notas:["Lo que va a hacer: registrar el dominio propio (hoy todo vive en onrender.com), resolver el DNS, emitir y renovar el certificado TLS, y poner un proxy delante de Demo y Producción con WAF y límite de pedidos por IP.","Cierra INF-05 y con él H-0008 (fuerza bruta en logins), el único hallazgo que aún bloquea producción.","Orden: registrar dominio → DNS en Cloudflare → certificado → proxy con reglas → apuntar Demo y Producción."], campos:{"Dominio":"a registrar","Certificado":"lo emite Cloudflare al activar el proxy","Pendiente":"registrar dominio, configurar, apuntar los entornos"}}},
 
@@ -242,9 +242,9 @@ const NODOS = [
    ficha:{notas:["Deploy automático por rama, Pre-Deploy con alembic upgrade head.","Solapa Planes de /entornos: sube y baja el plan del web y del Postgres por API, ahora o en horario fijo; bitácora en CambioPlan.","RENDER_API_KEY vive en Actions, en Grafana (fuente render-vivo) y en la app."], campos:{"Vence":"a confirmar"}}},
 
   // --- infraestructura (racks)
-  {id:"demo", z:"inf", rack:true, x:270, y:190, w:380, h:440, k:"entorno 2 · mitrabajo.onrender.com", t:"Demo", s:["lo que ven sindicatos e inversores · rama demo"], pago:"web + Postgres (plan a completar)",
+  {id:"demo", z:"inf", rack:true, x:270, y:190, w:380, h:440, k:"entorno 2 · demo.micolmena.com.ar", t:"Demo", s:["lo que ven sindicatos e inversores · rama demo"], pago:"web + Postgres (plan a completar)",
    ficha:{notas:["Cambia únicamente al promover: backup (pg_dump) + merge + tag + push.","ENTORNO=demo: sin distintivo, cookies Secure+SameSite, HSTS; /entornos/xsanders y Planes deshabilitados.","Observabilidad NO replicada todavía (docs/OBSERVABILIDAD.md)."], campos:{"Pendiente":"Health Check /healthz al promover · replicar observabilidad · Cloudflare delante"}}},
-  {id:"pruebas", z:"inf", rack:true, x:990, y:190, w:400, h:440, k:"entorno 1 · mitrabajo-pruebas.onrender.com", t:"Pruebas", s:["donde se prueba antes · sigue main · redeploy ~90 s"], pago:"web + Postgres (plan variable, desde Planes)",
+  {id:"pruebas", z:"inf", rack:true, x:990, y:190, w:400, h:440, k:"entorno 1 · pruebas.micolmena.com.ar", t:"Pruebas", s:["donde se prueba antes · sigue main · redeploy ~90 s"], pago:"web + Postgres (plan variable, desde Planes)",
    ficha:{notas:["Distintivo fijo con entorno + versión para no confundir pantallas.","Medido con 0,5 CPU, 512 MB y 1 worker: los techos del engine (pool 5+5, statement 15 s, cupo del Panel) nacieron acá tras el cuelgue del 2026-09-18.","MOCK_EXTRACTOR prendido desde los tests de carga.","Único entorno con Planes, colector, Sentry y uptime."], campos:{"Health Check":"/healthz (sin base) · /readyz a mano"}}},
 
   // --- servicios externos

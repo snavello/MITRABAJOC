@@ -9,7 +9,7 @@
 3. Instalar k6 si hace falta (ver `correr.sh --help` o el bloque de abajo).
 4. Correr todo:
    ```
-   BASE_URL=https://mitrabajo-pruebas.onrender.com \
+   BASE_URL=https://pruebas.micolmena.com.ar \
    RENDER_API_KEY=rnd_xxx RENDER_WEB_SERVICE_ID=srv-xxx RENDER_DB_ID=dpg-xxx \
    ./carga/correr.sh
    ```
@@ -30,7 +30,7 @@ trabajador. Es opcional en `correr.sh`: se corre solo si está `ADMIN_CLAVE`
 (clave de un admin de sindicato con el módulo `dashboard`; `ADMIN_CUIT` default
 `20111111120`, el Super Admin de UOM de la demo):
 ```
-BASE_URL=https://mitrabajo-pruebas.onrender.com ADMIN_CLAVE=<clave> ./carga/correr.sh
+BASE_URL=https://pruebas.micolmena.com.ar ADMIN_CLAVE=<clave> ./carga/correr.sh
 ```
 o suelto: `BASE_URL=... ADMIN_CLAVE=... k6 run carga/k6/test3_panel.js`.
 Criterios (los imprime al final, con `APROBADO` / `NO APROBADO`, y los deja en
@@ -58,7 +58,7 @@ Mapeo de rutas: como "Mis Aportes" y "Credencial" son pestañas dentro de
 ```
 python carga/lote_bancaria.py extraer                      # zips -> carga/recibos_bancaria/
 DATABASE_URL=... python carga/preparar_bancaria.py --si    # 50 empleados + usuarios_bancaria.csv
-BASE_URL=https://mitrabajo-pruebas.onrender.com ESCENARIO=rafagas \
+BASE_URL=https://pruebas.micolmena.com.ar ESCENARIO=rafagas \
   k6 run --out json=carga/log/<carpeta>/test4.ndjson carga/k6/test4_bancaria.js
 python carga/probar_lote_bancaria.py --base-url ... --etiqueta sonnet-5-5 --muestra 60 --si   # IA real
 DATABASE_URL=... python carga/preparar_bancaria.py --limpiar --si --con-conceptos

@@ -211,9 +211,9 @@ def test_el_redirect_uri_sale_del_entorno_y_no_del_host(monkeypatch):
                                      headers={"host": host} if host else {})
         return parse_qs(urlsplit(r.headers["location"]).query)["redirect_uri"][0]
     monkeypatch.setattr(entorno, "ENTORNO", "pruebas")
-    assert uri("pruebas.micolmena.com.ar") == "https://mitrabajo-pruebas.onrender.com/ingresar/google/callback"
+    assert uri("pruebas.micolmena.com.ar") == "https://pruebas.micolmena.com.ar/ingresar/google/callback"
     monkeypatch.setattr(entorno, "ENTORNO", "demo")
-    assert uri() == "https://mitrabajo.onrender.com/ingresar/google/callback"
+    assert uri() == "https://demo.micolmena.com.ar/ingresar/google/callback"
     monkeypatch.setattr(entorno, "ENTORNO", "local")
     assert uri() == "http://testserver/ingresar/google/callback"
 
