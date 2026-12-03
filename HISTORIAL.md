@@ -12250,3 +12250,39 @@ flechas. Tests: `test_eventos_pantallas_qa.py`.
 de MercadoPago del primer sindicato y probar la cámara de la puerta en un teléfono. Las
 pantallas de gestión de un evento conservan el aspecto «de gala» de la herramienta:
 llevarlas a Laguna y Noticiero es una segunda vuelta (E10).
+
+## Domicilio laboral del afiliado (2026-12-03, Trabajador 0.66.01, Admin 0.83.01)
+
+**El pedido.** Primer pedido de La Bancaria: que el afiliado pueda tener, además de su
+domicilio personal, un domicilio laboral opcional con los mismos campos (su formulario
+«Tus Datos» pide el «domicilio de la sucursal»).
+
+**Dónde vive, y por qué no en la persona.** La regla del 2026-09-22 dice que los datos
+personales tienen un solo dueño, `CuentaTrabajador`. El domicilio laboral no es un dato
+personal: es del empleo, como el CUIT del empleador y la seccional, y una persona en dos
+gremios trabaja en dos lugares. Por eso son seis columnas `lab_*` en `Trabajador`
+(decisión de SDN). Consecuencia buscada: el panel lo escribe siempre, también cuando
+`db.padron_responde_por` es falso y el resto del formulario no se guarda. Si viviera en la
+persona, el sindicato no podría cargarle la sucursal a nadie que ya tuviera cuenta.
+
+**Qué se guarda.** `lab_calle`, `lab_numero`, `lab_piso_depto`, `lab_localidad`,
+`lab_provincia` y `lab_codigo_postal`, con los topes del domicilio personal
+(`geo.normalizar_domicilio_laboral`). Sin mapa, sin coordenadas y sin texto guardado:
+`lab_direccion_texto` se arma al leer. Todo vacío es «sin domicilio laboral»; con un
+campo cargado, provincia y localidad son obligatorias (`geo.faltan_domicilio_laboral`),
+con la misma idea que el domicilio personal: un domicilio a medio llenar no sirve para
+agrupar a nadie.
+
+**Las puertas.** `POST /admin/trabajador` (alta y edición; en la edición un campo vacío
+borra, porque el formulario llega precargado; el error es `err=domiciliolaboral`) y
+`POST /api/perfil` (el afiliado, para el sindicato activo; el error es un 400 con el
+motivo). El registro no lo pide: es el momento de menos paciencia de la app y el dato es
+opcional; la paridad registro-perfil de `test_datos_personales.py` lo declara como
+excepción (`solo_del_empleo`). La alta masiva y la importación XSII quedan para una
+segunda vuelta («sucursal en el padrón»).
+
+**La migración** (`e3f5a7b9c1d4`) deja el default `''` en la base, como `es_delegado`: la
+versión anterior del código no conoce las columnas, y sin default sus altas de
+trabajadores fallarían por NOT NULL durante el deploy o después de un Rollback.
+
+Tests: `test_domicilio_laboral.py`.

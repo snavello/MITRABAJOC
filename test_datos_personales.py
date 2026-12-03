@@ -31,6 +31,7 @@ import inspect
 
 import auth
 import db
+import geo
 import main
 from db import Sindicato, UsuarioSindicato, Trabajador, CuentaTrabajador
 from fastapi.testclient import TestClient
@@ -176,15 +177,21 @@ def test_el_registro_pide_los_mismos_campos_que_el_perfil():
     llega de afuera; PLAN_REGISTRO.md), y el perfil recibe además el
     globo del mapa, que a propósito no está en el registro -- ubicar un punto
     es una tarea de escritorio y el alta es el momento de menos paciencia de
-    toda la app."""
+    toda la app.
+
+    Los seis `lab_*` (domicilio laboral) también son a propósito SOLO del
+    perfil: es un dato del empleo, opcional, que se completa después y no en
+    el alta."""
     del_registro = set(inspect.signature(main.trabajador_registro).parameters)
     del_perfil = set(inspect.signature(main.api_actualizar_perfil).parameters)
     solo_del_alta = {"cuil", "clave", "token_captcha", "token", "codigo"}
     solo_del_mapa = {"latitud", "longitud", "precision_geo"}
-    assert (del_registro - solo_del_alta) == (del_perfil - solo_del_mapa), (
+    solo_del_empleo = set(geo.CAMPOS_DOMICILIO_LABORAL)
+    esperado_en_perfil = del_perfil - solo_del_mapa - solo_del_empleo
+    assert (del_registro - solo_del_alta) == esperado_en_perfil, (
         "sobran en el registro: %s / faltan en el registro: %s" % (
-            sorted((del_registro - solo_del_alta) - (del_perfil - solo_del_mapa)),
-            sorted((del_perfil - solo_del_mapa) - (del_registro - solo_del_alta))))
+            sorted((del_registro - solo_del_alta) - esperado_en_perfil),
+            sorted(esperado_en_perfil - (del_registro - solo_del_alta))))
     print("OK  test_el_registro_pide_los_mismos_campos_que_el_perfil")
 
 

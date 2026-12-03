@@ -292,6 +292,49 @@ def faltan_campos(datos: dict, obligatorios=OBLIGATORIOS_AFILIADO) -> list:
             if not str((datos or {}).get(campo) or "").strip()]
 
 
+# ------------------------------------------------------ domicilio laboral
+# Domicilio del LUGAR DE TRABAJO del afiliado. Es opcional y vive en el
+# empadronamiento (`Trabajador`), como el CUIT del empleador y la seccional:
+# es un dato del empleo, no de la persona. Mismos campos visibles que el
+# domicilio personal, pero sin mapa ni coordenadas ni `direccion_texto`
+# guardado (se arma al leer, ver `direccion_laboral_texto`).
+CAMPOS_DOMICILIO_LABORAL = (
+    "lab_calle", "lab_numero", "lab_piso_depto", "lab_localidad",
+    "lab_provincia", "lab_codigo_postal",
+)
+
+# Mismos topes que `campos_para_guardar`, campo por campo.
+_TOPES_LABORAL = {
+    "lab_calle": 200, "lab_numero": 20, "lab_piso_depto": 40,
+    "lab_localidad": 120, "lab_provincia": 60, "lab_codigo_postal": 12,
+}
+
+
+def normalizar_domicilio_laboral(datos: dict) -> dict:
+    """Recorta y topea los seis campos `lab_*`; lo que falte queda ''."""
+    datos = datos or {}
+    return {c: str(datos.get(c) or "").strip()[:_TOPES_LABORAL[c]]
+            for c in CAMPOS_DOMICILIO_LABORAL}
+
+
+def faltan_domicilio_laboral(datos: dict) -> list:
+    """Obligatorios que faltan del domicilio laboral, con el nombre del
+    mensaje de error. Todo vacío = sin domicilio laboral = válido (lista
+    vacía). Con AL MENOS un campo cargado, provincia y localidad son
+    obligatorias (mismo criterio que `OBLIGATORIOS_AFILIADO`)."""
+    lab = normalizar_domicilio_laboral(datos)
+    if not any(lab.values()):
+        return []
+    return faltan_campos(
+        {c[4:]: v for c, v in lab.items()}, OBLIGATORIOS_AFILIADO)
+
+
+def direccion_laboral_texto(datos: dict) -> str:
+    """`lab_direccion_texto`: el domicilio laboral armado para mostrar."""
+    lab = normalizar_domicilio_laboral(datos)
+    return armar_direccion_texto({c[4:]: v for c, v in lab.items()})
+
+
 def ubicacion_precisa(precision, lat=None, lon=None) -> bool:
     """¿Este punto sirve para que una persona camine hasta ahí?
 

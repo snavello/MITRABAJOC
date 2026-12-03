@@ -949,7 +949,7 @@
   button:disabled { opacity:.45; cursor:not-allowed; }
   /* "(opcional)" al lado de una etiqueta: tiene que leerse como una aclaración
      y no como parte del nombre del campo. */
-  label .opc { font-weight:400; color:var(--gris); font-size:11.5px; }
+  label .opc, legend .opc { font-weight:400; color:var(--gris); font-size:11.5px; }
   .geo-resumen { background:var(--papel); border:1px solid var(--linea); border-radius:10px;
     padding:13px 15px; font-size:13px; line-height:1.7; margin-bottom:14px; }
   .geo-resumen b { color:var(--marca-primario); }
@@ -1576,6 +1576,8 @@
      alta fallaba y la pantalla volvía igual, sin decir nada. #}
   {% if request.query_params.get('err') == 'domicilio' %}
   <div class="msg err">No se guardó: falta {{ request.query_params.get('faltan') }}. El sindicato necesita al menos la provincia y la localidad de cada afiliado para agruparlo por zona.</div>
+  {% elif request.query_params.get('err') == 'domiciliolaboral' %}
+  <div class="msg err">No se guardó: al domicilio laboral le falta: {{ request.query_params.get('faltan') }}. Si lo cargás, esos datos son obligatorios.</div>
   {% elif request.query_params.get('err') == 'datos' %}
   <div class="msg err">No se guardó: revisá el CUIL (11 dígitos) y el nombre.</div>
   {% elif request.query_params.get('err') == 'cuil' %}
@@ -1710,6 +1712,25 @@
             <div class="geo-candidatos" id="trab-candidatos"></div>
           </div>
           <p class="muted" style="font-size:12px; margin:8px 0 0;">Arrastrá el globo si el domicilio no quedó bien ubicado.</p>
+        </div>
+      </fieldset>
+      <fieldset class="alta-grupo">
+        <legend>Domicilio laboral <span class="opc">(opcional)</span></legend>
+        <p class="muted" style="font-size:12.5px; margin:0 0 8px;">Dónde trabaja (sucursal o establecimiento). Si lo cargás, provincia y localidad son obligatorias.</p>
+        <div class="fila-campos">
+          <div class="campo w-m"><label for="trab-lab-provincia">Provincia</label>
+            <select name="lab_provincia" id="trab-lab-provincia">
+              <option value="">—</option>
+              {% for p in provincias %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="campo w-l"><label for="trab-lab-localidad">Localidad</label><input name="lab_localidad" id="trab-lab-localidad" autocomplete="off"></div>
+        </div>
+        <div class="fila-campos">
+          <div class="campo w-xl"><label for="trab-lab-calle">Calle</label><input name="lab_calle" id="trab-lab-calle"></div>
+          <div class="campo w-s"><label for="trab-lab-numero">Número</label><input name="lab_numero" id="trab-lab-numero" inputmode="numeric"></div>
+          <div class="campo w-s"><label for="trab-lab-piso-depto">Piso / Depto</label><input name="lab_piso_depto" id="trab-lab-piso-depto"></div>
+          <div class="campo w-s"><label for="trab-lab-codigo-postal">Código postal</label><input name="lab_codigo_postal" id="trab-lab-codigo-postal"></div>
         </div>
       </fieldset>
       <fieldset class="alta-grupo">
@@ -6926,6 +6947,12 @@ function editarTrab(t) {
   document.getElementById('trab-localidad').value = t.localidad || '';
   document.getElementById('trab-provincia').value = t.provincia || '';
   document.getElementById('trab-cp').value = t.codigo_postal || '';
+  document.getElementById('trab-lab-calle').value = t.lab_calle || '';
+  document.getElementById('trab-lab-numero').value = t.lab_numero || '';
+  document.getElementById('trab-lab-piso-depto').value = t.lab_piso_depto || '';
+  document.getElementById('trab-lab-localidad').value = t.lab_localidad || '';
+  document.getElementById('trab-lab-provincia').value = t.lab_provincia || '';
+  document.getElementById('trab-lab-codigo-postal').value = t.lab_codigo_postal || '';
   document.getElementById('trab-telefono').value = t.telefono || '';
   document.getElementById('trab-mail').value = t.mail || '';
   document.getElementById('trab-vigencia').value = t.vigencia_credencial || '';

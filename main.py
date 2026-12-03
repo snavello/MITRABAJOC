@@ -2464,9 +2464,19 @@ def admin_trabajador_alta(
     vigencia_credencial: str = Form(""), seccional_id: str = Form(""),
     cuit_empleador: str = Form(""),
     fecha_afiliacion: str = Form(""), fecha_nacimiento: str = Form(""),
+    lab_calle: str = Form(""), lab_numero: str = Form(""), lab_piso_depto: str = Form(""),
+    lab_localidad: str = Form(""), lab_provincia: str = Form(""), lab_codigo_postal: str = Form(""),
 ):
     """Alta o modificación manual de un trabajador. Obligatorios: cuil,
     nombre y **provincia y localidad** (geo.OBLIGATORIOS_AFILIADO).
+
+    **Domicilio laboral** (`lab_*`, opcional): dónde trabaja el afiliado. Es
+    del EMPADRONAMIENTO (como el CUIT del empleador), no de la persona. Todo
+    vacío = sin domicilio laboral; con algún campo cargado, provincia y
+    localidad son obligatorias (`err=domiciliolaboral`). En la EDICIÓN el
+    formulario llega precargado, así que un campo vacío BORRA, y se escribe
+    siempre, aunque este padrón no responda por la cuenta de la persona: no es
+    un dato personal sino del empadronamiento de este sindicato.
 
     Las dos fechas del padrón (PLAN_LISTAS_VALIDACIONES.md, D4) son
     opcionales y van cada una a su dueño: `fecha_afiliacion` al
@@ -2496,6 +2506,13 @@ def admin_trabajador_alta(
     faltan = geo.faltan_campos({"provincia": provincia, "localidad": localidad})
     if faltan:
         return RedirectResponse("/admin?err=domicilio&faltan=" + quote(", ".join(faltan))
+                                + "#trabajadores", status_code=303)
+    laboral = {"lab_calle": lab_calle, "lab_numero": lab_numero,
+               "lab_piso_depto": lab_piso_depto, "lab_localidad": lab_localidad,
+               "lab_provincia": lab_provincia, "lab_codigo_postal": lab_codigo_postal}
+    faltan_lab = geo.faltan_domicilio_laboral(laboral)
+    if faltan_lab:
+        return RedirectResponse("/admin?err=domiciliolaboral&faltan=" + quote(", ".join(faltan_lab))
                                 + "#trabajadores", status_code=303)
     f_afiliacion = _fecha_formulario(fecha_afiliacion)
     f_nacimiento = _fecha_formulario(fecha_nacimiento)
@@ -2537,6 +2554,10 @@ def admin_trabajador_alta(
                 t.fecha_afiliacion = f_afiliacion or None
                 t.seccional_id = sec_id
                 t.cuit_empleador = _norm_cuil(cuit_empleador) or None   # sin guiones, como empleador.cuit
+                # El domicilio laboral es del empadronamiento: se escribe
+                # siempre (vacío borra), también si el padrón no responde por
+                # la cuenta de la persona.
+                db.escribir_domicilio_laboral(t, laboral)
                 s.add(t)
                 # El nombre, el domicilio y el contacto son de la PERSONA:
                 # se escriben en un solo lugar y por eso el cambio se ve
@@ -2584,7 +2605,8 @@ def admin_trabajador_alta(
                     sindicato_id=sid, cuil=cuil_norm,
                     vigencia_credencial=vigencia_credencial or None, seccional_id=sec_id,
                     cuit_empleador=_norm_cuil(cuit_empleador) or None,
-                    fecha_afiliacion=f_afiliacion or None))
+                    fecha_afiliacion=f_afiliacion or None,
+                    **geo.normalizar_domicilio_laboral(laboral)))
                 if responde:
                     # En el alta, un mail en blanco NO borra el que ya hubiera
                     # cargado otro gremio para esta persona (`or None` = no tocar).
@@ -9402,8 +9424,17 @@ async def api_actualizar_perfil(request: Request, nombre: str = Form(...), calle
                                  codigo_postal: str = Form(""), latitud: str = Form(""),
                                  longitud: str = Form(""), precision_geo: str = Form(""),
                                  telefono: str = Form(""), mail: str = Form(""),
-                                 fecha_nacimiento: str = Form("")):
+                                 fecha_nacimiento: str = Form(""),
+                                 lab_calle: str = Form(""), lab_numero: str = Form(""),
+                                 lab_piso_depto: str = Form(""), lab_localidad: str = Form(""),
+                                 lab_provincia: str = Form(""), lab_codigo_postal: str = Form("")):
     """El trabajador edita su propio perfil -- todo menos el CUIL.
+
+    **Domicilio laboral** (`lab_*`, opcional): es del EMPADRONAMIENTO en el
+    sindicato activo, no de la persona (un gremio puede conocer un lugar de
+    trabajo y otro no). Todo vacío = sin domicilio laboral; con algún campo
+    cargado, provincia y localidad son obligatorias (400). Como el resto del
+    perfil, un campo vacío borra. Sin mapa ni coordenadas.
 
     `fecha_nacimiento` (PLAN_LISTAS_VALIDACIONES.md, D4) es un dato más de
     la persona: opcional, en blanco borra como el resto, y una fecha que no
@@ -9447,6 +9478,17 @@ async def api_actualizar_perfil(request: Request, nombre: str = Form(...), calle
                             + (": tu sindicato las necesita" if cuantos > 1
                                else ": tu sindicato la necesita")
                             + " para agruparte por zona.")
+    laboral = {"lab_calle": lab_calle, "lab_numero": lab_numero,
+               "lab_piso_depto": lab_piso_depto, "lab_localidad": lab_localidad,
+               "lab_provincia": lab_provincia, "lab_codigo_postal": lab_codigo_postal}
+    faltan_lab = geo.faltan_domicilio_laboral(laboral)
+    if faltan_lab:
+        cuantos = len(faltan_lab)
+        raise HTTPException(400, "Al domicilio laboral le falta "
+                            + " y ".join("la " + campo for campo in faltan_lab) + "."
+                            if cuantos == 1 else
+                            "Al domicilio laboral le faltan "
+                            + " y ".join("la " + campo for campo in faltan_lab) + ".")
     f_nacimiento = _fecha_formulario(fecha_nacimiento)
     if f_nacimiento is None:
         raise HTTPException(400, "La fecha de nacimiento no se entiende: usá el formato AAAA-MM-DD.")
@@ -9458,7 +9500,7 @@ async def api_actualizar_perfil(request: Request, nombre: str = Form(...), calle
          "localidad": localidad, "provincia": provincia, "codigo_postal": codigo_postal},
         precision_geo, latitud, longitud)
     if not db.actualizar_perfil_trabajador(cuil, sid, nombre, domicilio, telefono, mail,
-                                           fecha_nacimiento=f_nacimiento):
+                                           fecha_nacimiento=f_nacimiento, laboral=laboral):
         raise HTTPException(404, "No se encontró tu empadronamiento en este sindicato.")
     nombre_guardado = db.nombre_trabajador(cuil, sid)
     return {"ok": True, "nombre": nombre_guardado,
