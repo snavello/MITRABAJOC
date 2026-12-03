@@ -27,7 +27,7 @@
   "uptime": {
     "_ayuda": "Monitor de uptime (Synthetic Monitoring de Grafana Cloud) y sus alertas. La alerta dispara solo si fallan TODAS las ubicaciones a la vez (para que un problema de un sitio no cuente como caída) y solo despues de `falla_minutos` seguidos. El tope gratuito de ejecuciones al mes se verifica en Grafana Cloud -> Billing/Usage; `tope_ejecuciones_mes` es lo que se asume.",
     "entorno": "pruebas",
-    "base_url": "https://mitrabajo-pruebas.onrender.com",
+    "base_url": "https://pruebas.micolmena.com.ar",
     "probes": [
       "Ohio",
       "SaoPaulo"

@@ -68,7 +68,7 @@ def test_valores_invalidos_se_rechazan():
 
 def test_el_check_pega_al_endpoint_correcto_desde_las_ubicaciones_pedidas():
     p = up.payload_check(CFG, APP, [7, 17])
-    assert p["target"] == "https://mitrabajo-pruebas.onrender.com/healthz"
+    assert p["target"] == "https://pruebas.micolmena.com.ar/healthz"
     assert p["frequency"] == 120000 and p["timeout"] == 10000 and p["probes"] == [7, 17]
     assert p["enabled"] is True and p["alertSensitivity"] == "none"
     etiquetas = {e["name"]: e["value"] for e in p["labels"]}

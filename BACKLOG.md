@@ -45,11 +45,10 @@ se hace.
   (siguen siendo los sintéticos) y `/entornos` sigue sin existir en la Demo. Lo que
   quedó pendiente está en los dos ítems siguientes.
 
-- [ ] **Google en la Demo** (2026-12-02): falta el cliente OAuth de Google para la
-  Demo y cargar `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` en el servicio
-  MITRABAJO-demo; la dirección de retorno a registrar es
-  `https://demo.micolmena.com.ar/ingresar/google/callback`. Hasta entonces la Demo
-  anda igual, sin el botón de Google.
+- [x] **Google en la Demo** (2026-12-02): HECHO el 2026-12-02. Las dos direcciones
+  de retorno, `https://pruebas.micolmena.com.ar/ingresar/google/callback` y
+  `https://demo.micolmena.com.ar/ingresar/google/callback`, quedaron registradas en
+  el cliente de Google, y la Demo usa el mismo cliente que Pruebas.
 
 - [ ] **`promover_demo.py` en Windows** (2026-12-02): al promover, la lista de
   commits salió vacía («Commits que van a la demo (0)») y un hilo lector de

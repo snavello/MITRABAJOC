@@ -42,8 +42,8 @@ MUESTRA_DISTINTIVO = muestra_distintivo(ENTORNO)
 # /entornos arma con esto sus 8 accesos, y le pide a cada uno /api/version
 # para mostrar qué corre ahí. El orden es el de la pantalla.
 URLS = {
-    "pruebas": "https://mitrabajo-pruebas.onrender.com",
-    "demo": "https://mitrabajo.onrender.com",
+    "pruebas": "https://pruebas.micolmena.com.ar",
+    "demo": "https://demo.micolmena.com.ar",
 }
 
 
@@ -55,10 +55,12 @@ def url_publica():
 
 def hosts_permitidos():
     """Nombres de host con los que la app acepta pedidos en los entornos
-    desplegados: los de `URLS`, el dominio propio de Pruebas y los que se
-    sumen en la variable HOSTS_PERMITIDOS (separados por coma)."""
+    desplegados: los de `URLS` (el dominio propio de cada entorno), las
+    direcciones de Render de los dos servicios y los que se sumen en la
+    variable HOSTS_PERMITIDOS (separados por coma)."""
     nombres = {u.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower() for u in URLS.values()}
-    nombres.update(("pruebas.micolmena.com.ar", "demo.micolmena.com.ar"))
+    nombres.update(("mitrabajo-pruebas.onrender.com", "mitrabajo.onrender.com",
+                    "pruebas.micolmena.com.ar", "demo.micolmena.com.ar"))
     # Nombres que no son de un dominio ajeno: local y el cliente de pruebas.
     nombres.update(("localhost", "127.0.0.1", "testserver"))
     publica = os.getenv("URL_PUBLICA", "").strip()

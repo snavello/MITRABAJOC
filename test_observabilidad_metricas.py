@@ -433,7 +433,7 @@ def test_el_tablero_ofrece_dos_caminos_independientes_para_actualizar_a_pedido()
     links = at.construir_tablero(CFG)["links"]
     urls = [l["url"] for l in links]
     assert "https://github.com/snavello/MITRABAJOC/actions/workflows/metricas-render.yml" in urls   # no depende de la app
-    assert "https://mitrabajo-pruebas.onrender.com/entornos#observabilidad" in urls                  # el botón de la app
+    assert "https://pruebas.micolmena.com.ar/entornos#observabilidad" in urls                  # el botón de la app
     assert all(l["targetBlank"] for l in links)
     assert "no depende de la app" in links[0]["tooltip"].lower()
 

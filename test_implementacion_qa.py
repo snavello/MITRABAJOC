@@ -630,9 +630,9 @@ def test_el_enlace_del_aviso_no_depende_del_header_host(monkeypatch):
     _cliente_equipo(email=mail_eq)
     pid = _proyecto()
     sin = _cliente_sindicato(pid)
-    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola", "texto": "x"}, headers={"host": "pruebas.micolmena.com.ar"})
+    sin.post(_api(pid, "tarjetas"), data={"tipo": "pedido", "titulo": "Hola", "texto": "x"}, headers={"host": "mitrabajo-pruebas.onrender.com"})
     cuerpos = [c for d, a, c in enviados if d == mail_eq]
-    assert cuerpos and all("pruebas.micolmena.com.ar" not in c for c in cuerpos)
+    assert cuerpos and all("mitrabajo-pruebas.onrender.com" not in c for c in cuerpos)
 
 
 # =====================================================================
