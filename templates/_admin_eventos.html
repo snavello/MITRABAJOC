@@ -1,0 +1,63 @@
+{#- Pestaña «Eventos» del panel del sindicato (módulo `eventos`, PLAN_EVENTOS.md, bloque 2).
+
+    Solo la lista y el alta. Cada evento se administra en su propia pantalla
+    (`/admin/eventos/{id}`, la de gala con `panel`) y la puerta en `/admin/eventos/{id}/puerta`.
+    Dos permisos: `eventos` (todo) y `eventos_puerta` (solo escanear: ve la lista y entra a la puerta).
+    Se incluye desde admin.html cuando el módulo está y la persona tiene alguno de los dos. -#}
+{% set _ev_todo = 'eventos' in permisos %}
+<link rel="stylesheet" href="/static/eventos_admin.css?v={{ sello_static('eventos_admin.css') }}">
+<div class="panel" data-mov-vista id="panel-eventos" data-todo="{{ 1 if _ev_todo else 0 }}" data-puerta="{{ 1 if 'eventos_puerta' in permisos else 0 }}">
+  <!-- ============ EVENTOS ============ -->
+  <h2 class="titulo-pagina ct-secc">{{ 'Eventos' if _ev_todo else 'Eventos: la puerta' }}</h2>
+  <p class="muted ev-bajada">
+    {% if _ev_todo %}Entradas con cupo, pago por MercadoPago, ticket con código QR y control en la puerta. Cada evento nace en borrador: lo armás, lo probás y lo publicás cuando esté listo.
+    {% else %}Elegí el evento y abrí la puerta para escanear las entradas y registrar los ingresos.{% endif %}
+  </p>
+
+  <div class="ev-barra">
+    <span class="tag" id="ev-cobro" hidden></span>
+    {% if _ev_todo %}<button type="button" class="pri" id="ev-nuevo-abrir">Nuevo evento</button>{% endif %}
+  </div>
+
+  {% if _ev_todo %}
+  <div class="card ct-card ct-ancho ev-nuevo" id="ev-nuevo" hidden>
+    <form id="ev-nuevo-form" autocomplete="off">
+      <h3 class="ev-h3">Nuevo evento</h3>
+      <div class="grid2">
+        <div class="campo full"><label for="evn-nombre">Nombre *</label><input id="evn-nombre" name="nombre" required maxlength="200" placeholder="Ej.: Fiesta de fin de año"></div>
+        <div class="campo"><label for="evn-fecha">Fecha y hora *</label><input id="evn-fecha" name="fecha_hora" type="datetime-local" required></div>
+        <div class="campo"><label for="evn-lugar">Lugar</label><input id="evn-lugar" name="lugar" maxlength="200" placeholder="Ej.: Salón del sindicato"></div>
+        <div class="campo"><label for="evn-direccion">Dirección</label><input id="evn-direccion" name="direccion" maxlength="200" placeholder="Calle y número, localidad"></div>
+        <div class="campo"><label for="evn-precio">Valor por persona ($)</label><input id="evn-precio" name="precio" type="number" min="0" step="1" value="0">
+          <small class="muted">0 = gratuito, no pasa por el pago.</small></div>
+        <div class="campo"><label for="evn-tope">Cupo total (personas)</label><input id="evn-tope" name="tope_general" type="number" min="1" value="1000"></div>
+        <div class="campo"><label for="evn-por">Máximo por afiliado</label><input id="evn-por" name="tope_por_afiliado" type="number" min="1" value="4"></div>
+        <div class="campo"><label for="evn-acceso">Quién saca entradas</label>
+          <select id="evn-acceso" name="acceso">
+            <option value="app">Afiliados, desde la app de Colm3na</option>
+            <option value="padron">Padrón propio, con legajo y DNI</option>
+          </select></div>
+        <div class="campo" id="evn-sec-campo" hidden><label for="evn-sec">Seccional</label>
+          <select id="evn-sec" name="seccional_id"><option value="">Toda la sede (general)</option></select></div>
+      </div>
+      <p class="muted">El resto (modelo del ticket, foto, textos, operadores de puerta) se completa en la pantalla del evento, después de crearlo.</p>
+      <div class="ev-acciones">
+        <button type="submit" class="pri" id="ev-nuevo-guardar">Crear en borrador</button>
+        <button type="button" class="sec" id="ev-nuevo-cerrar">Cancelar</button>
+      </div>
+      <p class="ev-msg" id="ev-nuevo-msg" role="alert" hidden></p>
+    </form>
+  </div>
+  {% endif %}
+
+  <h2 class="ct-secc" id="ev-titulo-lista">Tus eventos</h2>
+  <p class="muted" id="ev-estado-carga" role="status">Cargando…</p>
+  <div class="ev-tabla-caja">
+    <table id="ev-tabla" hidden>
+      <thead><tr><th>Evento</th><th>Fecha</th><th>Estado</th><th>Precio</th><th>Lugares</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <p class="muted" id="ev-vacio" hidden>{{ 'Todavía no creaste ningún evento.' if _ev_todo else 'No hay eventos para abrir.' }}</p>
+</div>
+<script src="/static/eventos_admin.js?v={{ sello_static('eventos_admin.js') }}"></script>

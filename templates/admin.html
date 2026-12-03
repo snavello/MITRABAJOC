@@ -1217,6 +1217,7 @@
   {% if 'recibos' in modulos and 'aprendizaje' in permisos %}<button class="tab-btn" data-panel="aprendizaje"><svg viewBox="0 0 24 24"><use href="#ic-aprendizaje"/></svg><span>Aprendizaje</span></button>{% endif %}
   {% if 'noticias' in modulos and 'noticias' in permisos %}<button class="tab-btn" data-panel="noticias"><svg viewBox="0 0 24 24"><use href="#ic-noticias"/></svg><span>Noticias</span></button>{% endif %}
   {% if 'beneficios' in modulos and 'beneficios' in permisos %}<button class="tab-btn" data-panel="beneficios"><svg viewBox="0 0 24 24"><use href="#ic-beneficios"/></svg><span>Beneficios</span></button>{% endif %}
+  {% if 'eventos' in modulos and ('eventos' in permisos or 'eventos_puerta' in permisos) %}<button class="tab-btn" data-panel="eventos"><svg viewBox="0 0 24 24"><use href="#ic-eventos"/></svg><span>Eventos</span></button>{% endif %}
   {% if 'notificaciones' in modulos and 'notificaciones' in permisos %}<button class="tab-btn" data-panel="notificaciones"><svg viewBox="0 0 24 24"><use href="#ic-notif"/></svg><span>Notificaciones</span></button>{% endif %}
   {% if 'encuestas' in modulos and ('encuestas' in permisos or 'encuestas_resultados' in permisos) %}<button class="tab-btn" data-panel="encuestas"><svg viewBox="0 0 24 24"><use href="#ic-encuestas"/></svg><span>Encuestas</span></button>{% endif %}
   {% if 'tramites' in modulos and ('tramites_recibidos' in permisos or 'tramites_formularios' in permisos) %}<button class="tab-btn" data-panel="tramites" style="position:relative;"><svg viewBox="0 0 24 24"><use href="#ic-tramites"/></svg><span>Trámites</span>{% if tramites_nuevos %}<span class="badge-noleidas" id="badge-tramites-nuevos-tab">{{ tramites_nuevos }}</span>{% endif %}</button>{% endif %}
@@ -1239,6 +1240,7 @@
     <g id="ic-aprendizaje"><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4.9 1 .9 1.7V16h5.2v-.4c0-.7.3-1.3.9-1.7A6 6 0 0 0 12 3z"/><path d="M9.5 18.5h5"/><path d="M10.3 21h3.4"/></g>
     <g id="ic-noticias"><rect x="3" y="5" width="14" height="14" rx="1.3"/><line x1="6.2" y1="9" x2="13.8" y2="9"/><line x1="6.2" y1="12" x2="13.8" y2="12"/><line x1="6.2" y1="15" x2="11" y2="15"/><path d="M17 8h1.5a2.5 2.5 0 0 1 2.5 2.5V17a2 2 0 0 1-2 2H9"/></g>
     <g id="ic-beneficios"><path d="M20.6 12.3 12.7 3.4A2 2 0 0 0 11.2 3H5a2 2 0 0 0-2 2v6.2a2 2 0 0 0 .6 1.4l8.9 8.9a2 2 0 0 0 2.8 0l5.3-5.3a2 2 0 0 0 0-2.8Z"/><circle cx="8.5" cy="8.5" r="1.5"/></g>
+    <g id="ic-eventos"><path d="M3 9a2 2 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a2 2 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><line x1="14" y1="5" x2="14" y2="8"/><line x1="14" y1="11" x2="14" y2="13"/><line x1="14" y1="16" x2="14" y2="19"/></g>
     <g id="ic-notif"><path d="M6 10a6 6 0 0 1 12 0c0 4 1.5 5.5 2 6H4c.5-.5 2-2 2-6z"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0"/></g>
     <g id="ic-encuestas"><circle cx="6.5" cy="7" r="2"/><line x1="11" y1="7" x2="20" y2="7"/><circle cx="6.5" cy="12.5" r="2"/><line x1="11" y1="12.5" x2="20" y2="12.5"/><path d="m4.7 17.6 1.4 1.4 2.6-2.8"/><line x1="11" y1="18" x2="20" y2="18"/></g>
     <g id="ic-tramites"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></g>
@@ -2185,6 +2187,10 @@
   </table>
   </div>
   {% endif %}
+  {% endif %}
+
+  {% if 'eventos' in modulos and ('eventos' in permisos or 'eventos_puerta' in permisos) %}
+  {% include "_admin_eventos.html" %}
   {% endif %}
 
   {% if 'notificaciones' in modulos %}

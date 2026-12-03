@@ -238,7 +238,7 @@
           </select><small class="fs-ayuda-campo" id="cfg-acceso-ayuda">No se puede cambiar cuando ya hay reservas.</small></label>
         <label>Seccional
           <select name="seccional_id" id="cfg-seccional"><option value="">Toda la sede (general)</option></select></label>
-        <label>Texto en el resumen de la tarjeta (máx. 22)<input name="descriptor_cobro" maxlength="22" placeholder="Ej.: FIESTA SUPARA"></label>
+        <label>Texto en el resumen de la tarjeta (máx. 22)<input name="descriptor_cobro" maxlength="22" placeholder="Ej.: {{ ((marca.nombre if marca and marca.nombre else 'EVENTO') ~ '')[:18]|upper }}"></label>
         <label>Filigrana del ticket (máx. 24)<input name="filigrana_texto" maxlength="24" placeholder="Por defecto, el nombre del sindicato"></label>
         {% endif %}
         <button class="fs-btn fs-btn-oro" type="submit">Guardar</button>

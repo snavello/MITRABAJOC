@@ -54,7 +54,7 @@
   {% set entrada_desde = '' %}
   {% set muestra = True %}
   {% set tk = {'modelo': 'gala', 'con_foto': False, 'foto_url': '', 'logo_url': '', 'logo_alt': ''} %}
-  <template data-ts-muestra data-logo-defecto="/static/fiesta/logo_supara_tinta.png?v={{ sello_static('fiesta/logo_supara_tinta.png') }}">
+  <template data-ts-muestra data-logo-defecto="{% if not modulo|default(false) %}/static/fiesta/logo_supara_tinta.png?v={{ sello_static('fiesta/logo_supara_tinta.png') }}{% endif %}">
     {% include "_ticket.html" %}
   </template>
 </div>

@@ -1,0 +1,22 @@
+/* Pestaña «Eventos» del panel del sindicato. Usa las variables del panel (--tinta, --gris, --linea,
+   --marca-*), así que se ve igual en los dos modelos de diseño. */
+#panel-eventos .ev-bajada { max-width: 62ch; margin: 4px 0 14px; }
+#panel-eventos .ev-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 14px; }
+#panel-eventos .ev-barra .tag { margin-left: 0; font-size: 12px; padding: 4px 11px; }
+#panel-eventos .ev-nuevo { margin-bottom: 18px; }
+#panel-eventos .ev-h3 { margin: 0 0 12px; font-size: 16px; color: var(--tinta); }
+#panel-eventos .ev-acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+#panel-eventos .ev-msg { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #fbeceb; color: #8a1f17; font-size: 14px; }
+#panel-eventos .ev-tabla-caja { overflow-x: auto; }
+#panel-eventos .campo small { display: block; margin-top: 4px; font-size: 12px; }
+#panel-eventos .lst-baja { display: block; font-size: 12px; color: var(--gris); font-weight: 400; }
+#panel-eventos .ev-acc { white-space: nowrap; text-align: right; }
+#panel-eventos .ev-btn { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 13px; margin-left: 6px;
+  border-radius: 9px; font-size: 13px; font-weight: 600; text-decoration: none;
+  background: var(--marca-primario); color: #fff; border: 1px solid var(--marca-primario); }
+#panel-eventos .ev-btn.sec { background: #fff; color: var(--tinta); border-color: var(--linea); }
+#panel-eventos .ev-btn:focus-visible { outline: 2px solid var(--marca-acento); outline-offset: 2px; }
+@media (max-width: 760px) {
+  #panel-eventos .ev-acc { white-space: normal; text-align: left; }
+  #panel-eventos .ev-btn { margin: 4px 6px 0 0; }
+}

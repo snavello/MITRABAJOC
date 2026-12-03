@@ -1122,6 +1122,12 @@
 <link rel="stylesheet" href="/static/temas/{{ apariencia.tema }}-grilla.css?v={{ sello_static('temas/' ~ apariencia.tema ~ '-grilla.css') }}">
 {% endif %}
 {% endif %}
+{% if 'eventos' in modulos %}
+<link rel="stylesheet" href="/static/eventos_app.css?v={{ sello_static('eventos_app.css') }}">
+{% if apariencia and apariencia.tema in ('laguna', 'noticiero') %}
+<link rel="stylesheet" href="/static/temas/{{ apariencia.tema }}-eventos.css?v={{ sello_static('temas/' ~ apariencia.tema ~ '-eventos.css') }}">
+{% endif %}
+{% endif %}
 </head>
 <body class="mesa franja">
 {% include "_entorno.html" %}
@@ -1333,6 +1339,26 @@
         </div>
         <div class="gr-pila" id="gr-conv-cuerpo"><div class="gr-esq" style="height:56px"></div><div class="gr-esq" style="height:56px"></div><div class="gr-esq" style="height:56px"></div></div>
       </section>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ============ PESTAÑA: EVENTOS ============ -->
+  {# Módulo opt-in `eventos`: entradas de los eventos del sindicato. Se carga al abrir
+     la pestaña por primera vez (static/eventos_app.js). #}
+  {% if 'eventos' in modulos %}
+  <div class="tpanel" data-mov-vista id="tp-eventos">
+    <h1 class="titulo-pagina">Eventos</h1>
+    <div class="ev-pila">
+      <div class="ev-aviso" id="ev-aviso" role="status" aria-live="polite" hidden></div>
+      <div class="ev-cargando" id="ev-cargando">Cargando los eventos…</div>
+      <div class="ev-lista" id="ev-raiz"></div>
+      <div class="ev-vacio" id="ev-vacio" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-eventos"/></svg>
+        <h2>No hay eventos por ahora</h2>
+        <p>Cuando el sindicato publique un evento para vos, lo vas a ver acá y vas a poder reservar tus entradas.</p>
+      </div>
+      <button type="button" class="ev-btn" id="ev-reintentar" hidden>Volver a intentar</button>
     </div>
   </div>
   {% endif %}
@@ -1628,6 +1654,7 @@
     <g id="ic-aportes"><line x1="5" y1="21" x2="5" y2="12"/><line x1="12" y1="21" x2="12" y2="4"/><line x1="19" y1="21" x2="19" y2="9"/></g>
     <g id="ic-capac"><path d="M12 4 2 9l10 5 10-5z"/><path d="M6 11v5c0 1 3 2.5 6 2.5s6-1.5 6-2.5v-5"/></g>
     <g id="ic-cred"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/><path d="M6 16c.6-1.3 1.7-2 3-2s2.4.7 3 2"/></g>
+    <g id="ic-eventos"><path d="M3 9a2 2 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a2 2 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><line x1="14" y1="5" x2="14" y2="8"/><line x1="14" y1="11" x2="14" y2="13"/><line x1="14" y1="16" x2="14" y2="19"/></g>
     <g id="ic-grilla"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="14.5" x2="21" y2="14.5"/><line x1="9.5" y1="10" x2="9.5" y2="19"/></g>
     <g id="ic-home"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9a1 1 0 0 0 1 1h3v-6h4v6h3a1 1 0 0 0 1-1v-9"/></g>
     <g id="ic-x"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></g>
@@ -1653,6 +1680,7 @@
   {% if 'encuestas' in modulos %}<button class="tab-t" data-tp="encuestas" style="position:relative;"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-encuestas"/></svg></span>Encuestas<span class="tab-badge-tram" id="badge-encuestas" style="display:none;"></span></button>{% endif %}
   {% if 'aportes' in modulos %}<button class="tab-t" data-tp="aportes"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-aportes"/></svg></span>Mis Aportes</button>{% endif %}
   {% if 'capacitacion' in modulos %}<button class="tab-t" data-tp="capacitacion"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-capac"/></svg></span>Capaci&shy;tación</button>{% endif %}
+  {% if 'eventos' in modulos %}<button class="tab-t" data-tp="eventos"><span class="picon"><svg viewBox="0 0 24 24"><use href="#ic-eventos"/></svg></span>Eventos</button>{% endif %}
 </nav>
 
 <script>
@@ -3785,6 +3813,10 @@ document.addEventListener('DOMContentLoaded', () => {
 {% if grilla_convenio_disponible %}
 <script src="/static/numeros_ar.js?v={{ sello_static('numeros_ar.js') }}"></script>
 <script defer src="/static/grilla_app.js?v={{ sello_static('grilla_app.js') }}"></script>
+{% endif %}
+{% if 'eventos' in modulos %}
+{% if not grilla_convenio_disponible %}<script src="/static/numeros_ar.js?v={{ sello_static('numeros_ar.js') }}"></script>{% endif %}
+<script defer src="/static/eventos_app.js?v={{ sello_static('eventos_app.js') }}"></script>
 {% endif %}
 <script defer src="/static/flota.js?v={{ sello_static('flota.js') }}"></script>
 </body>
