@@ -234,3 +234,17 @@ def test_la_ficha_de_plataforma_confirma_cada_guardado():
     js = _leer("static/eventos_plataforma.js")
     assert "aviso('Guardadas.')" in js
     assert 'id="evmp-ok"' in _leer("templates/_plataforma_eventos_mp.html")
+
+
+# ---------------------------------------------------------------------------
+# Segunda verificación en el navegador
+# ---------------------------------------------------------------------------
+def test_el_texto_del_logo_en_gala_es_legible_sobre_el_fondo_claro():
+    css = _leer("static/fiesta/ticket.css")
+    assert '[data-ticket="gala"] .te-logo-t { color: var(--te-tinta); }' in css
+
+
+def test_el_sello_de_esfera_no_tapa_el_texto_de_renovacion():
+    regla = re.search(r'\[data-ticket="esfera-relojeria"\] \.te-sello \{[^}]*\}',
+                      _leer("static/fiesta/tickets/esfera-relojeria.css")).group(0)
+    assert "width: 124px" in regla and "margin-top: -26px" in regla

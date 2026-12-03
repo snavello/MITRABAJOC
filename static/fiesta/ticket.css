@@ -67,6 +67,7 @@
 .te-logo { display: flex; align-items: center; }
 .te-logo-t { font: 700 13px/1.1 var(--f-display, inherit); letter-spacing: .12em; text-transform: uppercase; max-width: 180px; overflow-wrap: anywhere; color: #fff; }
 .te-logo-t[hidden] { display: none; }
+[data-ticket="gala"] .te-logo-t { color: var(--te-tinta); }
 .te-logo img { height: 46px; width: auto; max-width: 160px; display: block; opacity: .9; object-fit: contain; }
 .te-num { font: 600 12px/1 var(--te-f-mono); letter-spacing: .14em; color: var(--te-acento); text-transform: uppercase; }
 .te-evento { font: 700 clamp(26px, 4.6vw, 40px)/1.08 var(--te-f-tit); letter-spacing: .03em; margin: 20px 0 8px; color: var(--te-tinta); text-wrap: balance; overflow-wrap: anywhere; }
