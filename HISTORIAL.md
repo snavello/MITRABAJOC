@@ -12137,6 +12137,17 @@ la clave real de Didit y con la cámara de un teléfono, y decidir quién paga l
 verificaciones. Las pantallas del panel usan las variables del modelo y no tienen hoja
 propia; la página pública va con la marca del sindicato y no cambia con el modelo.
 
+**La marca de delegado, siempre (mismo día, Admin 0.82.02).** Recién mergeado, SDN preguntó
+dónde se marca a un delegado y pidió que la marca aparezca esté o no prendido el módulo. Tal
+como salió, «Marcar como delegado», la etiqueta «delegado» de la fila y la ruta
+`POST /admin/trabajador/delegado` pedían `afiliacion_online`: un sindicato sin el módulo no
+tenía cómo decir quiénes son sus delegados. Se sacó esa condición de los tres lugares
+(`templates/_padron_filas.html` y la ruta). Ser delegado es un dato de la persona en el
+gremio; lo que sigue dependiendo del módulo es lo que el delegado puede HACER con eso: la
+pestaña «Afiliar», el QR y la bandeja «Afiliaciones». La ayuda de la etiqueta promete el QR
+solo si el módulo está prendido. El alcance por seccional no cambió. Tests en
+`test_afiliacion_online_rutas.py` (`test_la_marca_de_delegado_no_depende_del_modulo`).
+
 ## Módulo Eventos (2026-12-03, Trabajador 0.65.01, Admin 0.82.01, Plataforma 0.93.01)
 
 Pedido de SDN: llevar a la app del sindicato lo hecho para la Fiesta SUPARA

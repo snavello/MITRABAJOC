@@ -14,8 +14,9 @@
     - G4-35: CUIL y CUIT con guiones (solo al mostrar).
 
     Necesita: trabajadores, alcance_propio, administra_areas,
-    seccional_por_id, etiquetas_precision, modulos (para la marca «Delegado»,
-    solo con el módulo afiliacion_online prendido). -#}
+    seccional_por_id, etiquetas_precision, modulos (solo para el texto de
+    ayuda de la marca «Delegado»: la marca y su botón se ven SIEMPRE, con el
+    módulo afiliacion_online prendido o apagado). -#}
 {% from "_nivel_cuenta.html" import nivel_cuenta %}
 {% for t in trabajadores %}
       <tr class="fila-trabajador" data-cuil="{{ t.cuil }}" data-nombre="{{ t.nombre }}" data-declarado="{{ 1 if (t.tiene_cuenta and t.nivel_fiabilidad == 2 and t.nivel_origen == 'mail_declarado') else 0 }}"{% if not t.activo %} data-baja="1"{% endif %}>
@@ -34,8 +35,10 @@
              de solo lectura es a propósito -- si se pudiera tildar a mano,
              habría padrones diciendo "empleado" sin nadie que pueda entrar. #}
           {% if t.es_empleado_sindicato %}<br><span class="tag tag-pend" title="Además opera el panel del sindicato">empleado del sindicato</span>{% endif %}
-          {# El tilde de la afiliación en línea (PLAN_AFILIACION_ONLINE.md A8): el delegado muestra el QR desde su app. #}
-          {% if modulos and 'afiliacion_online' in modulos and t.es_delegado %}<br><span class="tag tag-si" title="Puede afiliar personas desde su app mostrando un código QR">delegado</span>{% endif %}
+          {# La marca de delegado (PLAN_AFILIACION_ONLINE.md A8). Ser delegado es un dato de la
+             persona en el gremio y se ve siempre; con el módulo de afiliación en línea, además,
+             el delegado muestra el QR desde su app. #}
+          {% if t.es_delegado %}<br><span class="tag tag-si" title="{{ 'Puede afiliar personas desde su app mostrando un código QR' if modulos and 'afiliacion_online' in modulos else 'Delegado o delegada del sindicato' }}">delegado</span>{% endif %}
           {% if t.fecha_afiliacion %}<br><span class="muted" style="font-size:11px;">afiliado desde {{ t.fecha_afiliacion|dia }}</span>{% endif %}
         </td>
         <td class="col-ajustada">{{ nivel_cuenta(t) }}</td>
@@ -73,7 +76,7 @@
               {% if administra_areas and t.activo and not t.es_empleado_sindicato and (alcance_propio is none or t.seccional_id in alcance_propio) %}
               <a class="mini menu-mas-item" role="menuitem" href="/admin?sub=usuarios&cuil={{ t.cuil }}&nombre={{ t.nombre | urlencode }}&seccional={{ t.seccional_id or '' }}#administradores">Dar usuario del panel</a>
               {% endif %}
-              {% if modulos and 'afiliacion_online' in modulos and (t.activo or t.es_delegado) %}
+              {% if t.activo or t.es_delegado %}
               <button type="button" class="mini menu-mas-item" role="menuitem" data-delegado="{{ 0 if t.es_delegado else 1 }}" onclick="Padron.delegado({{ t.id }}, {{ 0 if t.es_delegado else 1 }})">{{ 'Quitar como delegado' if t.es_delegado else 'Marcar como delegado' }}</button>
               {% endif %}
               <hr class="menu-mas-sep">

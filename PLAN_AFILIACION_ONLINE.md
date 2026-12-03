@@ -245,3 +245,12 @@ A22 quedan como están; esto dice cómo se leen.
   nombre, apellido, teléfono y mail tienen tope de largo y lo que se pasa se
   rechaza; y **edad mínima de 16 años** (art. 13 de la Ley 23.551, a confirmar
   por Legales junto con el texto).
+
+## Ajuste de SDN (2026-12-03, después del merge)
+
+- **A8, la marca de delegado no depende del módulo**: «Marcar como delegado» y
+  la etiqueta «delegado» de Trabajadores se ofrecen y se ven siempre, con
+  `afiliacion_online` prendido o apagado, y `POST /admin/trabajador/delegado`
+  no pide el módulo. Ser delegado es un dato de la persona en el gremio. Lo que
+  sigue pidiendo el módulo es la pestaña «Afiliar» de su app, el QR y la
+  bandeja «Afiliaciones».

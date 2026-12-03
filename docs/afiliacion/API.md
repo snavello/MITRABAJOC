@@ -67,7 +67,7 @@ Además `E-IDENT-01` (CUIL con verificador inválido) en `/verificar`.
 - `POST /admin/afiliaciones/{id}/reenviar` → reenvía el mail (enlace nuevo) de una aceptada cuya persona aún no eligió clave. 409 `E-AFIL-09` si no está aceptada, `E-AFIL-11` si ya tiene clave.
 - `GET /admin/afiliaciones/configuracion` (**solo Super Admin**) → `{cuota_pct, disclaimer, meses_recibo, tope_diario, texto, muestra, tope_texto, didit}`; `texto` es el texto final con la plantilla actual, `muestra` el de muestra.
 - `POST /admin/afiliaciones/configuracion` (**solo Super Admin**) `{cuota_pct (0-100, acepta coma), disclaimer (≤4000, con {porcentaje} y {sindicato}), meses_recibo (1-36), tope_diario (1-500)}` → `{ok}`. `cuota_pct = 0` apaga el QR del sindicato.
-- `POST /admin/trabajador/delegado` (form: `trabajador_id`, `es_delegado` = `1`/vacío; sección `trabajadores`, módulo prendido) → `{ok, es_delegado}`. 404 si la persona es de otro sindicato o fuera del alcance de quien lo pide (un Admin de Seccional solo la suya).
+- `POST /admin/trabajador/delegado` (form: `trabajador_id`, `es_delegado` = `1`/vacío; sección `trabajadores`; **no depende del módulo**: la marca se pone, se ve y se quita con `afiliacion_online` apagado) → `{ok, es_delegado}`. 404 si la persona es de otro sindicato o fuera del alcance de quien lo pide (un Admin de Seccional solo la suya).
 
 ## Para las pantallas (qué falta más allá de este contrato)
 

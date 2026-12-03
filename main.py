@@ -13743,9 +13743,11 @@ def admin_afiliacion_reenviar(request: Request, solicitud_id: int):
 @app.post("/admin/trabajador/delegado")
 def admin_trabajador_delegado(request: Request, trabajador_id: int = Form(...), es_delegado: str = Form("")):
     """El tilde «Delegado» del padrón (A8). Lo ponen el Super Admin y el Admin
-    de Seccional (este, solo sobre su seccional: un afiliado de otra es 404)."""
+    de Seccional (este, solo sobre su seccional: un afiliado de otra es 404).
+    NO depende del módulo `afiliacion_online`: ser delegado es un dato de la
+    persona en el gremio y se marca siempre; lo que sí pide el módulo es la
+    pestaña «Afiliar» de su app (`_afiliar_disponible`)."""
     sid = exigir_sindicato(request)
-    _exigir_modulo(sid, "afiliacion_online")
     alcance = _alcance_de(request)
     if not 0 < trabajador_id <= _ID_MAX:
         raise HTTPException(404, "No existe esa persona en tu padrón.")

@@ -2352,7 +2352,10 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     `afiliacion_online`, apagado por defecto y presente en todos los
     entornos. El sindicato marca delegados en Trabajadores
     (`Trabajador.es_delegado`, menú «Más»; el Admin de Seccional, solo en la
-    suya). El delegado ve en `/app` la pestaña **«Afiliar»** (y su acceso en
+    suya). **La marca de delegado se ofrece y se ve siempre, con el módulo
+    prendido o apagado** (SDN, 2026-12-03, Admin 0.82.02): es un dato de la
+    persona en el gremio; el módulo solo decide si tiene la pestaña «Afiliar».
+    El delegado ve en `/app` la pestaña **«Afiliar»** (y su acceso en
     la portada) con un **QR que vence a los 10 minutos**
     (`qr.codigo_efimero` sobre `"afiliar:" + token`: el de la credencial no
     sirve para afiliar ni al revés), su tope diario y la lista de lo que
