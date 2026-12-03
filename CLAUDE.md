@@ -904,6 +904,18 @@ alta los administradores y cómo ingresa la clave»):
   no** se unificó (sigue con su bloque por sindicato, y con el domicilio como
   texto libre) -- ver BACKLOG.md. Detalle en HISTORIAL.md.
 
+- **El domicilio laboral es del EMPADRONAMIENTO, no de la persona**
+  (2026-12-03, decisión de SDN; primer pedido de La Bancaria). Seis columnas
+  `lab_*` en `Trabajador` (`geo.CAMPOS_DOMICILIO_LABORAL`): los mismos campos
+  visibles que el domicilio personal, sin mapa ni coordenadas. Es opcional;
+  si se carga algo, provincia y localidad son obligatorias
+  (`geo.faltan_domicilio_laboral`). Lo cargan el alta y la edición del panel
+  -- siempre, aunque el padrón no responda por la cuenta, porque no es un
+  dato personal -- y el afiliado desde su perfil, para el sindicato activo.
+  **No** está en el registro (excepción declarada en
+  `test_datos_personales.py`), ni en la alta masiva ni en XSII. Detalle en
+  HISTORIAL.md, «Domicilio laboral del afiliado».
+
 - **`blob:` no se saca de la CSP** (`main.CSP`, 2026-09-22): va en `img-src`
   y en `media-src` porque es lo que la app usa para mostrarle a una persona
   el archivo que acaba de elegir, antes de subirlo (la foto de perfil se

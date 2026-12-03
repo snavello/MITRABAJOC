@@ -752,7 +752,8 @@ class Trabajador(SQLModel, table=True):
     una persona en dos gremios terminaba con dos nombres y dos direcciones
     distintas). Lo que queda acá es lo que de verdad cambia de un sindicato
     a otro: a qué seccional pertenece, qué credencial le dieron, con qué
-    empleador figura, si está activo y si ya se registró.
+    empleador figura, dónde trabaja (el domicilio laboral, opcional), si
+    está activo y si ya se registró.
 
     Una consulta que necesite el nombre o la zona de un afiliado hace JOIN
     con `cuentatrabajador` por CUIL; no hay copia local que se pueda quedar
@@ -803,6 +804,17 @@ class Trabajador(SQLModel, table=True):
     # manual -- NO está en el alta masiva, mismo criterio que seccional_id).
     # Permite dirigir una Notificacion "por empresa" (ver Notificacion).
     cuit_empleador: Optional[str] = Field(default=None, index=True)
+    # Domicilio LABORAL (opcional): dónde trabaja el afiliado. Es del empleo,
+    # no de la persona, así que vive acá y no en CuentaTrabajador. Mismos
+    # campos visibles que el domicilio personal, sin coordenadas; '' = sin
+    # cargar. Si hay alguno, provincia y localidad son obligatorias (ver
+    # geo.faltan_domicilio_laboral). El texto armado se calcula al leer.
+    lab_calle: str = ""
+    lab_numero: str = ""
+    lab_piso_depto: str = ""
+    lab_localidad: str = ""
+    lab_provincia: str = ""
+    lab_codigo_postal: str = ""
     # Último semáforo de ARCA calculado (POST /api/aportes) -- antes se
     # perdía apenas se navegaba o se recargaba la página, porque nunca se
     # guardaba. Es el mismo dict que devuelve semaforo.calcular_semaforo().
@@ -5136,6 +5148,22 @@ def _sin_tildes(texto: str) -> str:
     return t.translate(str.maketrans(_CON_TILDE, _SIN_TILDE))
 
 
+def _dict_laboral(t: "Trabajador") -> dict:
+    """El domicilio laboral del empadronamiento: los seis `lab_*` más
+    `lab_direccion_texto`, armado al leer (no es columna)."""
+    d = {c: getattr(t, c, "") or "" for c in geo.CAMPOS_DOMICILIO_LABORAL}
+    d["lab_direccion_texto"] = geo.direccion_laboral_texto(d)
+    return d
+
+
+def escribir_domicilio_laboral(t: "Trabajador", laboral: dict) -> None:
+    """Escribe el domicilio laboral en un empadronamiento (sin commit).
+    Reemplaza el bloque entero: un campo vacío BORRA. Solo toca las claves de
+    `geo.CAMPOS_DOMICILIO_LABORAL`, recortadas a sus topes."""
+    for campo, valor in geo.normalizar_domicilio_laboral(laboral).items():
+        setattr(t, campo, valor)
+
+
 def _fila_padron(t: "Trabajador", c: Optional["CuentaTrabajador"]) -> dict:
     """Una fila del padrón: el empadronamiento y la persona, en un dict."""
     vacios = {campo: "" for campo in ("nombre", *geo.CAMPOS_DOMICILIO)}
@@ -5158,6 +5186,7 @@ def _fila_padron(t: "Trabajador", c: Optional["CuentaTrabajador"]) -> dict:
         # de la afiliación en línea. Se dibuja solo con el módulo prendido.
         "es_delegado": bool(t.es_delegado),
         "cuit_empleador": t.cuit_empleador,
+        **_dict_laboral(t),
         # Nivel de fiabilidad de la cuenta (PLAN_REGISTRO.md): solo tiene
         # sentido si la persona ya eligió clave.
         "tiene_cuenta": bool(c and c.clave_hash),
@@ -5267,12 +5296,16 @@ def perfil_trabajador(cuil: str, sindicato_id: int) -> Optional[dict]:
         if not t:
             return None
         c = s.exec(select(CuentaTrabajador).options(*_sin_bytes(CuentaTrabajador)).where(CuentaTrabajador.cuil == cuil)).first()
-        return _dict_personales(c) if c else None
+        if not c:
+            return None
+        # Lo personal es de la persona; el domicilio laboral, de este empadronamiento.
+        return {**_dict_personales(c), **_dict_laboral(t)}
 
 
 def actualizar_perfil_trabajador(cuil: str, sindicato_id: int, nombre: str,
                                   domicilio: dict, telefono: str, mail: str,
-                                  fecha_nacimiento: str = None) -> bool:
+                                  fecha_nacimiento: str = None,
+                                  laboral: dict = None) -> bool:
     """El trabajador edita sus propios datos -- todo menos el CUIL (identidad,
     no se toca acá) y los campos de gestión del sindicato (seccional,
     vigencia de credencial, etc.), que siguen siendo resorte del admin.
@@ -5280,7 +5313,12 @@ def actualizar_perfil_trabajador(cuil: str, sindicato_id: int, nombre: str,
     Escribe en la PERSONA, así que el cambio se ve en todos los sindicatos
     donde esté empadronado. Antes escribía solo el empadronamiento activo y
     el registro escribía todos: la misma persona editando en dos pantallas
-    dejaba dos domicilios distintos."""
+    dejaba dos domicilios distintos.
+
+    `laboral` (opcional) es el domicilio LABORAL, que NO es de la persona sino
+    de este empadronamiento: se escribe en `Trabajador`, solo en este
+    sindicato. Con None no se toca; con un dict se reemplaza el bloque (un
+    campo vacío borra)."""
     with Session(engine) as s:
         t = s.exec(select(Trabajador).where(
             Trabajador.cuil == cuil, Trabajador.sindicato_id == sindicato_id)).first()
@@ -5289,6 +5327,9 @@ def actualizar_perfil_trabajador(cuil: str, sindicato_id: int, nombre: str,
         guardar_datos_personales(s, cuil, nombre=nombre, domicilio=domicilio,
                                  telefono=telefono, mail=mail,
                                  fecha_nacimiento=fecha_nacimiento)
+        if laboral is not None:
+            escribir_domicilio_laboral(t, laboral)
+            s.add(t)
         s.commit()
         return True
 

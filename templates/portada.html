@@ -776,6 +776,32 @@
           </div>
         </div>
 
+        {# Domicilio laboral: opcional y sin mapa. Si carga algo, el servidor
+           exige provincia y localidad (y devuelve el motivo en `detail`). #}
+        <div class="perfil-campo">
+          <label style="font-weight:600;">Domicilio laboral <span class="opc">(opcional)</span></label>
+          <div class="pf-geo-nota" style="margin:2px 0 0;">Dónde trabajás (sucursal o establecimiento). Si lo cargás, provincia y localidad son obligatorias.</div>
+        </div>
+        <div class="perfil-campo perfil-fila2">
+          <div><label for="pf-lab-localidad">Localidad</label>
+            <input type="text" id="pf-lab-localidad" autocomplete="off" value="{{ (perfil.lab_localidad or '') if perfil else '' }}">
+          </div>
+          <div><label for="pf-lab-provincia">Provincia</label>
+            <select id="pf-lab-provincia">
+              <option value="">—</option>
+              {% for p in provincias %}<option value="{{ p }}" {{ 'selected' if perfil and perfil.lab_provincia == p else '' }}>{{ p }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="perfil-campo perfil-fila3">
+          <div><label for="pf-lab-calle">Calle</label><input type="text" id="pf-lab-calle" value="{{ (perfil.lab_calle or '') if perfil else '' }}"></div>
+          <div><label for="pf-lab-numero">Altura</label><input type="text" id="pf-lab-numero" value="{{ (perfil.lab_numero or '') if perfil else '' }}"></div>
+          <div><label for="pf-lab-piso-depto">Piso</label><input type="text" id="pf-lab-piso-depto" value="{{ (perfil.lab_piso_depto or '') if perfil else '' }}"></div>
+        </div>
+        <div class="perfil-campo">
+          <label for="pf-lab-codigo-postal">Código postal</label><input type="text" id="pf-lab-codigo-postal" value="{{ (perfil.lab_codigo_postal or '') if perfil else '' }}">
+        </div>
+
         <button type="submit" class="perfil-guardar-btn" id="perfil-guardar-btn">Guardar cambios</button>
         <div class="perfil-guardar-msg" id="perfil-guardar-msg"></div>
       </form>
@@ -1053,6 +1079,12 @@ async function guardarPerfil(ev) {
     precision_geo: document.getElementById('pf-precision').value,
     telefono: document.getElementById('pf-telefono').value, mail: document.getElementById('pf-mail').value,
     fecha_nacimiento: document.getElementById('pf-fecha-nacimiento').value,
+    lab_calle: document.getElementById('pf-lab-calle').value,
+    lab_numero: document.getElementById('pf-lab-numero').value,
+    lab_piso_depto: document.getElementById('pf-lab-piso-depto').value,
+    lab_localidad: document.getElementById('pf-lab-localidad').value,
+    lab_provincia: document.getElementById('pf-lab-provincia').value,
+    lab_codigo_postal: document.getElementById('pf-lab-codigo-postal').value,
   });
   btn.disabled = true; btn.textContent = 'Guardando…';
   try {
