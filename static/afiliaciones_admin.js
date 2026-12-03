@@ -14,7 +14,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var est = { estado: 'pendiente', q: '', pagina: 1, paginas: 1, cargada: false, abierta: 0, espera: null, cfgCargada: false, muestra: '' };
 
-  var RESULTADO = { aprobable: 'Todo en orden', revisar: 'Para revisar' };
+  var RESULTADO = { aprobable: 'Todo en orden', revisar: 'Con dudas' };
   var ESTADO = { pendiente: 'Para revisar', aceptada: 'Aceptada', rechazada: 'Rechazada' };
   var FASES = { local: 'Datos declarados', recibo: 'Recibo de sueldo', documento: 'DNI', vida: 'Prueba de vida', cara: 'Comparación de la cara', renaper: 'RENAPER' };
   var IMAGENES = { dni_frente: 'DNI (frente)', dni_dorso: 'DNI (dorso)', selfie: 'Selfie', recibo: 'Recibo de sueldo' };
@@ -35,6 +35,8 @@
     });
     return e;
   }
+  /* append que ignora los huecos (null / false): nunca dibuja «null». */
+  function anexar(padre) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) padre.append(arguments[i]); }
   function vaciar(e) { while (e.firstChild) e.removeChild(e.firstChild); return e; }
   function fecha(t) {
     var m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/.exec(t || '');
@@ -223,7 +225,7 @@
     var c = d.datos || {};
     var cuerpo = vaciar($('afa-m-cuerpo'));
     $('afa-m-titulo').textContent = ((c.nombre || '') + ' ' + (c.apellido || '')).trim() || 'Solicitud de afiliación';
-    cuerpo.append(
+    anexar(cuerpo,
       h('div', { class: 'afa-estado' }, chip(d.estado), verificacion(d.resultado),
         d.estado !== 'pendiente' ? h('span', { class: 'muted', text: 'Resuelta el ' + fecha(d.resuelta_en) + (d.resuelta_por ? ' por ' + d.resuelta_por : '') }) : null),
       d.estado === 'rechazada' && d.motivo ? h('p', { class: 'afa-motivo-visto' }, h('b', null, 'Motivo: '), d.motivo) : null,

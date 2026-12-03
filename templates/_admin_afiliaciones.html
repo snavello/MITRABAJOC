@@ -72,17 +72,5 @@
     {% for sec in seccionales_visibles %}<option value="{{ sec.id }}">{{ sec.nombre }}</option>{% endfor %}
   </select>
 
-  <div class="modal-recibo-overlay" id="afa-overlay" onclick="if (event.target === this) AfiliacionesAdmin.cerrar()">
-    <div class="modal-recibo" style="max-width:720px;" role="dialog" aria-modal="true" aria-labelledby="afa-m-titulo">
-      <div class="modal-recibo-enc">
-        <h3 id="afa-m-titulo">Solicitud de afiliación</h3>
-        <button type="button" class="modal-recibo-cerrar" onclick="AfiliacionesAdmin.cerrar()" aria-label="Cerrar">
-          <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-        </button>
-      </div>
-      <div class="modal-recibo-body">
-        <div class="modal-recibo-card" id="afa-m-cuerpo">Cargando…</div>
-      </div>
-    </div>
-  </div>
+  {# El modal de la solicitud (#afa-overlay) vive en admin.html, junto al resto de los modales. #}
 </div>

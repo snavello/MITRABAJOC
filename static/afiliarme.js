@@ -47,6 +47,8 @@
     Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
     return n;
   }
+  /* replaceChildren con listas anidadas y huecos (null): nunca dibuja «null» ni «[object …]». */
+  function poner(caja, hijos) { caja.replaceChildren.apply(caja, [].concat.apply([], hijos).filter(Boolean)); }
   function mostrarError(id, texto) { var e = $(id); e.textContent = texto || ''; e.hidden = !texto; }
   function subir() { window.scrollTo({ top: 0, behavior: 'auto' }); }
 
@@ -438,8 +440,10 @@
     }
     botones.push(boton('Corregir mis datos y volver a verificar', r.puede_firmar ? 'suave' : 'principal', volverADatos));
     botones.push(boton('Empezar de cero', 'suave', empezarDeCero));
-    caja.replaceChildren(aro, el('h2', { className: clase, textContent: titulo }), el('p', { className: 'sub', textContent: texto }), extra, lista,
-      detalleChequeos(r.fases || []), el('div', { className: 'ap-botones' }, botones));
+    var detalle = detalleChequeos(r.fases || []);
+    if (detalle && r.resultado === 'rechazar') detalle.open = true;     // si no pasó, se ve por qué
+    poner(caja, [aro, el('h2', { className: clase, textContent: titulo }), el('p', { className: 'sub', textContent: texto }), extra, lista,
+      detalle, el('div', { className: 'ap-botones' }, botones)]);
     subir();
   }
   function finalizarError(e) {
@@ -456,10 +460,10 @@
     var botones = [];
     var sinSalida = e.codigo === 'E-AFIL-01' || e.codigo === 'E-AFIL-02' || e.codigo === 'E-AFIL-03' || e.codigo === 'E-AFIL-04' || e.codigo === 'E-AFIL-12';
     if (!sinSalida) botones.push(boton('Probar de nuevo', 'principal', volverADatos));
-    caja.replaceChildren(aro, el('h2', { className: 'mal', textContent: 'No se pudo completar' }),
+    poner(caja, [aro, el('h2', { className: 'mal', textContent: 'No se pudo completar' }),
       el('p', { className: 'sub', textContent: e.message }),
       e.codigo ? el('p', { className: 'ap-nota', textContent: 'Código ' + e.codigo }) : null,
-      el('div', { className: 'ap-botones' }, botones));
+      el('div', { className: 'ap-botones' }, botones)]);
     subir();
   }
   function verificar() {
@@ -477,10 +481,11 @@
   }
 
   // ---------------------------------------------------------------- la firma
-  var pad = $('ap-pad'), ctx = pad.getContext('2d'), dibujando = false, trazos = 0;
+  var pad = $('ap-pad'), ctx = pad.getContext('2d'), dibujando = false, trazos = 0, padAncho = 0;
   function ajustarPad() {
     var r = pad.getBoundingClientRect();
     if (!r.width) return;
+    padAncho = Math.round(r.width);
     var k = Math.min(2, window.devicePixelRatio || 1);
     pad.width = Math.round(r.width * k); pad.height = Math.round(r.height * k);
     ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -501,7 +506,13 @@
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { pad.addEventListener(t, function () { dibujando = false; }); });
   $('ap-borrar-firma').addEventListener('click', ajustarPad);
   $('ap-acepto').addEventListener('change', actualizarFirma);
-  window.addEventListener('resize', function () { if (!secciones.firma.hidden) ajustarPad(); });
+  /* En el celular la barra del navegador aparece y desaparece al scrollear y eso dispara
+     `resize` sin cambiar el ancho: redibujar entonces borraría la firma que se está haciendo. */
+  window.addEventListener('resize', function () {
+    if (secciones.firma.hidden) return;
+    var ancho = Math.round(pad.getBoundingClientRect().width);
+    if (ancho && ancho !== padAncho) ajustarPad();
+  });
   function irAFirma() {
     ocupado = false;
     $('ap-disclaimer').textContent = cfg.disclaimer;      // el texto del servidor, completo y como texto
