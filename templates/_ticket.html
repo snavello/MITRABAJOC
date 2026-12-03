@@ -1,0 +1,64 @@
+{#- El ticket de la entrada (cuerpo, talón con el QR, sello). Lo incluyen la página de la
+    entrada (fiesta_entrada.html) y el selector de modelos (_ticket_selector.html), así la
+    miniatura y la entrada real son el MISMO marcado.
+
+    Variables que espera, todas las pone quien lo incluye:
+      evento, reserva          lo mismo que la página de la entrada
+      habilitada, entro_todo   ¿ya se muestra el QR?  ¿entraron todos?
+      qr_svg, filigrana        el SVG del QR y el de la filigrana (puede venir vacío)
+      texto_espera             la frase del talón sellado
+      entrada_desde            fecha desde la que aparece el QR (puede venir vacío)
+      tk                       {modelo, con_foto, foto_url, logo_url, logo_alt}
+      muestra                  True en las miniaturas: sin ids (no se repiten) y sin vínculos que lleven a ningún lado
+
+    El aspecto lo pone static/fiesta/ticket.css (Gala) y la hoja del modelo
+    (static/fiesta/tickets/<clave>.css, bajo [data-ticket="<clave>"]). Los `<i>` de `te-deco`
+    son adornos vacíos que algunos modelos pintan (formas, haces de luz, índices). -#}
+{#- Gala no lleva la foto en el ticket: es el fondo de la página (el selector la pone de fondo de la miniatura). -#}
+{% set _foto = tk.con_foto and tk.foto_url and tk.modelo != 'gala' %}
+{% set _estado = 'ingreso' if entro_todo else ('espera' if not habilitada else 'qr') %}
+<div class="te-sombra"{% if not muestra %} data-armado{% endif %}>
+  <article class="te-ticket{% if not habilitada %} te-espera{% endif %}{% if entro_todo %} te-ingreso{% endif %}"
+           data-foto="{{ 'si' if _foto else 'no' }}" data-estado="{{ _estado }}" data-tipo="{{ reserva.tipo }}" aria-label="Entrada">
+    <div class="te-fondo" aria-hidden="true">{{ (filigrana or '')|safe }}</div>
+    {% if _foto %}<div class="te-foto" aria-hidden="true"><img src="{{ tk.foto_url }}" alt="" decoding="async"></div>{% endif %}
+    <span class="te-deco" aria-hidden="true"><i></i><i></i><i></i></span>
+
+    <div class="te-cuerpo">
+      <div class="te-marca">
+        <span class="te-logo"><img src="{{ tk.logo_url }}" alt="{{ tk.logo_alt }}" height="46"></span>
+        <span class="te-num">{{ reserva.numero }}</span>
+      </div>
+      <h1 class="te-evento"><span>{{ evento.nombre }}</span></h1>
+      <p class="te-cuando">{% if evento.fecha_texto %}<b class="te-fecha">{{ evento.fecha_texto }}</b>{% endif %}{% if evento.lugar %}<span class="te-lugar">{{ evento.lugar }}</span>{% endif %}</p>
+      {% if evento.direccion or evento.url_mapa %}<p class="te-dir">{% if evento.direccion %}<span>{{ evento.direccion }}</span>{% endif %}{% if evento.url_mapa %}<a class="f-pin" href="{{ evento.url_mapa }}" target="_blank" rel="noopener" aria-label="Cómo llegar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></a>{% endif %}</p>{% endif %}
+      <hr class="te-hilo">
+      <div class="te-nombre-r">A nombre de</div>
+      <p class="te-nombre">{{ reserva.nombre }}</p>
+      <div class="te-admite">ADMITE {{ reserva.cantidad }} {{ 'PERSONA' if reserva.cantidad == 1 else 'PERSONAS' }}</div>
+      {% if reserva.tipo == 'cortesia' %}<div class="te-banda">{{ (reserva.leyenda or 'Invitado Especial')|upper }}</div>{% endif %}
+    </div>
+
+    <div class="te-talon">
+    {% if habilitada %}
+      <div class="te-qr"{% if not muestra %} id="qr-caja"{% endif %}>{{ qr_svg|safe }}</div>
+      <div class="te-aro"{% if not muestra %} id="qr-aro"{% endif %} aria-live="off">
+        <svg viewBox="0 0 22 22" aria-hidden="true"><circle class="pista" cx="11" cy="11" r="9"/><circle class="avance"{% if not muestra %} id="qr-avance"{% endif %} cx="11" cy="11" r="9" stroke-dasharray="56.5" stroke-dashoffset="0"/></svg>
+        <span{% if not muestra %} id="qr-leyenda"{% endif %}>Se renueva solo</span>
+      </div>
+      <p class="te-aviso-qr">Mostralo en la puerta. No sirve una captura: el código cambia cada pocos minutos.</p>
+    {% else %}
+      <div class="te-lacre">
+        <svg viewBox="0 0 54 54" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="12" y="24" width="30" height="22" rx="4"/><path d="M18 24v-6a9 9 0 0 1 18 0v6"/><circle cx="27" cy="35" r="2.4" fill="currentColor"/></svg>
+        <b>Entrada confirmada</b>
+        <span>{{ texto_espera }}</span>
+        {% if entrada_desde %}<span class="te-lacre-f">Desde el {{ entrada_desde }}</span>{% endif %}
+      </div>
+    {% endif %}
+    </div>
+
+    {% if entro_todo %}
+      <div class="te-sello" role="status"><b>INGRESÓ</b>{% if reserva.ultimo_ingreso %}<span>{{ reserva.ultimo_ingreso[11:16] if reserva.ultimo_ingreso|length >= 16 else reserva.ultimo_ingreso }}</span>{% endif %}</div>
+    {% endif %}
+  </article>
+</div>

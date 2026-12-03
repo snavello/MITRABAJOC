@@ -1,0 +1,91 @@
+/* Ticket 101 · Hipercoche (XSD: hipercoche). Lujo nocturno: azul medianoche, mayúsculas de Archivo en
+   peso liviano y ancho muy espaciadas, y plata metálica. La foto se enciende desde el negro (nunca
+   sin velo) y un brillo de metal cruza el título. Un filete de luz que se abre desde el centro. */
+@font-face { font-family: "Archivo"; src: url("/static/fonts/archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-style: normal; font-display: swap; }
+@font-face { font-family: "Hanken Grotesk"; src: url("/static/fonts/hanken-grotesk.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+[data-ticket="hipercoche"] {
+  --f-noche: #05080f; --f-texto: #e6e9ef; --f-texto-suave: #b4bccb;
+  --f-oro: #c9cfd8; --f-oro-claro: #f1f3f6; --f-oro-oscuro: #8fa6ff; --f-tinta: #05080f;
+  --f-vidrio: #0f172b; --f-filo: rgba(199, 206, 216, .22); --f-linea: rgba(199, 206, 216, .15);
+  --f-display: "Archivo", sans-serif; --f-texto-fuente: "Hanken Grotesk", system-ui, sans-serif; --f-mono: "Archivo", sans-serif;
+  --f-radio: 2px; --f-radio-chico: 2px; --f-sombra: none;
+}
+[data-ticket="hipercoche"] .f-fondo { background: radial-gradient(80% 40% at 50% 0, #101a35, #05080f 75%); }
+[data-ticket="hipercoche"] .f-bokeh, [data-ticket="hipercoche"] .f-grano { display: none; }
+[data-ticket="hipercoche"] .te-volver { color: #b4bccb; font: 300 11px/1 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .28em; text-transform: uppercase; }
+[data-ticket="hipercoche"] .te-volver:hover { color: #f1f3f6; }
+[data-ticket="hipercoche"] .f-tarjeta { background: #0f172b; color: #e6e9ef; border: 1px solid rgba(199, 206, 216, .22); border-radius: 2px; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-ticket="hipercoche"] .f-tarjeta.f-oro { border-color: rgba(143, 166, 255, .6); box-shadow: none; }
+[data-ticket="hipercoche"] .f-tarjeta h2 { font: 300 11px/1 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .3em; text-transform: uppercase; color: #8fa6ff; }
+[data-ticket="hipercoche"] .f-titulo { font: 300 clamp(20px, 5.4vw, 26px)/1.25 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .12em; text-transform: uppercase; color: #f1f3f6; }
+[data-ticket="hipercoche"] .f-sub { font: 400 15px/1.5 "Hanken Grotesk", sans-serif; color: #b4bccb; }
+[data-ticket="hipercoche"] .f-btn { background: linear-gradient(180deg, #e8ebf0, #b4bbc7); color: #05080f; border: 0; border-radius: 2px; box-shadow: none; font: 500 12px/1 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .24em; text-transform: uppercase; }
+[data-ticket="hipercoche"] .f-btn.f-sec { background: transparent; color: #f1f3f6; box-shadow: inset 0 0 0 1px rgba(199, 206, 216, .4); }
+[data-ticket="hipercoche"] .f-aviso { background: #0f172b; color: #e6e9ef; border: 1px solid rgba(199, 206, 216, .22); border-left: 2px solid #8fa6ff; border-radius: 2px; }
+
+[data-ticket="hipercoche"] .te-sombra { filter: drop-shadow(0 22px 30px rgba(0, 0, 0, .75)); }
+[data-ticket="hipercoche"] .te-ticket {
+  --te-radio: 2px; --ojal: 0px;
+  --te-tinta: #f1f3f6; --te-suave: #c9cfd8; --te-rotulo: #aab3c4; --te-acento: #8fa6ff; --te-ok: #c9cfd8; --te-perf: rgba(199, 206, 216, .45);
+  --te-f-tit: "Archivo", sans-serif; --te-f-txt: "Hanken Grotesk", system-ui, sans-serif;
+  --te-f-ser: "Archivo", sans-serif; --te-f-mono: "Archivo", sans-serif;
+  background: #05080f; border: 1px solid rgba(199, 206, 216, .22); -webkit-mask: none; mask: none;
+}
+[data-ticket="hipercoche"] .te-ticket::before { content: none; }
+[data-ticket="hipercoche"] .te-ticket::after { content: ""; inset: 0; z-index: 4; pointer-events: none; background: linear-gradient(105deg, transparent 42%, rgba(241, 243, 246, .13) 50%, transparent 58%); translate: -120% 0; animation: te-brillo 2400ms var(--ease-mueve) 700ms forwards; }
+[data-ticket="hipercoche"] .te-fondo { display: none; }
+
+[data-ticket="hipercoche"] .te-cuerpo { background: linear-gradient(180deg, #0a1124, #05080f); padding: 24px 26px 26px; }
+[data-ticket="hipercoche"][data-foto="si"] .te-cuerpo { background: none; }
+[data-ticket="hipercoche"][data-foto="si"] .te-foto { display: block; background: #05080f; }
+[data-ticket="hipercoche"] .te-foto img { filter: grayscale(1) contrast(1.15) brightness(.85); animation: te-hip-enciende 1800ms var(--ease-entrada) backwards; }
+[data-ticket="hipercoche"] .te-foto::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 8, 15, .7) 0%, rgba(5, 8, 15, .5) 30%, rgba(5, 8, 15, .82) 60%, #05080f 100%), radial-gradient(90% 50% at 85% 20%, rgba(143, 166, 255, .18), transparent); }
+/* el filete de luz abierto desde el centro, y dos marcas de esquina */
+[data-ticket="hipercoche"] .te-deco { display: block; position: absolute; z-index: 3; inset: 0 var(--stub) 0 0; pointer-events: none; }
+[data-ticket="hipercoche"] .te-deco i { position: absolute; display: block; }
+[data-ticket="hipercoche"] .te-deco i:nth-child(1) { left: 26px; right: 26px; top: 108px; height: 1px; background: linear-gradient(90deg, transparent, #c9cfd8 50%, transparent); transform-origin: 50% 50%; }
+[data-ticket="hipercoche"] .te-deco i:nth-child(2), [data-ticket="hipercoche"] .te-deco i:nth-child(3) { width: 14px; height: 14px; bottom: 12px; }
+[data-ticket="hipercoche"] .te-deco i:nth-child(2) { left: 12px; border-left: 1px solid #8fa6ff; border-bottom: 1px solid #8fa6ff; }
+[data-ticket="hipercoche"] .te-deco i:nth-child(3) { right: 12px; border-right: 1px solid #8fa6ff; border-bottom: 1px solid #8fa6ff; }
+
+[data-ticket="hipercoche"] .te-marca { position: relative; z-index: 4; }
+[data-ticket="hipercoche"] .te-logo { padding: 6px 12px; border-radius: 2px; background: #77797f; box-shadow: 0 0 0 1px rgba(199, 206, 216, .55); }
+[data-ticket="hipercoche"] .te-logo img { height: 30px; opacity: 1; }
+[data-ticket="hipercoche"] .te-num { font: 300 11px/1 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .24em; color: #c9cfd8; }
+[data-ticket="hipercoche"] .te-evento { position: relative; z-index: 4; margin: 44px 0 14px; font: 300 clamp(24px, 6.6vw, 31px)/1.22 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .1em; text-transform: uppercase; color: transparent; background: linear-gradient(100deg, #f1f3f6 0, #c9cfd8 40%, #ffffff 50%, #b4bccb 62%, #f1f3f6 100%) 0 0 / 220% 100% no-repeat; -webkit-background-clip: text; background-clip: text; }
+[data-ticket="hipercoche"] .te-cuando { position: relative; z-index: 4; font: 400 14.5px/1.45 "Hanken Grotesk", sans-serif; font-style: normal; color: #c9cfd8; }
+[data-ticket="hipercoche"] .te-cuando b { font: 400 12px/1.5 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .16em; text-transform: uppercase; color: #8fa6ff; }
+[data-ticket="hipercoche"] .te-dir { position: relative; z-index: 4; font: 400 13px/1.35 "Hanken Grotesk", sans-serif; font-style: normal; color: #b4bccb; }
+[data-ticket="hipercoche"] .te-dir .f-pin { color: #8fa6ff; }
+[data-ticket="hipercoche"] .te-hilo { position: relative; z-index: 4; height: 1px; background: rgba(199, 206, 216, .3); margin: 20px 0 16px; }
+[data-ticket="hipercoche"] .te-nombre-r { position: relative; z-index: 4; font: 300 10px/1 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .3em; color: #aab3c4; }
+[data-ticket="hipercoche"] .te-nombre { position: relative; z-index: 4; font: 300 clamp(18px, 4.8vw, 22px)/1.3 "Archivo", sans-serif; font-stretch: 112%; letter-spacing: .08em; text-transform: uppercase; color: #f1f3f6; margin-bottom: 16px; }
+[data-ticket="hipercoche"] .te-admite { position: relative; z-index: 4; margin-top: auto; align-self: flex-start; padding: 9px 14px; border: 1px solid rgba(199, 206, 216, .5); font: 400 11.5px/1 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .26em; color: #f1f3f6; }
+[data-ticket="hipercoche"] .te-banda { position: relative; z-index: 4; margin: 12px 0 0; padding: 10px 14px; background: linear-gradient(180deg, #e8ebf0, #b4bbc7); color: #05080f; font: 500 11.5px/1.2 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .3em; }
+
+[data-ticket="hipercoche"] .te-talon { background: #0f172b; border-left: 1px solid rgba(199, 206, 216, .3); border-top: 0; color: #f1f3f6; }
+[data-ticket="hipercoche"] .te-qr { border-radius: 2px; box-shadow: 0 0 0 1px #c9cfd8, 0 0 0 6px #0f172b, 0 0 0 7px rgba(143, 166, 255, .6); }
+[data-ticket="hipercoche"] .te-aro { font: 300 11px/1 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .1em; color: #f1f3f6; }
+[data-ticket="hipercoche"] .te-aro .pista { stroke: rgba(199, 206, 216, .25); stroke-width: 1.8; }
+[data-ticket="hipercoche"] .te-aro .avance { stroke: #8fa6ff; stroke-width: 1.8; stroke-linecap: butt; }
+[data-ticket="hipercoche"] .te-aviso-qr { color: #b4bccb; }
+[data-ticket="hipercoche"] .te-lacre svg { color: #8fa6ff; }
+[data-ticket="hipercoche"] .te-lacre b { font: 300 13px/1.4 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .16em; text-transform: uppercase; color: #f1f3f6; }
+[data-ticket="hipercoche"] .te-lacre span { color: #b4bccb; }
+[data-ticket="hipercoche"] .te-sello { border: 1px solid #c9cfd8; border-radius: 2px; background: rgba(5, 8, 15, .94); color: #f1f3f6; rotate: -6deg; }
+[data-ticket="hipercoche"] .te-sello b { font: 300 clamp(24px, 6vw, 32px)/1 "Archivo", sans-serif; font-stretch: 125%; letter-spacing: .2em; }
+[data-ticket="hipercoche"] .te-sello span { font: 400 12px/1.3 "Hanken Grotesk", sans-serif; letter-spacing: .1em; color: #8fa6ff; }
+
+@container te (max-width: 720px) {
+  [data-ticket="hipercoche"] .te-talon { border-left: 0; border-top: 1px solid rgba(199, 206, 216, .3); }
+  [data-ticket="hipercoche"] .te-deco { inset: 0 0 var(--stub) 0; }
+}
+@keyframes te-hip-enciende { from { opacity: 0; } }
+@keyframes te-hip-abre { from { scale: 0 1; } }
+@keyframes te-hip-metal { from { background-position: 100% 0; } to { background-position: 0 0; } }
+[data-ticket="hipercoche"] .te-deco i:nth-child(1) { animation: te-hip-abre var(--mov-lento) var(--ease-entrada) 250ms backwards; }
+[data-ticket="hipercoche"] .te-evento { animation: te-hip-metal 2600ms var(--ease-entrada) 500ms backwards; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ticket="hipercoche"] .te-deco i:nth-child(1), [data-ticket="hipercoche"] .te-evento, [data-ticket="hipercoche"] .te-foto img, [data-ticket="hipercoche"] .te-ticket::after { animation: none; }
+}
