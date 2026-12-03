@@ -96,7 +96,7 @@ cuenta), no en cada commit.
 
 ## 2. Recursos publicados en `/entornos` (Pruebas, con PIN)
 
-`https://mitrabajo-pruebas.onrender.com/entornos#recursos`. El PIN está en
+`https://pruebas.micolmena.com.ar/entornos#recursos`. El PIN está en
 la variable `PIN_ENTORNOS` de Render (Pruebas); quien lo necesite lo pide
 a SDN. **No se escribe en ningún documento.**
 
@@ -172,8 +172,8 @@ se agregan a esta tabla.
 
 | Qué | Dónde | Detalle |
 |---|---|---|
-| Pruebas | `mitrabajo-pruebas.onrender.com` (sigue `main`) | `DESPLIEGUE_RENDER.md` |
-| Demo | `mitrabajo.onrender.com` (sigue `demo`) | `FLUJO.md`; se promueve con `promover_demo.py` |
+| Pruebas | `pruebas.micolmena.com.ar` (sigue `main`) | `DESPLIEGUE_RENDER.md` |
+| Demo | `demo.micolmena.com.ar` (sigue `demo`) | `FLUJO.md`; se promueve con `promover_demo.py` |
 | Accesos de demo y prueba | `/entornos` (con PIN) y `CLAUDE.md` "Accesos de la demo" | — |
 | Inventario de cuentas (GitHub, Render, Anthropic, dominio) y su titularidad | Artefacto "Anexo Interno Colm3na", área A; Plan Maestro "Titularidad de cuentas" | Plan por pasos hacia XP (Teams) |
 | Variables de entorno de Render | `CLAUDE.md` "Variables de entorno"; valores solo en Render | Nunca en documentos |
