@@ -1,3 +1,7 @@
+{#- Sin `modulo` es la herramienta vieja (/fiesta/sindicato): todo igual que siempre. Con `modulo`
+    (Eventos) las rutas salen de `api` (prefijo de ESE evento) y la marca es la del sindicato. -#}
+{% set es_modulo = modulo|default(false) %}
+{% set en_panel = panel|default(false) %}
 <!doctype html>
 <html lang="es">
 <head>
@@ -5,21 +9,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0f1f">
 <meta name="robots" content="noindex">
-<title>{% if evento %}{{ evento.nombre }}{% else %}Fiesta{% endif %} — Sindicato</title>
+<title>{% if es_modulo %}{{ evento.nombre }} — {{ marca.nombre if marca else 'Eventos' }}{% else %}{% if evento %}{{ evento.nombre }}{% else %}Fiesta{% endif %} — Sindicato{% endif %}</title>
 <link rel="stylesheet" href="/static/movimiento.css?v={{ sello_static('movimiento.css') }}">
 <link rel="stylesheet" href="/static/fiesta/fiesta.css?v={{ sello_static('fiesta/fiesta.css') }}">
 <link rel="stylesheet" href="/static/fiesta/sindicato.css?v={{ sello_static('fiesta/sindicato.css') }}">
+{% if es_modulo %}<link rel="stylesheet" href="/static/fiesta/eventos_sindicato.css?v={{ sello_static('fiesta/eventos_sindicato.css') }}">{% endif %}
 </head>
-<body class="fs" data-rol="{{ operador.rol if operador else '' }}" data-debe="{{ '1' if operador and operador.debe_cambiar_clave else '' }}" data-mp-modo="{{ mp_modo }}">
+<body class="fs" data-rol="{{ operador.rol if operador else '' }}" data-debe="{{ '1' if operador and operador.debe_cambiar_clave else '' }}" data-mp-modo="{{ mp_modo }}"{% if es_modulo %} data-modulo="1" data-api="{{ api }}" data-panel="{{ 1 if en_panel else 0 }}" data-web="{{ web }}" data-evento-id="{{ evento.id }}" data-estado="{{ evento.estado }}" data-acceso="{{ evento.acceso }}" data-marca-nombre="{{ marca.nombre if marca else '' }}" data-marca-logo="{{ marca.logo_url if marca else '' }}"{% endif %}>
 <div class="fs-fondo" aria-hidden="true"></div>
 
 <header class="fs-enc">
+  {% if es_modulo %}
+  {% if marca and marca.logo_url %}<img class="fs-logo" src="{{ marca.logo_url }}" alt="{{ marca.nombre }}">{% endif %}
+  {% else %}
   <img class="fs-logo" src="/static/fiesta/logo_supara_oro.png?v={{ sello_static('fiesta/logo_supara_oro.png') }}" alt="SUPARA">
+  {% endif %}
   <div class="fs-enc-txt">
-    <b>{% if evento %}{{ evento.nombre }}{% else %}Fiesta{% endif %}</b>
-    <span>{% if operador %}{{ operador.nombre }} · {{ 'Administración' if operador.rol == 'admin' else 'Puerta' }}{% else %}Panel del sindicato{% endif %}</span>
+    <b>{% if evento %}{{ evento.nombre }}{% else %}{{ 'Evento' if es_modulo else 'Fiesta' }}{% endif %}</b>
+    <span>{% if es_modulo and marca and marca.nombre %}{{ marca.nombre }} · {% endif %}{% if operador %}{{ operador.nombre }} · {{ 'Administración' if operador.rol == 'admin' else 'Puerta' }}{% else %}Panel del sindicato{% endif %}</span>
   </div>
-  {% if operador %}<button type="button" class="fs-btn fs-btn-fino" id="btn-salir">Salir</button>{% endif %}
+  {% if es_modulo and en_panel %}<a class="fs-btn fs-btn-fino" id="btn-volver" href="{{ '/admin' }}#eventos">Volver a Eventos</a>
+  {% elif operador %}<button type="button" class="fs-btn fs-btn-fino" id="btn-salir">Salir</button>{% endif %}
 </header>
 
 <main class="fs-main">
@@ -49,13 +59,31 @@
     </form>
   </section>
 {% else %}
+  {% if es_modulo and operador.rol == 'admin' %}
+  {# ---- Estado del evento: publicar, volver a borrador, finalizar ---- #}
+  <section class="fs-estado fs-vidrio" id="barra-estado">
+    <div class="fs-estado-fila">
+      <span class="fs-pildora" id="estado-pildora">…</span>
+      <span class="fs-pildora" id="cobro-pildora">…</span>
+      <span class="fs-suave" id="estado-texto"></span>
+    </div>
+    <div class="fs-fila-btn" id="estado-acciones"></div>
+    <p class="fs-aviso fs-error" id="estado-error" role="alert" hidden></p>
+    <p class="fs-aviso" id="solo-lectura" role="status" hidden>Este evento es de toda la sede: lo ves en solo lectura. Lo edita quien administra todo el sindicato.</p>
+    <div class="fs-enlace" id="enlace-evento" hidden>
+      <span class="fs-suave">Enlace para compartir con el padrón</span>
+      <input id="enlace-url" readonly>
+      <button type="button" class="fs-btn fs-btn-sec" id="btn-copiar-evento">Copiar enlace</button>
+    </div>
+  </section>
+  {% endif %}
   <nav class="fs-tabs" role="tablist" id="tabs">
     {% if operador.rol == 'admin' %}
     <button type="button" role="tab" class="fs-tab" data-tab="panel" aria-selected="true">Panel</button>
     {% endif %}
-    <button type="button" role="tab" class="fs-tab" data-tab="puerta" aria-selected="{{ 'true' if operador.rol != 'admin' else 'false' }}">Puerta</button>
+    {% if puede_puerta|default(true) %}<button type="button" role="tab" class="fs-tab" data-tab="puerta" aria-selected="{{ 'true' if operador.rol != 'admin' else 'false' }}">Puerta</button>{% endif %}
     {% if operador.rol == 'admin' %}
-    <button type="button" role="tab" class="fs-tab" data-tab="padron" aria-selected="false">Padrón</button>
+    {% if not es_modulo or evento.acceso == 'padron' %}<button type="button" role="tab" class="fs-tab" data-tab="padron" aria-selected="false">Padrón</button>{% endif %}
     <button type="button" role="tab" class="fs-tab" data-tab="cortesias" aria-selected="false">Cortesías</button>
     <button type="button" role="tab" class="fs-tab" data-tab="config" aria-selected="false">Configuración</button>
     {% endif %}
@@ -73,7 +101,7 @@
         <select name="tipo"><option value="">Todos</option><option value="afiliado">Afiliado</option><option value="cortesia">Cortesía</option></select></label>
       <label>Ingreso
         <select name="ingreso"><option value="todas">Todas</option><option value="si">Ya ingresaron</option><option value="no">Sin ingresar</option></select></label>
-      <a class="fs-btn fs-btn-sec" id="btn-csv" href="/fiesta/sindicato/reservas.csv" download>Descargar CSV</a>
+      <a class="fs-btn fs-btn-sec" id="btn-csv" href="{{ (api ~ '/reservas.csv') if es_modulo else '/fiesta/sindicato/reservas.csv' }}" download>Descargar CSV</a>
     </form>
     <p class="fs-suave fs-cuenta" id="reservas-cuenta"></p>
     <div class="fs-tabla-caja"><table class="fs-tabla" id="tabla-reservas">
@@ -99,7 +127,7 @@
       <label class="fs-check"><input type="checkbox" id="chk-elegir"> Elegir cuántas personas pasan en cada lectura</label>
       <form class="fs-pegar" id="form-pegar" autocomplete="off">
         <label>Si no anda la cámara, pegá acá el texto del QR
-          <input name="texto" id="texto-qr" placeholder="https://…/fiesta/e/…?k=…" autocapitalize="none"></label>
+          <input name="texto" id="texto-qr" placeholder="https://…/{{ 'eventos' if es_modulo else 'fiesta' }}/e/…?k=…" autocapitalize="none"></label>
         <button class="fs-btn fs-btn-sec" type="submit">Comprobar</button>
       </form>
     </div>
@@ -121,8 +149,9 @@
   <section class="fs-panel" data-panel="padron" data-mov-vista hidden>
     <div class="fs-vidrio fs-bloque">
       <h2 class="fs-h2">Cargar el padrón con un CSV</h2>
+      {% if es_modulo %}<p class="fs-suave">Este evento se abre con legajo y DNI: solo entra quien esté en este padrón.</p>{% endif %}
       <p class="fs-suave">Columnas: legajo;dni;nombre;mail (la cabecera es opcional). Primero se ensaya: ves qué se va a cargar y qué filas tienen error, y recién después confirmás.</p>
-      <form id="form-csv" autocomplete="off">
+      <form id="form-csv" autocomplete="off" data-escritura>
         <input type="file" name="archivo" id="csv-archivo" accept=".csv,text/csv,text/plain" required>
         <button class="fs-btn fs-btn-sec" type="submit">Ensayar</button>
       </form>
@@ -137,7 +166,7 @@
 
     <div class="fs-vidrio fs-bloque">
       <h2 class="fs-h2">Agregar una persona</h2>
-      <form class="fs-grid-form" id="form-padron" autocomplete="off">
+      <form class="fs-grid-form" id="form-padron" autocomplete="off" data-escritura>
         <label>Legajo<input name="legajo" required></label>
         <label>DNI<input name="dni" required inputmode="numeric"></label>
         <label>Nombre y apellido<input name="nombre" required></label>
@@ -163,8 +192,8 @@
   <section class="fs-panel" data-panel="cortesias" data-mov-vista hidden>
     <div class="fs-vidrio fs-bloque">
       <h2 class="fs-h2">Emitir una cortesía</h2>
-      <p class="fs-suave">Una entrada a nombre de una persona invitada. No pasa por MercadoPago y descuenta del cupo general.</p>
-      <form class="fs-grid-form" id="form-cortesia" autocomplete="off">
+      <p class="fs-suave">Una entrada a nombre de una persona invitada. No pasa por MercadoPago y descuenta del cupo general.{% if es_modulo %} Se le entrega por un enlace propio: no necesita cuenta.{% endif %}</p>
+      <form class="fs-grid-form" id="form-cortesia" autocomplete="off" data-escritura>
         <label>Nombre y apellido<input name="nombre" required></label>
         <label>DNI<input name="dni" required inputmode="numeric"></label>
         <label>Cantidad de personas<input name="cantidad" type="number" min="1" max="20" value="1" required></label>
@@ -188,18 +217,30 @@
   <section class="fs-panel" data-panel="config" data-mov-vista hidden>
     <div class="fs-vidrio fs-bloque">
       <h2 class="fs-h2">El evento</h2>
-      <form class="fs-grid-form" id="form-config" autocomplete="off">
+      <form class="fs-grid-form" id="form-config" autocomplete="off" data-escritura>
         <label class="fs-ancho">Nombre<input name="nombre" required></label>
         <label>Fecha y hora<input name="fecha_hora" type="datetime-local" required></label>
         <label>Lugar<input name="lugar" required></label>
         <label>Dirección<input name="direccion" maxlength="200" placeholder="Calle y número, localidad"></label>
-        <label>Valor de la reserva por persona ($)<input name="precio" type="number" min="0" step="1" required></label>
+        <label>Valor de la reserva por persona ($){% if es_modulo %} <small class="fs-ayuda-campo">0 = gratuito, no pasa por el pago</small>{% endif %}<input name="precio" type="number" min="0" step="1" required></label>
         <label>Tope por afiliado<input name="tope_por_afiliado" type="number" min="1" required></label>
         <label>Tope general<input name="tope_general" type="number" min="1" required></label>
         <label>La entrada se habilita (horas antes)<input name="horas_antes" type="number" min="0" required></label>
         <label>La reserva sin pagar vence (minutos)<input name="minutos_vencimiento" type="number" min="1" required></label>
         <label>Leyenda de las cortesías<input name="leyenda_cortesia" placeholder="Invitado Especial"></label>
         <label class="fs-ancho">Texto del ticket (opcional)<input name="leyenda_ticket"></label>
+        {% if es_modulo %}
+        <label class="fs-ancho">Descripción del evento (opcional)<textarea name="descripcion" rows="3" maxlength="1000" placeholder="Se muestra a quien saca la entrada"></textarea></label>
+        <label>Quién saca entradas
+          <select name="acceso" id="cfg-acceso">
+            <option value="app">Afiliados, desde la app de Colm3na</option>
+            <option value="padron">Padrón propio, con legajo y DNI</option>
+          </select><small class="fs-ayuda-campo" id="cfg-acceso-ayuda">No se puede cambiar cuando ya hay reservas.</small></label>
+        <label>Seccional
+          <select name="seccional_id" id="cfg-seccional"><option value="">Toda la sede (general)</option></select></label>
+        <label>Texto en el resumen de la tarjeta (máx. 22)<input name="descriptor_cobro" maxlength="22" placeholder="Ej.: {{ ((marca.nombre if marca and marca.nombre else 'EVENTO') ~ '')[:18]|upper }}"></label>
+        <label>Filigrana del ticket (máx. 24)<input name="filigrana_texto" maxlength="24" placeholder="Por defecto, el nombre del sindicato"></label>
+        {% endif %}
         <button class="fs-btn fs-btn-oro" type="submit">Guardar</button>
       </form>
       <p class="fs-aviso" id="config-msg" role="status" hidden></p>
@@ -211,12 +252,24 @@
       <div class="fs-foto">
         <div class="fs-foto-vista" id="foto-vista"><span class="fs-suave" id="foto-vacia">Sin foto: se usa el fondo de gala.</span></div>
         <div class="fs-fila-btn">
-          <label class="fs-btn fs-btn-sec fs-subir">Elegir una foto<input type="file" id="foto-archivo" accept="image/*" hidden></label>
+          <label class="fs-btn fs-btn-sec fs-subir" data-escritura>Elegir una foto<input type="file" id="foto-archivo" accept="image/*" hidden></label>
           <button type="button" class="fs-btn fs-btn-fino" id="btn-foto-quitar" hidden>Quitar la foto</button>
         </div>
       </div>
       <p class="fs-aviso" id="foto-msg" role="status" hidden></p>
     </div>
+
+    {% if es_modulo %}
+    <div class="fs-vidrio fs-bloque" id="bloque-ticket">
+      <h2 class="fs-h2">Cómo se ve el ticket</h2>
+      <p class="fs-suave">Elegí el modelo del ticket que va a recibir quien saque su entrada. Lo que ves es la entrada real, con datos de muestra.</p>
+      {% include "_ticket_selector.html" %}
+      <div class="fs-fila-btn" style="margin-top:14px">
+        <button type="button" class="fs-btn fs-btn-oro" id="btn-ticket-guardar" data-escritura>Guardar el modelo</button>
+      </div>
+      <p class="fs-aviso" id="ticket-msg" role="status" hidden></p>
+    </div>
+    {% endif %}
 
     <div class="fs-vidrio fs-bloque">
       <h2 class="fs-h2">MercadoPago</h2>
@@ -225,16 +278,17 @@
     </div>
 
     <div class="fs-vidrio fs-bloque">
-      <h2 class="fs-h2">Operadores</h2>
-      <p class="fs-suave">Quienes entran a esta app. <b>Administración</b> ve todo; <b>Puerta</b> solo escanea y registra ingresos.</p>
+      <h2 class="fs-h2">{{ 'Operadores de puerta' if es_modulo else 'Operadores' }}</h2>
+      {% if es_modulo %}<p class="fs-suave">Personas de confianza que entran solo a la puerta de este evento, con usuario y clave propios: escanean las entradas y registran ingresos. No ven la administración. Quien ya tiene permiso de puerta en el panel no necesita uno.</p>
+      {% else %}<p class="fs-suave">Quienes entran a esta app. <b>Administración</b> ve todo; <b>Puerta</b> solo escanea y registra ingresos.</p>{% endif %}
       <div class="fs-tabla-caja"><table class="fs-tabla" id="tabla-ops">
         <thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead>
         <tbody></tbody></table></div>
       <h3 class="fs-h3">Agregar un operador</h3>
-      <form class="fs-grid-form" id="form-op" autocomplete="off">
+      <form class="fs-grid-form" id="form-op" autocomplete="off" data-escritura>
         <label>Usuario<input name="usuario" required autocapitalize="none"></label>
         <label>Nombre<input name="nombre" required></label>
-        <label>Rol<select name="rol"><option value="puerta">Puerta</option><option value="admin">Administración</option></select></label>
+        {% if not es_modulo %}<label>Rol<select name="rol"><option value="puerta">Puerta</option><option value="admin">Administración</option></select></label>{% endif %}
         <label>Clave inicial<input name="clave_inicial" required minlength="6"></label>
         <button class="fs-btn fs-btn-oro" type="submit">Agregar</button>
       </form>
@@ -267,6 +321,7 @@
 
 <script src="/static/numeros_ar.js?v={{ sello_static('numeros_ar.js') }}"></script>
 <script src="/static/vendor/jsqr/jsQR.js?v={{ sello_static('vendor/jsqr/jsQR.js') }}"></script>
+{% if es_modulo %}<script src="/static/fiesta/ticket_selector.js?v={{ sello_static('fiesta/ticket_selector.js') }}"></script>{% endif %}
 <script src="/static/fiesta/sindicato.js?v={{ sello_static('fiesta/sindicato.js') }}"></script>
 </body>
 </html>

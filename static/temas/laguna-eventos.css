@@ -1,0 +1,37 @@
+/* ============================================================
+   Modelo LAGUNA — Eventos (pestaña de /app)
+   ------------------------------------------------------------
+   La estructura está en static/eventos_app.css; acá van la paleta, las
+   letras y las formas del modelo. Los colores salen de las variables --lg-*
+   de laguna-app.css: no se define ningún color nuevo. Esta hoja se carga
+   DESPUÉS de laguna-app.css. Todo selector empieza con html[data-tema="laguna"].
+   ============================================================ */
+
+html[data-tema="laguna"] #tp-eventos {
+  --ev-fuente: var(--lg-fuente); --ev-titulo: var(--lg-fuente); --ev-num: var(--lg-fuente);
+  --ev-radio: 10px; --ev-radio-ctl: 6px;
+  --ev-sup: #fff; --ev-tinta: var(--lg-tinta); --ev-mute: var(--lg-gris2);
+  --ev-linea: var(--lg-linea); --ev-linea2: var(--lg-linea2);
+  --ev-suave: var(--lg-agua-f2); --ev-nota: var(--lg-claro);
+  --ev-sel: var(--lg-turq); --ev-sel-txt: #fff;
+  --ev-hero: var(--lg-azul); --ev-hero-txt: #fff; --ev-hero-acento: var(--lg-fluor);
+  --ev-ok-bg: var(--lg-agua-f); --ev-ok-txt: var(--lg-turq-osc);
+  --ev-aviso-bg: #fbf2e3; --ev-aviso-txt: #6a3f06;
+  --ev-foco: var(--lg-negro);
+  --ev-tit-trans: none; --ev-tit-peso: 600;
+}
+
+/* tarjetas: filo de 1px y una sombra larga y suave, como las de Mis aportes */
+html[data-tema="laguna"] #tp-eventos .ev-tarjeta {
+  box-shadow: 0 0 0 1px var(--lg-linea), 0 14px 30px -24px color-mix(in oklab, var(--lg-azul) 50%, transparent);
+}
+html[data-tema="laguna"] #tp-eventos .ev-datos h2 { font-weight: 500; letter-spacing: -.005em; font-size: 24px; }
+html[data-tema="laguna"] #tp-eventos .ev-kick { letter-spacing: .18em; }
+html[data-tema="laguna"] #tp-eventos :is(.ev-num, .ev-total, .ev-cuenta) { font-feature-settings: "tnum" 1; }
+html[data-tema="laguna"] #tp-eventos .ev-enlace, html[data-tema="laguna"] #tp-eventos .ev-mapa { color: var(--lg-turq-osc); }
+html[data-tema="laguna"] #tp-eventos .ev-res { box-shadow: inset 0 3px 0 var(--lg-turq), 0 0 0 1px var(--lg-linea); }
+html[data-tema="laguna"] #tp-eventos .ev-res.pagada { box-shadow: 0 0 0 1px var(--lg-linea); }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-tema="laguna"] #tp-eventos .ev-btn { transition: none; }
+}

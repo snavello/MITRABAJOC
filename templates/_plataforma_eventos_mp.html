@@ -1,0 +1,37 @@
+{# Bloque «MercadoPago de Eventos» de la ficha del sindicato (/plataforma).
+   Va DENTRO de #form-sind pero no es parte del formulario: sus campos no llevan `name`
+   (no viajan con «Guardar sindicato») y sus botones son type="button". Lo maneja
+   static/eventos_plataforma.js, que lo muestra solo con el módulo «eventos» tildado y el
+   sindicato ya guardado. Nunca se dibuja un valor: solo si hay credenciales, quién y cuándo. #}
+<link rel="stylesheet" href="/static/eventos_plataforma.css?v={{ sello_static('eventos_plataforma.css') }}">
+<section class="evmp" id="evmp" hidden aria-labelledby="evmp-tit">
+  <h3 class="form-secc" id="evmp-tit">MercadoPago de Eventos</h3>
+  <p class="ayuda" id="evmp-nuevo" hidden>Guardá primero el sindicato: las credenciales se cargan sobre uno que ya existe.</p>
+  <div id="evmp-cuerpo" hidden>
+    <p class="evmp-modo" id="evmp-modo"></p>
+    <p class="evmp-estado" id="evmp-estado" role="status">Consultando…</p>
+    <div class="campo">
+      <label for="evmp-token">Access Token</label>
+      <input type="password" id="evmp-token" autocomplete="off" spellcheck="false" placeholder="Dejalo vacío para conservar el actual">
+    </div>
+    <div class="campo">
+      <label for="evmp-secreto">Secreto del webhook</label>
+      <input type="password" id="evmp-secreto" autocomplete="off" spellcheck="false" placeholder="Dejalo vacío para conservar el actual">
+      <span class="ayuda">Se cargan cifradas y no se vuelven a mostrar. Un campo vacío no pisa el valor que ya estaba.</span>
+    </div>
+    <div class="campo">
+      <label for="evmp-webhook">URL del webhook de este sindicato</label>
+      <div class="evmp-copiar">
+        <input type="text" id="evmp-webhook" readonly>
+        <button type="button" class="mini" id="evmp-copiar">Copiar</button>
+      </div>
+      <span class="ayuda">Se pega en MercadoPago, en Notificaciones, eventos de pagos.</span>
+    </div>
+    <p class="evmp-error" id="evmp-error" role="alert" hidden></p>
+    <div class="evmp-acc">
+      <button type="button" class="mini" id="evmp-guardar">Guardar credenciales</button>
+      <button type="button" class="mini peligro" id="evmp-quitar" hidden>Quitar credenciales</button>
+    </div>
+  </div>
+</section>
+<script src="/static/eventos_plataforma.js?v={{ sello_static('eventos_plataforma.js') }}" defer></script>

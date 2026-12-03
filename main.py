@@ -16258,6 +16258,7 @@ def fiesta_verificar(token: str, request: Request, k: str = ""):
         if ev is None and r is not None:
             ev = s.get(db.FiestaEvento, r.evento_id)
         evento = db.fiesta_evento_dict(s, ev) if ev else None
+        marca = _ev_marca(s, ev) if ev else None
         if not k or not r or not verificar_codigo_efimero(token, k):
             motivo = "El código venció o no es válido: pedile a la persona que renueve su pantalla."
         elif r.estado != "pagada":
@@ -17096,6 +17097,8 @@ PERMISOS_RUTAS.update({
     ADMIN_EVENTOS + "/{evento_id}/operador": "eventos",
     ADMIN_EVENTOS + "/{evento_id}/operador/{operador_id}/activo": "eventos",
     ADMIN_EVENTOS + "/{evento_id}/operador/{operador_id}/restablecer": "eventos",
+    ADMIN_EVENTOS + "/puerta/lista": "eventos_puerta",
+    ADMIN_EVENTOS + "/{evento_id}/puerta": "eventos_puerta",
     ADMIN_EVENTOS + "/{evento_id}/puerta/buscar": "eventos_puerta",
     ADMIN_EVENTOS + "/{evento_id}/puerta/qr": "eventos_puerta",
     ADMIN_EVENTOS + "/{evento_id}/puerta/documento": "eventos_puerta",
@@ -17809,6 +17812,17 @@ def _ev_entrada_render(request: Request, s, ev, r, t: str = ""):
 def api_admin_eventos_lista(request: Request):
     """Los eventos del sindicato (alcance en la consulta; los generales se ven
     en solo lectura si se está acotado, con `propio` en false)."""
+    return _ev_lista_respuesta(request)
+
+
+@app.get(ADMIN_EVENTOS + "/puerta/lista")
+def api_admin_eventos_puerta_lista(request: Request):
+    """La misma lista, para quien solo tiene el permiso de la puerta (la ruta de
+    arriba exige el de administrar): ve los eventos y entra a su puerta."""
+    return _ev_lista_respuesta(request)
+
+
+def _ev_lista_respuesta(request: Request):
     sid, alcance = _ev_sesion_panel(request)
     with db.get_session() as s:
         if not _ev_modulo_activo(s, sid):
@@ -17853,16 +17867,36 @@ def api_admin_eventos_alta(request: Request, datos: dict = Body(...)):
 def admin_evento_pagina(evento_id: int, request: Request):
     """La página del evento (pantalla de gala, administración)."""
     sid, alcance = _ev_sesion_panel(request)
+    puede_puerta = db.tiene_permiso(_uid_sesion(request), "eventos_puerta")
     with db.get_session() as s:
         ev = _ev_del_panel(s, sid, evento_id, alcance)
         evento = db.fiesta_evento_dict(s, ev)
         nombre = _ev_nombre_panel(s, request)
         ctx = _ev_contexto_pagina(s, ev, {
             "web": ADMIN_EVENTOS, "api": f"{ADMIN_EVENTOS}/{ev.id}", "panel": True,
-            "mp_modo": _ev_cobro(s, ev)["modo"]})
+            "puede_puerta": puede_puerta, "mp_modo": _ev_cobro(s, ev)["modo"]})
     return templates.TemplateResponse("fiesta_sindicato.html", {
         "request": request, "evento": evento,
         "operador": {"usuario": "", "nombre": nombre, "rol": "admin", "debe_cambiar_clave": False},
+        **ctx})
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}/puerta", response_class=HTMLResponse)
+def admin_evento_puerta_pagina(evento_id: int, request: Request):
+    """La puerta del evento para quien solo tiene el permiso de la puerta
+    (`eventos_puerta`): el escáner y el ingreso con documento, sin la
+    configuración. Las acciones van por /admin/eventos/{id}/puerta/*."""
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        evento = db.fiesta_evento_dict(s, ev)
+        nombre = _ev_nombre_panel(s, request)
+        ctx = _ev_contexto_pagina(s, ev, {
+            "web": ADMIN_EVENTOS, "api": f"{ADMIN_EVENTOS}/{ev.id}", "panel": True, "puerta": True,
+            "mp_modo": _ev_cobro(s, ev)["modo"]})
+    return templates.TemplateResponse("fiesta_sindicato.html", {
+        "request": request, "evento": evento,
+        "operador": {"usuario": "", "nombre": nombre, "rol": "puerta", "debe_cambiar_clave": False},
         **ctx})
 
 
@@ -18275,13 +18309,14 @@ def api_evento_entrada_qr(reserva_id: int, request: Request, t: str = ""):
 def eventos_verificar(token: str, request: Request, k: str = ""):
     """Lo que abre cualquier lector de QR. Sin código, o con uno vencido o
     falso, no muestra a quién pertenece la entrada."""
-    motivo, reserva, evento = "", None, None
+    motivo, reserva, evento, marca = "", None, None, None
     with db.get_session() as s:
         r = s.exec(select(db.FiestaReserva).where(db.FiestaReserva.token == token)).first()
         ev = s.get(db.FiestaEvento, r.evento_id) if r else None
         if ev is not None and (ev.sindicato_id is None or not _ev_modulo_activo(s, ev.sindicato_id)):
             r, ev = None, None
         evento = db.fiesta_evento_dict(s, ev) if ev else None
+        marca = _ev_marca(s, ev) if ev else None
         if not k or not r or not verificar_codigo_efimero(token, k):
             motivo = "El código venció o no es válido: pedile a la persona que renueve su pantalla."
         elif r.estado != "pagada":
@@ -18290,7 +18325,7 @@ def eventos_verificar(token: str, request: Request, k: str = ""):
             reserva = db.fiesta_reserva_dict(r)
     return templates.TemplateResponse("fiesta_verificar.html", {
         "request": request, "valido": reserva is not None, "motivo": motivo,
-        "evento": evento, "reserva": reserva, "modulo": True})
+        "evento": evento, "reserva": reserva, "modulo": True, "marca": marca})
 
 
 @app.get("/eventos/foto/{evento_id}")

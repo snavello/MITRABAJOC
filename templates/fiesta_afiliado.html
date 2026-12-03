@@ -64,18 +64,31 @@
   }
 </style>
 </head>
+{#- Sin `modulo` es la herramienta vieja (/fiesta): todo igual que siempre. Con `modulo`
+    las rutas salen de `api` y `web`, y la marca es la del sindicato. -#}
+{% set es_modulo = modulo|default(false) %}
 <body class="f-body">
-<div class="f-fondo{% if hay_evento and evento.foto %} con-foto{% endif %}"{% if hay_evento and evento.foto %} style="--f-foto: url('/fiesta/foto/{{ evento.id }}')"{% endif %} aria-hidden="true">
+<div class="f-fondo{% if hay_evento and evento.foto %} con-foto{% endif %}"{% if hay_evento and evento.foto %} style="--f-foto: url('{{ '/eventos/foto/' if es_modulo else '/fiesta/foto/' }}{{ evento.id }}')"{% endif %} aria-hidden="true">
   <div class="f-bokeh"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="f-grano"></div>
 </div>
 
 <header class="f-cabecera">
+  {% if es_modulo %}
+  {% if marca and marca.logo_url %}<img src="{{ marca.logo_url }}" alt="{{ marca.nombre }}" height="38" style="height:38px;width:auto;max-width:180px;object-fit:contain">{% else %}<span class="f-marca-texto" style="font:700 15px/1 var(--f-display);letter-spacing:.14em;text-transform:uppercase;color:var(--f-oro-claro)">{{ marca.nombre if marca else '' }}</span>{% endif %}
+  {% if app %}<a class="f-salir" id="btn-volver" href="/app?tab=eventos">Volver a la app</a>
+  {% else %}<button type="button" class="f-salir{% if not sesion %} f-oculto{% endif %}" id="btn-salir">Salir</button>{% endif %}
+  {% else %}
   <img src="/static/fiesta/logo_supara_oro.png?v={{ sello_static('fiesta/logo_supara_oro.png') }}" alt="SUPARA" width="38" height="38">
   <button type="button" class="f-salir{% if not sesion %} f-oculto{% endif %}" id="btn-salir">Salir</button>
+  {% endif %}
 </header>
 
 <main class="f-contenedor" id="app"
+      data-api="{{ api if es_modulo else '/api/fiesta' }}"
+      data-estado="{{ api if (es_modulo and app) else '' }}"
+      data-entrada="{{ '/eventos/entrada/' if es_modulo else '/fiesta/entrada/' }}"
+      data-app="{{ 1 if (es_modulo and app) else 0 }}"
       data-hay-evento="{{ 1 if hay_evento else 0 }}"
       data-sesion="{{ 1 if sesion else 0 }}"
       data-mp-modo="{{ mp_modo }}"
@@ -128,7 +141,7 @@
         <p class="f-suave">Esto tarda unos segundos. No cierres esta pantalla.</p></div>
       <div id="pago-ok" class="f-oculto">
         <svg class="fa-sello" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="40" /><path d="M26 43l11 11 21-24"/></svg>
-        <h2 style="margin:0">Pago confirmado</h2>
+        <h2 style="margin:0" id="pago-ok-tit">Pago confirmado</h2>
         <p class="f-suave" id="pago-ok-txt"></p>
         <a class="f-btn" id="pago-ok-ver" href="#" style="margin-top:14px">Ver tu entrada</a></div>
       <div id="pago-sigue" class="f-oculto">
