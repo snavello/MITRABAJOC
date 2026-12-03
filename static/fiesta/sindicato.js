@@ -183,6 +183,8 @@
         ['Ya ingresaron', c.ingresadas], ['Recaudado', pesos(c.recaudado)],
         ['Cortesías', c.cortesias], ['Vencidas', c.vencidas]
       ];
+      // Un evento por la app no tiene padrón propio: esa ficha no dice nada.
+      if (MODULO && document.body.dataset.acceso !== 'padron') fichas.shift();
       vaciar(caja);
       fichas.forEach(function (f) {
         var v = typeof f[1] === 'string' ? f[1] : miles(f[1] || 0);

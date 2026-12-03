@@ -20,3 +20,4 @@
   #panel-eventos .ev-acc { white-space: normal; text-align: left; }
   #panel-eventos .ev-btn { margin: 4px 6px 0 0; }
 }
+#panel-eventos [hidden] { display: none !important; }
