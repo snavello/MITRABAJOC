@@ -122,8 +122,8 @@ OpenID Connect): la CSP no cambia y no se carga nada de Google en las pantallas.
      JavaScript de Google).
    - *URIs de redireccionamiento autorizados* — EXACTAS, con `https` y sin barra
      final:
-     - Pruebas: `https://mitrabajo-pruebas.onrender.com/ingresar/google/callback`
-     - Demo: `https://mitrabajo.onrender.com/ingresar/google/callback`
+     - Pruebas: `https://pruebas.micolmena.com.ar/ingresar/google/callback`
+     - Demo: `https://demo.micolmena.com.ar/ingresar/google/callback`
      - Local: `http://localhost:8000/ingresar/google/callback`
 4. Copiar el ID de cliente y el secreto a `GOOGLE_CLIENT_ID` y
    `GOOGLE_CLIENT_SECRET` del servicio de Render (en local, al `.env`) y

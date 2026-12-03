@@ -9,7 +9,7 @@ número del informe cambia, se corre `python carga/consolidar.py` y después
 esto, y la página queda igual al dato crudo.
 
 Uso:
-    PIN_ENTORNOS=xxxxxxxx BASE_URL=https://mitrabajo-pruebas.onrender.com \
+    PIN_ENTORNOS=xxxxxxxx BASE_URL=https://pruebas.micolmena.com.ar \
     python carga/publicar_experimentos.py
     # --dry-run muestra qué publicaría, sin tocar nada
 """

@@ -32,6 +32,14 @@ def test_hosts_permitidos_incluye_los_del_entorno(monkeypatch):
     assert {"mitrabajo-pruebas.onrender.com", "mitrabajo.onrender.com", "pruebas.micolmena.com.ar", "demo.micolmena.com.ar"} <= h
 
 
+def test_url_publica_por_defecto_es_la_del_dominio_propio(monkeypatch):
+    monkeypatch.delenv("URL_PUBLICA", raising=False)
+    monkeypatch.setattr(entorno, "ENTORNO", "pruebas")
+    assert entorno.url_publica() == "https://pruebas.micolmena.com.ar"
+    monkeypatch.setattr(entorno, "ENTORNO", "demo")
+    assert entorno.url_publica() == "https://demo.micolmena.com.ar"
+
+
 def test_hosts_permitidos_suma_la_variable(monkeypatch):
     monkeypatch.setenv("HOSTS_PERMITIDOS", "demo.ejemplo.org, OTRO.ejemplo.org")
     monkeypatch.setenv("URL_PUBLICA", "https://app.ejemplo.org/")

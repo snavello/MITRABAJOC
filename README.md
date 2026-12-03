@@ -109,8 +109,8 @@ archivo en cada deploy.
 | Dónde | Qué corre | Cómo cambia |
 |-------|-----------|-------------|
 | Tu PC | tu rama, tu Postgres de Docker | cada vez que guardás |
-| **Pruebas** — mitrabajo-pruebas.onrender.com | rama `main` | cada push a `main` redeploya (~90 s) |
-| **Demo** — mitrabajo.onrender.com | rama `demo` | solo con `python promover_demo.py` |
+| **Pruebas** — pruebas.micolmena.com.ar | rama `main` | cada push a `main` redeploya (~90 s) |
+| **Demo** — demo.micolmena.com.ar | rama `demo` | solo con `python promover_demo.py` |
 
 Cada entorno tiene su propio Postgres; Alembic corre solo en cada deploy
 (Pre-Deploy Command). El ciclo de un cambio, en una página, está en

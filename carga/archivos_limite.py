@@ -9,7 +9,7 @@ es 200 trae un código propio (`E-...`).
 Uso:
     python carga/lote_bancaria.py extraer
     python carga/archivos_limite.py generar          # -> carga/archivos_limite/
-    python carga/archivos_limite.py enviar --base-url https://mitrabajo-pruebas.onrender.com      # ensayo
+    python carga/archivos_limite.py enviar --base-url https://pruebas.micolmena.com.ar      # ensayo
     python carga/archivos_limite.py enviar --base-url ... --si
 
 Ojo con el mock: con `MOCK_EXTRACTOR=1` el extractor no abre el archivo, así
@@ -137,7 +137,7 @@ if __name__ == "__main__":
             print(f"  {c['archivo']:24} {c['que_prueba']}")
     elif args[:1] == ["enviar"] and "--base-url" in args:
         base = args[args.index("--base-url") + 1].rstrip("/")
-        if "mitrabajo.onrender.com" in base or "mitrabajo-demo" in base:
+        if "mitrabajo.onrender.com" in base or "mitrabajo-demo" in base or "demo.micolmena.com.ar" in base:
             raise SystemExit("Nunca contra la demo.")
         enviar(base, "--si" in args)
     else:

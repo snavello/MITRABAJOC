@@ -25,7 +25,7 @@
 //            --out json=... y analizar con carga/analizar_corte.py.
 //
 // Uso:
-//   BASE_URL=https://mitrabajo-pruebas.onrender.com ESCENARIO=rafagas \
+//   BASE_URL=https://pruebas.micolmena.com.ar ESCENARIO=rafagas \
 //     k6 run --out json=carga/log/<carpeta>/test4.ndjson carga/k6/test4_bancaria.js
 // Otras: USUARIOS_LECTORES (default ../usuarios_bancaria.csv; los 1.000 de
 // ../usuarios.csv no tienen «Tu día»), POR_PERSONA (recibos de cada CUIL que
@@ -37,8 +37,8 @@ import { Counter, Rate, Trend } from 'k6/metrics';
 import { SharedArray } from 'k6/data';
 import { open as abrir, SeekMode } from 'k6/experimental/fs';
 
-const BASE_URL = (__ENV.BASE_URL || 'https://mitrabajo-pruebas.onrender.com').replace(/\/$/, '');
-if (/mitrabajo\.onrender\.com|mitrabajo-demo/.test(BASE_URL)) {
+const BASE_URL = (__ENV.BASE_URL || 'https://pruebas.micolmena.com.ar').replace(/\/$/, '');
+if (/mitrabajo\.onrender\.com|mitrabajo-demo|demo\.micolmena\.com\.ar/.test(BASE_URL)) {
   throw new Error('Nunca contra la demo.');
 }
 const ESCENARIO = __ENV.ESCENARIO || 'rafagas';
