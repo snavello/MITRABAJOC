@@ -29,7 +29,7 @@ lo prende plataforma por sindicato.
   pasar por el pago. Un sindicato sin credenciales cargadas solo puede hacer
   eventos gratuitos.
 
-## Decisiones que definió Code (a confirmar por SDN)
+## Decisiones que definió Code (confirmadas por SDN el 2026-12-03: «ok con tu propuesta»)
 
 - **E6. Se generaliza lo que existe, no se duplica**: mismas tablas `Fiesta*`
   (suman `sindicato_id`), mismo motor `fiesta.py`, mismas funciones
