@@ -1,0 +1,88 @@
+/* Ticket 116 · Oro sueco (XSD: oro-sueco). Auto eléctrico escandinavo: blanco, piedra y grafito con
+   un oro sobrio como único acento, geometría recta (sin radios), hilos de 1px, títulos en Hanken
+   Grotesk 300 y rótulos en JetBrains Mono. El oro como texto es #7f6128 (el claro solo de filete
+   o sobre fondo oscuro); la foto va a sangre en blanco y negro templado con velo de oro. */
+@font-face { font-family: "Hanken Grotesk"; src: url("/static/fonts/hanken-grotesk.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/static/fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap; }
+
+[data-ticket="oro-sueco"] {
+  --f-noche: #f4f3f0; --f-texto: #141414; --f-texto-suave: #66645e;
+  --f-oro: #1b1b1c; --f-oro-claro: #7f6128; --f-oro-oscuro: #7f6128; --f-tinta: #ffffff;
+  --f-vidrio: #ffffff; --f-filo: #d9d7d1; --f-linea: #d9d7d1;
+  --f-display: "Hanken Grotesk", system-ui, sans-serif; --f-texto-fuente: "Hanken Grotesk", system-ui, sans-serif; --f-mono: "JetBrains Mono", ui-monospace, monospace;
+  --f-radio: 0; --f-radio-chico: 0; --f-sombra: none;
+}
+[data-ticket="oro-sueco"] .f-fondo { background: linear-gradient(180deg, #ffffff 0, #f4f3f0 320px); }
+[data-ticket="oro-sueco"] .f-bokeh, [data-ticket="oro-sueco"] .f-grano { display: none; }
+[data-ticket="oro-sueco"] .te-volver { color: #66645e; font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .14em; text-transform: uppercase; }
+[data-ticket="oro-sueco"] .te-volver:hover { color: #7f6128; }
+[data-ticket="oro-sueco"] .f-tarjeta { background: #fff; border: 1px solid #d9d7d1; border-bottom: 3px solid #c6a15a; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-ticket="oro-sueco"] .f-tarjeta.f-oro { border-color: #d9d7d1; border-bottom-color: #c6a15a; box-shadow: none; }
+[data-ticket="oro-sueco"] .f-tarjeta h2 { font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .14em; color: #7f6128; }
+[data-ticket="oro-sueco"] .f-titulo { font: 300 clamp(26px, 7vw, 36px)/1.05 "Hanken Grotesk", sans-serif; letter-spacing: -.03em; color: #141414; }
+[data-ticket="oro-sueco"] .f-sub { font: 400 15px/1.45 "Hanken Grotesk", sans-serif; color: #66645e; }
+[data-ticket="oro-sueco"] .f-btn { background: #1b1b1c; color: #fff; border: 0; box-shadow: inset 0 -3px 0 #c6a15a; font: 500 14px/1 "Hanken Grotesk", sans-serif; letter-spacing: .04em; }
+[data-ticket="oro-sueco"] .f-btn.f-sec { background: #fff; color: #141414; box-shadow: inset 0 0 0 1px #141414; }
+[data-ticket="oro-sueco"] .f-aviso { background: #fff; color: #141414; border: 1px solid #d9d7d1; border-left: 3px solid #c6a15a; border-radius: 0; }
+
+[data-ticket="oro-sueco"] .te-sombra { filter: drop-shadow(0 18px 22px rgba(20, 20, 20, .16)); }
+[data-ticket="oro-sueco"] .te-ticket {
+  --te-radio: 0; --te-tinta: #141414; --te-suave: #66645e; --te-rotulo: #66645e; --te-acento: #7f6128; --te-ok: #141414; --te-perf: #c9c6bd;
+  --te-f-tit: "Hanken Grotesk", system-ui, sans-serif; --te-f-txt: "Hanken Grotesk", system-ui, sans-serif;
+  --te-f-ser: "Hanken Grotesk", system-ui, sans-serif; --te-f-mono: "JetBrains Mono", ui-monospace, monospace;
+  background: #fff; border: 1px solid #d9d7d1; -webkit-mask: none; mask: none;
+}
+[data-ticket="oro-sueco"] .te-ticket::before, [data-ticket="oro-sueco"] .te-ticket::after { content: none; }
+[data-ticket="oro-sueco"] .te-fondo { display: none; }
+
+[data-ticket="oro-sueco"] .te-cuerpo { --o-tx: #141414; --o-su: #66645e; --o-ac: #7f6128; --o-li: #d9d7d1; padding: 24px 26px 28px; background: #fff; }
+[data-ticket="oro-sueco"][data-foto="si"] .te-cuerpo { --o-tx: #fff; --o-su: rgba(255, 255, 255, .86); --o-ac: #e3c98f; --o-li: rgba(255, 255, 255, .3); background: none; }
+/* el hilo de oro de abajo */
+[data-ticket="oro-sueco"] .te-cuerpo::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(90deg, #c6a15a, #e3c98f 60%, #c6a15a); }
+[data-ticket="oro-sueco"][data-foto="si"] .te-foto { display: block; background: #1b1b1c; }
+[data-ticket="oro-sueco"] .te-foto img { filter: grayscale(1) contrast(1.06) brightness(.9); transform: scale(1.04); }
+[data-ticket="oro-sueco"] .te-foto::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(20, 20, 20, .5) 0%, rgba(20, 20, 20, .32) 34%, rgba(20, 20, 20, .66) 62%, rgba(16, 16, 16, .92) 100%),
+    linear-gradient(90deg, color-mix(in srgb, #c6a15a 24%, transparent), transparent 70%); }
+
+[data-ticket="oro-sueco"] .te-marca { padding-bottom: 14px; border-bottom: 1px solid var(--o-li); }
+[data-ticket="oro-sueco"] .te-logo { padding: 6px 12px; background: #77756d; box-shadow: 0 0 0 1px var(--o-li); }
+[data-ticket="oro-sueco"] .te-logo img { height: 32px; opacity: 1; }
+[data-ticket="oro-sueco"] .te-num { font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .14em; color: var(--o-su); }
+[data-ticket="oro-sueco"] .te-evento { margin: 26px 0 12px; font: 300 clamp(32px, 8.6vw, 42px)/1.04 "Hanken Grotesk", sans-serif; letter-spacing: -.03em; color: var(--o-tx); }
+[data-ticket="oro-sueco"] .te-cuando { font: 400 15px/1.45 "Hanken Grotesk", sans-serif; font-style: normal; color: var(--o-su); }
+[data-ticket="oro-sueco"] .te-cuando b { font: 500 12px/1.4 "JetBrains Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--o-ac); margin-bottom: 4px; }
+[data-ticket="oro-sueco"] .te-dir { font: 400 13px/1.35 "Hanken Grotesk", sans-serif; font-style: normal; color: var(--o-su); }
+[data-ticket="oro-sueco"] .te-dir .f-pin { color: var(--o-ac); }
+[data-ticket="oro-sueco"] .te-hilo { background: var(--o-li); margin: 20px 0 16px; }
+[data-ticket="oro-sueco"] .te-nombre-r { font: 500 10.5px/1 "JetBrains Mono", monospace; letter-spacing: .14em; color: var(--o-su); }
+[data-ticket="oro-sueco"] .te-nombre { font: 400 clamp(20px, 5vw, 24px)/1.2 "Hanken Grotesk", sans-serif; letter-spacing: -.01em; color: var(--o-ac); margin-bottom: 16px; }
+[data-ticket="oro-sueco"] .te-admite { margin-top: auto; padding: 12px 0 0; border-top: 1px solid var(--o-li); font: 500 13px/1 "JetBrains Mono", monospace; letter-spacing: .18em; color: var(--o-tx); }
+[data-ticket="oro-sueco"] .te-banda { margin: 12px 0 0; padding: 11px 14px; text-align: left; background: #1b1b1c; color: #fff; font: 500 12px/1.2 "JetBrains Mono", monospace; letter-spacing: .2em; box-shadow: inset 4px 0 0 #c6a15a; }
+[data-ticket="oro-sueco"][data-foto="si"] .te-banda { background: #fff; color: #141414; }
+
+[data-ticket="oro-sueco"] .te-talon { background: #f4f3f0; border-left: 1px dashed #c9c6bd; border-top: 0; }
+[data-ticket="oro-sueco"] .te-qr { border-radius: 0; box-shadow: 0 0 0 1px #141414; }
+[data-ticket="oro-sueco"] .te-aro { font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .08em; color: #141414; }
+[data-ticket="oro-sueco"] .te-aro .pista { stroke: #d9d7d1; stroke-width: 2; }
+[data-ticket="oro-sueco"] .te-aro .avance { stroke: #c6a15a; stroke-width: 2; stroke-linecap: butt; }
+[data-ticket="oro-sueco"] .te-aviso-qr { color: #66645e; }
+[data-ticket="oro-sueco"] .te-lacre svg { color: #7f6128; }
+[data-ticket="oro-sueco"] .te-lacre b { font: 500 12px/1.4 "JetBrains Mono", monospace; letter-spacing: .16em; text-transform: uppercase; }
+[data-ticket="oro-sueco"] .te-lacre span { color: #66645e; }
+[data-ticket="oro-sueco"] .te-sello { border: 1px solid #141414; border-bottom: 4px solid #c6a15a; border-radius: 0; background: rgba(255, 255, 255, .94); color: #141414; rotate: -6deg; }
+[data-ticket="oro-sueco"] .te-sello b { font: 300 clamp(28px, 7vw, 40px)/1 "Hanken Grotesk", sans-serif; letter-spacing: .08em; }
+[data-ticket="oro-sueco"] .te-sello span { font: 500 12px/1.3 "JetBrains Mono", monospace; }
+
+@container te (max-width: 720px) {
+  [data-ticket="oro-sueco"] .te-talon { border-left: 0; border-top: 1px dashed #c9c6bd; }
+}
+@keyframes te-oro-hilo { from { scale: 0 1; } }
+@keyframes te-oro-sube { from { opacity: 0; translate: 0 10px; } }
+[data-ticket="oro-sueco"] .te-marca, [data-ticket="oro-sueco"] .te-hilo { transform-origin: left; }
+[data-ticket="oro-sueco"] .te-hilo { animation: te-oro-hilo var(--mov-lento) var(--ease-entrada) 250ms backwards; }
+[data-ticket="oro-sueco"] .te-cuerpo::after { transform-origin: left; animation: te-oro-hilo var(--mov-entrada) var(--ease-entrada) 400ms backwards; }
+[data-ticket="oro-sueco"] .te-evento { animation: te-oro-sube var(--mov-lento) var(--ease-entrada) 120ms backwards; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ticket="oro-sueco"] .te-hilo, [data-ticket="oro-sueco"] .te-cuerpo::after, [data-ticket="oro-sueco"] .te-evento { animation: none; }
+}

@@ -1,0 +1,97 @@
+/* Ticket 102 · Precisión (XSD: precision). Catálogo técnico: grises de taller, grilla de filetes de
+   1px, esquinas de 2px, Archivo y JetBrains Mono, marcas de corte en las esquinas y un único rojo
+   #c8102e, que acá marca el número de la reserva. La foto va en blanco y negro duro en una franja
+   arriba (nunca detrás del texto) y el cuerpo queda blanco. */
+@font-face { font-family: "Archivo"; src: url("/static/fonts/archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-style: normal; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/static/fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap; }
+
+[data-ticket="precision"] {
+  --f-noche: #ffffff; --f-texto: #0e0f11; --f-texto-suave: #575a60;
+  --f-oro: #0e0f11; --f-oro-claro: #c8102e; --f-oro-oscuro: #0e0f11; --f-tinta: #ffffff;
+  --f-vidrio: #ffffff; --f-filo: #d8d9dc; --f-linea: #d8d9dc;
+  --f-display: "Archivo", system-ui, sans-serif; --f-texto-fuente: "Archivo", system-ui, sans-serif; --f-mono: "JetBrains Mono", ui-monospace, monospace;
+  --f-radio: 2px; --f-radio-chico: 2px; --f-sombra: none;
+}
+[data-ticket="precision"] .f-fondo { background: #f3f3f4; }
+[data-ticket="precision"] .f-fondo::before { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(#d8d9dc 1px, transparent 1px) 0 0 / 100% 28px, linear-gradient(90deg, #d8d9dc 1px, transparent 1px) 0 0 / 28px 100%; opacity: .55; }
+[data-ticket="precision"] .f-bokeh, [data-ticket="precision"] .f-grano { display: none; }
+[data-ticket="precision"] .te-volver { color: #0e0f11; font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; }
+[data-ticket="precision"] .te-volver:hover { color: #c8102e; }
+[data-ticket="precision"] .f-tarjeta { background: #fff; border: 1px solid #0e0f11; border-radius: 2px; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-ticket="precision"] .f-tarjeta.f-oro { border: 1px solid #0e0f11; box-shadow: none; }
+[data-ticket="precision"] .f-tarjeta h2 { font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .12em; color: #c8102e; }
+[data-ticket="precision"] .f-titulo { font: 700 clamp(24px, 6.4vw, 32px)/1.05 "Archivo", sans-serif; font-stretch: 112%; letter-spacing: -.01em; color: #0e0f11; }
+[data-ticket="precision"] .f-sub { font: 400 14.5px/1.45 "Archivo", sans-serif; color: #575a60; }
+[data-ticket="precision"] .f-btn { background: #0e0f11; color: #fff; border: 0; border-radius: 2px; box-shadow: none; font: 600 13px/1 "Archivo", sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+[data-ticket="precision"] .f-btn.f-sec { background: #fff; color: #0e0f11; box-shadow: inset 0 0 0 1px #0e0f11; }
+[data-ticket="precision"] .f-aviso { background: #fff; color: #0e0f11; border: 1px solid #0e0f11; border-radius: 2px; }
+
+[data-ticket="precision"] .te-sombra { filter: drop-shadow(0 14px 18px rgba(14, 15, 17, .2)); }
+[data-ticket="precision"] .te-ticket {
+  --te-radio: 2px; --ojal: 0px;
+  --te-tinta: #0e0f11; --te-suave: #575a60; --te-rotulo: #575a60; --te-acento: #0e0f11; --te-ok: #0e0f11; --te-perf: #8d9096;
+  --te-f-tit: "Archivo", system-ui, sans-serif; --te-f-txt: "Archivo", system-ui, sans-serif;
+  --te-f-ser: "Archivo", system-ui, sans-serif; --te-f-mono: "JetBrains Mono", ui-monospace, monospace;
+  background: #fff; border: 1px solid #0e0f11; -webkit-mask: none; mask: none;
+}
+[data-ticket="precision"] .te-ticket::before, [data-ticket="precision"] .te-ticket::after { content: none; }
+[data-ticket="precision"] .te-fondo { display: none; }
+
+/* marcas de corte en las cuatro esquinas del cuerpo */
+[data-ticket="precision"] .te-deco { display: block; position: absolute; z-index: 4; inset: 8px calc(var(--stub) + 8px) 8px 8px; pointer-events: none; }
+[data-ticket="precision"] .te-deco i { position: absolute; width: 12px; height: 12px; display: block; }
+[data-ticket="precision"] .te-deco i:nth-child(1) { left: 0; bottom: 0; border-left: 1px solid #0e0f11; border-bottom: 1px solid #0e0f11; }
+[data-ticket="precision"] .te-deco i:nth-child(2) { right: 0; bottom: 0; border-right: 1px solid #0e0f11; border-bottom: 1px solid #0e0f11; }
+[data-ticket="precision"] .te-deco i:nth-child(3) { right: 0; top: 0; border-right: 1px solid #0e0f11; border-top: 1px solid #0e0f11; }
+[data-ticket="precision"][data-foto="si"] .te-deco i:nth-child(3) { border-color: #fff; }
+
+[data-ticket="precision"] .te-cuerpo { padding: 22px 24px 26px; background: #fff; }
+[data-ticket="precision"][data-foto="si"] .te-foto { display: block; inset: 0 var(--stub) auto 0; height: 132px; background: #1a1b1e; }
+[data-ticket="precision"] .te-foto img { filter: grayscale(1) contrast(1.35) brightness(.95); }
+[data-ticket="precision"] .te-foto::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(14, 15, 17, .55), rgba(14, 15, 17, .1) 55%, rgba(14, 15, 17, .35)); }
+[data-ticket="precision"][data-foto="si"] .te-cuerpo { padding-top: 150px; background: none; }
+[data-ticket="precision"][data-foto="si"] .te-marca { position: absolute; top: 18px; left: 24px; right: 24px; }
+[data-ticket="precision"][data-foto="si"] .te-num { color: #fff; border-color: #fff; background: #c8102e; }
+
+[data-ticket="precision"] .te-marca { padding-bottom: 12px; border-bottom: 1px solid #0e0f11; }
+[data-ticket="precision"][data-foto="si"] .te-marca { border-bottom-color: transparent; }
+[data-ticket="precision"] .te-logo { padding: 6px 12px; border-radius: 2px; background: #77797f; }
+[data-ticket="precision"] .te-logo img { height: 30px; opacity: 1; }
+[data-ticket="precision"] .te-num { font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .1em; color: #c8102e; padding: 5px 7px; border: 1px solid #c8102e; border-radius: 2px; }
+[data-ticket="precision"] .te-evento { margin: 18px 0 12px; font: 700 clamp(28px, 7.6vw, 36px)/1.04 "Archivo", sans-serif; font-stretch: 112%; letter-spacing: -.015em; text-transform: uppercase; color: #0e0f11; }
+[data-ticket="precision"] .te-cuando { font: 400 14.5px/1.4 "Archivo", sans-serif; font-style: normal; color: #575a60; }
+[data-ticket="precision"] .te-cuando b { font: 500 12px/1.4 "JetBrains Mono", monospace; letter-spacing: .06em; text-transform: uppercase; color: #0e0f11; }
+[data-ticket="precision"] .te-dir { font: 400 13px/1.35 "Archivo", sans-serif; font-style: normal; color: #575a60; }
+[data-ticket="precision"] .te-dir .f-pin { color: #c8102e; }
+[data-ticket="precision"] .te-hilo { background: #0e0f11; height: 1px; margin: 16px 0 14px; }
+[data-ticket="precision"] .te-nombre-r { font: 500 10.5px/1 "JetBrains Mono", monospace; letter-spacing: .14em; color: #575a60; }
+[data-ticket="precision"] .te-nombre { font: 600 clamp(19px, 5vw, 23px)/1.2 "Archivo", sans-serif; color: #0e0f11; margin-bottom: 16px; }
+[data-ticket="precision"] .te-admite { margin-top: auto; padding: 9px 12px; border: 1px solid #0e0f11; align-self: flex-start; font: 500 12px/1 "JetBrains Mono", monospace; letter-spacing: .14em; color: #0e0f11; background: #f3f3f4; }
+[data-ticket="precision"] .te-banda { margin: 10px 0 0; padding: 9px 12px; background: #0e0f11; color: #fff; font: 500 11.5px/1.2 "JetBrains Mono", monospace; letter-spacing: .2em; border-radius: 2px; }
+
+[data-ticket="precision"] .te-talon { background: #f3f3f4; border-left: 1px solid #0e0f11; border-top: 0; }
+[data-ticket="precision"] .te-qr { border-radius: 2px; box-shadow: 0 0 0 1px #0e0f11; }
+[data-ticket="precision"] .te-aro { font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .04em; color: #0e0f11; }
+[data-ticket="precision"] .te-aro .pista { stroke: #d8d9dc; stroke-width: 2; }
+[data-ticket="precision"] .te-aro .avance { stroke: #c8102e; stroke-width: 2; stroke-linecap: butt; }
+[data-ticket="precision"] .te-aviso-qr { color: #575a60; }
+[data-ticket="precision"] .te-lacre svg { color: #0e0f11; }
+[data-ticket="precision"] .te-lacre b { font: 600 12px/1.4 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; }
+[data-ticket="precision"] .te-lacre span { color: #575a60; }
+[data-ticket="precision"] .te-sello { border: 2px solid #c8102e; border-radius: 2px; background: rgba(255, 255, 255, .94); color: #c8102e; rotate: -7deg; }
+[data-ticket="precision"] .te-sello b { font: 700 clamp(26px, 6.6vw, 36px)/1 "Archivo", sans-serif; letter-spacing: .1em; }
+[data-ticket="precision"] .te-sello span { font: 500 12px/1.3 "JetBrains Mono", monospace; }
+
+@container te (max-width: 720px) {
+  [data-ticket="precision"] .te-talon { border-left: 0; border-top: 1px solid #0e0f11; }
+  [data-ticket="precision"] .te-deco { inset: 8px 8px calc(var(--stub) + 8px) 8px; }
+  [data-ticket="precision"][data-foto="si"] .te-foto { inset: 0 0 auto 0; }
+}
+@keyframes te-pre-linea { from { scale: 0 1; } }
+@keyframes te-pre-aparece { from { opacity: 0; } }
+[data-ticket="precision"] .te-hilo { transform-origin: left; animation: te-pre-linea var(--mov-lento) var(--ease-entrada) 200ms backwards; }
+[data-ticket="precision"] .te-deco i { animation: te-pre-aparece var(--mov-entrada) var(--ease-entrada) 450ms backwards; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ticket="precision"] .te-hilo, [data-ticket="precision"] .te-deco i { animation: none; }
+}
