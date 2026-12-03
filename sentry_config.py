@@ -36,7 +36,7 @@ FILTRADO = "[filtrado]"
 
 # Nombres de campo que nunca viajan, además de los que el SDK ya filtra (cookie, authorization...).
 CAMPOS_PERSONALES = [
-    "cuil", "cuit", "dni", "nombre", "apellido", "apellido_nombre", "razon_social", "email", "mail",
+    "cuil", "cuit", "dni", "nombre", "nombres", "apellido", "apellidos", "apellido_nombre", "razon_social", "email", "mail",
     "telefono", "domicilio", "direccion", "clave", "password", "pin", "token", "secret", "legajo",
     "sueldo", "bruto", "neto", "remuneracion", "cbu", "empleado", "empleador",
 ]

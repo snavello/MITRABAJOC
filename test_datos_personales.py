@@ -199,12 +199,13 @@ def test_la_pantalla_de_registro_muestra_esos_campos():
     """Y que estén de verdad en el formulario, con la misma marca de
     obligatorio y opcional que en el perfil."""
     html = TestClient(main.app).get("/ingresar").text
-    for campo in ("nombre", "provincia", "localidad", "calle", "numero",
+    for campo in ("apellidos", "nombres", "provincia", "localidad", "calle", "numero",
                   "piso_depto", "codigo_postal", "telefono", "fecha_nacimiento"):
         assert f'name="{campo}"' in html, campo
     # El mail ya no se pide en el registro: se confirma en el paso 2 (PLAN_REGISTRO).
     assert 'name="mail"' not in html
-    assert 'name="nombre" required' in html, "el nombre es obligatorio, igual que en el perfil"
+    assert 'name="apellidos" required' in html and 'name="nombres" required' in html, (
+        "apellidos y nombres son obligatorios, igual que en el perfil")
     assert 'Teléfono <span class="opc">(opcional)</span>' in html
     print("OK  test_la_pantalla_de_registro_muestra_esos_campos")
 

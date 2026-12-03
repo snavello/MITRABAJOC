@@ -12286,3 +12286,53 @@ versión anterior del código no conoce las columnas, y sin default sus altas de
 trabajadores fallarían por NOT NULL durante el deploy o después de un Rollback.
 
 Tests: `test_domicilio_laboral.py`.
+
+## Apellidos y nombres (2026-12-03, Trabajador 0.67.01, Admin 0.84.01)
+
+**El problema.** El alta de trabajadores pedía un solo «Nombre» y cada puerta lo llenaba a
+su manera: los lotes y la afiliación en línea guardaban «Juan Pérez», la importación de
+padrón y los recibos «Pérez, Juan», y el registro lo que la persona escribiera. Con el
+padrón de La Bancaria cargado como «Castro, Claudia», la portada saludaba «Hola, Castro,»:
+el saludo tomaba la primera palabra.
+
+**La decisión.** Dos campos, `apellidos` y `nombres`, y el `nombre` de siempre como texto
+compuesto «Apellidos, Nombres» (decisión de SDN). Borrar `nombre` habría obligado a tocar
+unas 25 consultas (varias en SQL crudo del Panel Sindical), el dato `sistema.nombre` que
+ya está guardado en formularios de trámites, el QR de la credencial y unos cien archivos de
+test. Manteniéndolo, ninguna lectura cambió: lo que se muestra, se busca y se ordena sigue
+siendo `nombre`, y como el compuesto empieza por el apellido, el padrón queda ordenado por
+apellido sin tocar un solo ORDER BY.
+
+**Una sola regla de escritura** (`db.guardar_datos_personales`, con `nombre_persona.py`):
+con `apellidos` o `nombres` se guardan los dos y se arma el compuesto; con solo `nombre`
+distinto del guardado se guarda y se parte únicamente si tiene exactamente una coma con
+texto a los dos lados; con el mismo `nombre`, o sin nada, no se toca. **No se adivina**: en
+«PEREZ JUAN CARLOS» no hay forma de saber cuál es el apellido. Por eso la alta masiva y la
+importación XSII no se tocaron: siguen entregando `nombre`, y la que trae «Apellido, Nombre»
+queda partida sola.
+
+**Los datos que ya estaban** (migración `b4d6f8a0c2e5`). Se parten los `nombre` con una
+sola coma. Las cuentas nacidas de una solicitud de afiliación aceptada, que guardaron
+«nombre apellido» juntos, se parten con los dos campos de la solicitud y pasan a «apellido,
+nombre», solo si el texto coincide exacto. El resto queda «sin partir»: `apellidos` y
+`nombres` vacíos y `nombre` como estaba. Al abrir la edición de uno así (panel o perfil) los
+dos campos llegan con una sugerencia hecha en el navegador (con coma, por la coma; sin coma,
+la última palabra como apellido) y un aviso que dice cómo figuraba y pide revisarla. La
+sugerencia no se guarda sola: la confirma quien guarda el formulario.
+
+**Las puertas.** Panel (`POST /admin/trabajador`), perfil (`POST /api/perfil`) y registro
+(`POST /trabajador/registro`) piden los dos campos y siguen aceptando `nombre`, que es lo
+que postean los scripts de carga y los tests anteriores. La afiliación aceptada guarda los
+dos campos de la solicitud, así que deja de perderse la separación que la persona ya había
+escrito. El primer nombre de los saludos (portada del afiliado, panel, cumpleaños de «Tu
+día», respuesta del perfil) sale de `nombre_persona.primer_nombre`.
+
+**La migración** deja el default `''` en la base, por lo mismo que la del domicilio laboral:
+la versión anterior del código tiene que poder seguir dando altas durante el deploy o
+después de un Rollback.
+
+**Lo que queda.** La alta masiva sigue con una sola columna de nombre (es posicional y
+separa por coma, así que ahí no puede entrar «Apellido, Nombre»). Los afiliados «sin partir»
+se completan de a uno al editarlos; no hay todavía una pantalla que los liste.
+
+Tests: `test_nombres_apellidos.py`.

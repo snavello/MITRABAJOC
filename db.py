@@ -69,6 +69,7 @@ import cuit
 import encuestas
 import errores
 import fechas
+import nombre_persona
 import precios_ia
 # geo.py importa db DENTRO de sus funciones, no en el encabezado, así que
 # esto no es un ciclo: la mitad pura de geo (armar el texto, haversine) se
@@ -633,7 +634,8 @@ class CambioIdentificador(SQLModel, table=True):
 
 class CuentaTrabajador(SQLModel, table=True):
     """**La PERSONA**: una fila por CUIL en toda la plataforma, y la única
-    dueña de sus datos personales -- nombre, domicilio, teléfono, mail y
+    dueña de sus datos personales -- nombre (apellidos y nombres, más el
+    compuesto «Apellidos, Nombres» en `nombre`), domicilio, teléfono, mail y
     foto.
 
     Hasta el 2026-09-22 esto era solo "CUIL + clave" y los datos personales
@@ -683,7 +685,14 @@ class CuentaTrabajador(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     cuil: str = Field(index=True, unique=True)
     clave_hash: str = ""                   # "" = está en el padrón pero todavía no eligió clave
+    # El nombre COMPUESTO «Apellidos, Nombres»: es lo que se muestra, se busca
+    # y se ordena en toda la app. Lo escribe `guardar_datos_personales` a
+    # partir de `apellidos` y `nombres` (ver `nombre_persona.py`).
     nombre: str = ""
+    # Los dos datos por separado. "" en ambos = nombre «sin partir» (dato
+    # viejo sin coma): no se adivina cuál es cuál.
+    apellidos: str = ""
+    nombres: str = ""
     # ---- Domicilio (bloque compartido con Seccional, ver geo.CAMPOS_DOMICILIO)
     calle: str = ""
     numero: str = ""
@@ -4010,7 +4019,7 @@ def afil_aceptar(s, sindicato_id: int, solicitud_id: int, alcance, quien: str,
         domicilio = geo.campos_para_guardar({"provincia": sol.provincia, "localidad": sol.localidad},
                                             precision="sin_geo")
         guardar_datos_personales(
-            s, sol.cuil, nombre=("%s %s" % (sol.nombre, sol.apellido)).strip(),
+            s, sol.cuil, apellidos=sol.apellido, nombres=sol.nombre,
             domicilio=domicilio, telefono=sol.telefono or None,
             fecha_nacimiento=sol.nacimiento or None,
             mail_padron=(sol.mail if sol.mail_confirmado else None),
@@ -4989,12 +4998,18 @@ def asegurar_cuenta(s: Session, cuil: str, existente: "CuentaTrabajador" = None)
     return c
 
 
+def _limpiar_nombre(texto) -> str:
+    return " ".join(str(texto or "").split())
+
+
 def guardar_datos_personales(s: Session, cuil: str, nombre: str = None,
                              domicilio: dict = None, telefono: str = None,
                              mail: str = None,
                              mail_padron: str = None,
                              fecha_nacimiento: str = None,
-                             cuenta: "CuentaTrabajador" = None) -> CuentaTrabajador:
+                             cuenta: "CuentaTrabajador" = None,
+                             apellidos: str = None,
+                             nombres: str = None) -> CuentaTrabajador:
     """Escribe el bloque personal de un CUIL. Lo que llega en `None` no se
     toca -- así una pantalla que edita solo el domicilio no borra el teléfono
     que cargó otra.
@@ -5005,9 +5020,16 @@ def guardar_datos_personales(s: Session, cuil: str, nombre: str = None,
     dejado en once posicionales, donde equivocarse de orden no da error, da
     datos mal.
 
-    Un `nombre` vacío tampoco pisa al que había: es el caso del alta masiva y
-    del registro, donde el campo puede venir en blanco y el padrón ya tenía
-    el nombre bueno.
+    El NOMBRE se resuelve así, en este orden:
+    a) si `apellidos` o `nombres` traen texto: se guardan los dos (recortados
+       a 100; el que no vino queda "") y `nombre` = «Apellidos, Nombres»
+       (`nombre_persona.componer`, recortado a 200);
+    b) si no, y `nombre` trae texto: si es DISTINTO del guardado se guarda
+       como siempre y `apellidos`/`nombres` salen de `nombre_persona.partir`
+       (quedan "" si no hay una coma clara); si es IGUAL, no se toca nada;
+    c) si no vino nada: no se toca nada. Un nombre vacío no pisa al que había:
+       es el caso del alta masiva y del registro, donde el campo puede venir
+       en blanco y el padrón ya tenía el nombre bueno.
 
     `mail` es el mail de CONTACTO de la persona; `mail_padron` es el que
     cargó el SINDICATO (ver "Los TRES mails" en `CuentaTrabajador`). Solo el
@@ -5018,8 +5040,14 @@ def guardar_datos_personales(s: Session, cuil: str, nombre: str = None,
     `fecha_nacimiento` llega ya normalizada a ISO (o "" para borrarla): quien
     la recibe de un formulario la pasa antes por `listas.normalizar_fecha`."""
     c = asegurar_cuenta(s, cuil, cuenta)
-    if nombre is not None and nombre.strip():
-        c.nombre = nombre.strip()[:200]
+    if (apellidos or "").strip() or (nombres or "").strip():
+        c.apellidos = _limpiar_nombre(apellidos)[:nombre_persona.MAX_APELLIDOS]
+        c.nombres = _limpiar_nombre(nombres)[:nombre_persona.MAX_NOMBRES]
+        c.nombre = nombre_persona.componer(c.apellidos, c.nombres)[:nombre_persona.MAX_COMPUESTO]
+    elif nombre is not None and nombre.strip():
+        if nombre.strip()[:200] != c.nombre:
+            c.nombre = nombre.strip()[:200]
+            c.apellidos, c.nombres = nombre_persona.partir(c.nombre)
     for campo, valor in (domicilio or {}).items():
         if campo in geo.CAMPOS_DOMICILIO:
             setattr(c, campo, valor)
@@ -5166,7 +5194,7 @@ def escribir_domicilio_laboral(t: "Trabajador", laboral: dict) -> None:
 
 def _fila_padron(t: "Trabajador", c: Optional["CuentaTrabajador"]) -> dict:
     """Una fila del padrón: el empadronamiento y la persona, en un dict."""
-    vacios = {campo: "" for campo in ("nombre", *geo.CAMPOS_DOMICILIO)}
+    vacios = {campo: "" for campo in ("nombre", "apellidos", "nombres", *geo.CAMPOS_DOMICILIO)}
     vacios.update({"latitud": None, "longitud": None, "precision_geo": "sin_geo",
                    "telefono": "", "mail": "", "fecha_nacimiento": None})
     # Un afiliado sin fila de persona no debería existir (la crea el
@@ -5264,7 +5292,8 @@ def datos_personales(cuil: str) -> Optional[dict]:
 
 def _dict_personales(c: CuentaTrabajador) -> dict:
     return {
-        "nombre": c.nombre, "cuil": c.cuil,
+        "nombre": c.nombre, "apellidos": c.apellidos, "nombres": c.nombres,
+        "cuil": c.cuil,
         "calle": c.calle, "numero": c.numero, "piso_depto": c.piso_depto,
         "localidad": c.localidad, "provincia": c.provincia,
         "codigo_postal": c.codigo_postal, "direccion_texto": c.direccion_texto,
@@ -5305,7 +5334,9 @@ def perfil_trabajador(cuil: str, sindicato_id: int) -> Optional[dict]:
 def actualizar_perfil_trabajador(cuil: str, sindicato_id: int, nombre: str,
                                   domicilio: dict, telefono: str, mail: str,
                                   fecha_nacimiento: str = None,
-                                  laboral: dict = None) -> bool:
+                                  laboral: dict = None,
+                                  apellidos: str = None,
+                                  nombres: str = None) -> bool:
     """El trabajador edita sus propios datos -- todo menos el CUIL (identidad,
     no se toca acá) y los campos de gestión del sindicato (seccional,
     vigencia de credencial, etc.), que siguen siendo resorte del admin.
@@ -5326,7 +5357,8 @@ def actualizar_perfil_trabajador(cuil: str, sindicato_id: int, nombre: str,
             return False
         guardar_datos_personales(s, cuil, nombre=nombre, domicilio=domicilio,
                                  telefono=telefono, mail=mail,
-                                 fecha_nacimiento=fecha_nacimiento)
+                                 fecha_nacimiento=fecha_nacimiento,
+                                 apellidos=apellidos, nombres=nombres)
         if laboral is not None:
             escribir_domicilio_laboral(t, laboral)
             s.add(t)

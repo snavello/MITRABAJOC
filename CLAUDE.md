@@ -916,6 +916,21 @@ alta los administradores y cómo ingresa la clave»):
   `test_datos_personales.py`), ni en la alta masiva ni en XSII. Detalle en
   HISTORIAL.md, «Domicilio laboral del afiliado».
 
+- **El afiliado tiene `apellidos` y `nombres` por separado; `nombre` es el
+  compuesto «Apellidos, Nombres»** (2026-12-03, decisión de SDN). Las dos
+  columnas viven en `CuentaTrabajador`. `nombre` NO se borró y sigue siendo
+  lo que se muestra, se busca y se ordena: ninguna lectura cambió. La única
+  escritura sigue siendo `db.guardar_datos_personales`: con `apellidos` y
+  `nombres` arma el compuesto (`nombre_persona.componer`); con solo `nombre`
+  (alta masiva, XSII, cargadores, tests) lo guarda y lo parte SOLO si tiene
+  exactamente una coma (`nombre_persona.partir`). **No se adivina**: un dato
+  viejo sin coma queda «sin partir» (los dos campos vacíos) y los formularios
+  lo precargan con una sugerencia y un aviso para que una persona la revise.
+  El primer nombre de los saludos sale de `nombre_persona.primer_nombre`,
+  nunca de `split(" ")[0]`. Panel, perfil y registro piden los dos campos;
+  las tres rutas siguen aceptando `nombre`. Detalle en HISTORIAL.md,
+  «Apellidos y nombres».
+
 - **`blob:` no se saca de la CSP** (`main.CSP`, 2026-09-22): va en `img-src`
   y en `media-src` porque es lo que la app usa para mostrarle a una persona
   el archivo que acaba de elegir, antes de subirlo (la foto de perfil se

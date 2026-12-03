@@ -1579,7 +1579,7 @@
   {% elif request.query_params.get('err') == 'domiciliolaboral' %}
   <div class="msg err">No se guardó: al domicilio laboral le falta: {{ request.query_params.get('faltan') }}. Si lo cargás, esos datos son obligatorios.</div>
   {% elif request.query_params.get('err') == 'datos' %}
-  <div class="msg err">No se guardó: revisá el CUIL (11 dígitos) y el nombre.</div>
+  <div class="msg err">No se guardó: revisá el CUIL (11 dígitos), los apellidos y los nombres.</div>
   {% elif request.query_params.get('err') == 'cuil' %}
   <div class="msg err">No se guardó: el CUIL no es válido -- revisá los 11 números.<br><small style="opacity:.8;">Código E-IDENT-01</small></div>
   {% elif request.query_params.get('err') == 'cuilfijo' %}
@@ -1661,7 +1661,9 @@
           <div class="campo w-cuil"><label for="trab-cuil">CUIL *</label>
             <input name="cuil" id="trab-cuil" required data-cuit="persona" inputmode="numeric" aria-describedby="trab-cuil-ayuda">
             <small class="campo-ayuda" id="trab-cuil-ayuda">11 números. Ej.: 20-12345678-6</small></div>
-          <div class="campo w-xl"><label for="trab-nombre">Nombre *</label><input name="nombre" id="trab-nombre" required autocomplete="off"></div>
+          <div class="campo w-l"><label for="trab-apellidos">Apellidos *</label><input name="apellidos" id="trab-apellidos" required autocomplete="off"></div>
+          <div class="campo w-l"><label for="trab-nombres">Nombres *</label><input name="nombres" id="trab-nombres" required autocomplete="off"></div>
+          <small class="campo-ayuda" id="trab-nombre-aviso" style="display:none; flex:1 1 100%;" role="status"></small>
           {# Las dos fechas del padrón (PLAN_LISTAS_VALIDACIONES.md, D4): la de
              nacimiento es de la persona (la puede cargar ella desde su perfil);
              la de afiliación es de ESTE gremio, va con "En este sindicato".
@@ -6932,6 +6934,31 @@ function refrescarTramiteEmpresaDetalle(id) {
 }
 
 // ---------- Editar trabajador ----------
+// Sugerencia para afiliados viejos con un solo "nombre" sin partir: con coma,
+// antes va a Apellidos y después a Nombres; sin coma, la última palabra va a
+// Apellidos y el resto a Nombres.
+function sugerirApellidosNombres(nombre) {
+  nombre = (nombre || '').trim();
+  const i = nombre.indexOf(',');
+  if (i >= 0) return { apellidos: nombre.slice(0, i).trim(), nombres: nombre.slice(i + 1).trim() };
+  const p = nombre.split(/\s+/).filter(Boolean);
+  if (p.length < 2) return { apellidos: p[0] || '', nombres: '' };
+  return { apellidos: p[p.length - 1], nombres: p.slice(0, -1).join(' ') };
+}
+function trabCargarNombre(t) {
+  const aviso = document.getElementById('trab-nombre-aviso');
+  let ap = t.apellidos || '', no = t.nombres || '';
+  aviso.style.display = 'none';
+  aviso.textContent = '';
+  if (!ap && !no && t.nombre) {
+    const s = sugerirApellidosNombres(t.nombre);
+    ap = s.apellidos; no = s.nombres;
+    aviso.textContent = 'Antes figuraba como «' + t.nombre + '». Revisá que los apellidos y los nombres hayan quedado bien separados antes de guardar.';
+    aviso.style.display = 'block';
+  }
+  document.getElementById('trab-apellidos').value = ap;
+  document.getElementById('trab-nombres').value = no;
+}
 function editarTrab(t) {
   document.getElementById('trab-id').value = t.id;
   document.getElementById('trab-cuil').value = t.cuil || '';
@@ -6940,7 +6967,7 @@ function editarTrab(t) {
   document.getElementById('trab-cuil').readOnly = true;
   document.getElementById('trab-cuil').title = 'El CUIL no se cambia desde una edición: si está mal, pedile a la plataforma que lo corrija.';
   if (window.CuitMT) CuitMT.limpiar(document.querySelector('.form-trab'));   // sin marcas de un número anterior
-  document.getElementById('trab-nombre').value = t.nombre || '';
+  trabCargarNombre(t);
   document.getElementById('trab-calle').value = t.calle || '';
   document.getElementById('trab-numero').value = t.numero || '';
   document.getElementById('trab-piso').value = t.piso_depto || '';
@@ -6983,6 +7010,7 @@ function editarTrab(t) {
 function resetTrab() {
   document.querySelector('.form-trab').reset();
   document.getElementById('trab-id').value = '';
+  document.getElementById('trab-nombre-aviso').style.display = 'none';
   document.getElementById('trab-cuil').readOnly = false;
   document.getElementById('trab-cuil').title = '';
   document.getElementById('trab-precision').value = 'sin_geo';
