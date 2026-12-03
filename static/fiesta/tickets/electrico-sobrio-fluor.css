@@ -1,0 +1,87 @@
+/* Ticket 158 · Eléctrico sobrio con un flúor (XSD: electrico-sobrio-fluor). Configurador de producto
+   de marca técnica: gris claro #f1f2f4, hojas blancas, casi negro y UN amarillo flúor #e6ff1f que
+   aparece solo donde se elige: la pastilla de las personas y el resaltador detrás del nombre del
+   evento. Con foto, va gris y lavada en una franja con velo de papel (el texto nunca va sobre ella
+   sin velo). Manrope. */
+@font-face { font-family: "Manrope"; src: url("/static/fonts/manrope.woff2") format("woff2"); font-weight: 300 800; font-style: normal; font-display: swap; }
+
+[data-ticket="electrico-sobrio-fluor"] {
+  --f-noche: #f1f2f4; --f-texto: #171a20; --f-texto-suave: #54575c;
+  --f-oro: #171a20; --f-oro-claro: #171a20; --f-oro-oscuro: #171a20; --f-tinta: #ffffff;
+  --f-vidrio: #ffffff; --f-filo: #dcdee2; --f-linea: #dcdee2;
+  --f-display: "Manrope", system-ui, sans-serif; --f-texto-fuente: "Manrope", system-ui, sans-serif; --f-mono: "Manrope", system-ui, sans-serif;
+  --f-radio: 10px; --f-radio-chico: 999px; --f-sombra: none;
+}
+[data-ticket="electrico-sobrio-fluor"] .f-fondo { background: #f1f2f4; }
+[data-ticket="electrico-sobrio-fluor"] .f-bokeh, [data-ticket="electrico-sobrio-fluor"] .f-grano { display: none; }
+[data-ticket="electrico-sobrio-fluor"] .te-volver { color: #54575c; font-weight: 600; }
+[data-ticket="electrico-sobrio-fluor"] .te-volver:hover { color: #171a20; }
+[data-ticket="electrico-sobrio-fluor"] .f-tarjeta { background: #fff; border: 1px solid #dcdee2; border-radius: 10px; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-ticket="electrico-sobrio-fluor"] .f-tarjeta.f-oro { border-color: #171a20; box-shadow: none; }
+[data-ticket="electrico-sobrio-fluor"] .f-tarjeta h2 { font-weight: 700; color: #171a20; background: linear-gradient(transparent 55%, #e6ff1f 55%); display: inline; padding: 0 2px; }
+[data-ticket="electrico-sobrio-fluor"] .f-titulo { font: 700 clamp(26px, 7vw, 34px)/1.1 "Manrope", sans-serif; letter-spacing: -.02em; color: #171a20; }
+[data-ticket="electrico-sobrio-fluor"] .f-sub { font: 500 15.5px/1.45 "Manrope", sans-serif; color: #54575c; }
+[data-ticket="electrico-sobrio-fluor"] .f-btn { background: #e6ff1f; color: #171a20; border: 0; box-shadow: inset 0 0 0 1px #171a20; font: 700 14px/1 "Manrope", sans-serif; letter-spacing: 0; }
+[data-ticket="electrico-sobrio-fluor"] .f-btn.f-sec { background: #fff; color: #171a20; box-shadow: inset 0 0 0 1px #c3c5ca; }
+[data-ticket="electrico-sobrio-fluor"] .f-aviso { background: #fff; color: #171a20; border: 1px solid #dcdee2; border-radius: 10px; }
+
+[data-ticket="electrico-sobrio-fluor"] .te-sombra { filter: drop-shadow(0 16px 22px rgba(23, 26, 32, .16)); }
+[data-ticket="electrico-sobrio-fluor"] .te-ticket {
+  --te-radio: 14px; --ojal: 12px;
+  --te-tinta: #171a20; --te-suave: #54575c; --te-rotulo: #54575c; --te-acento: #171a20; --te-ok: #171a20; --te-perf: #b9bcc2;
+  --te-f-tit: "Manrope", system-ui, sans-serif; --te-f-txt: "Manrope", system-ui, sans-serif;
+  --te-f-ser: "Manrope", system-ui, sans-serif; --te-f-mono: "Manrope", system-ui, sans-serif;
+  background: #fff;
+}
+[data-ticket="electrico-sobrio-fluor"] .te-ticket::before { content: none; }
+[data-ticket="electrico-sobrio-fluor"] .te-ticket::after { content: none; }
+[data-ticket="electrico-sobrio-fluor"] .te-fondo { display: none; }
+
+[data-ticket="electrico-sobrio-fluor"] .te-cuerpo { background: #fff; padding: 22px 24px 26px; }
+/* la franja de foto: gris lavada, con velo de papel que la deja en el medio de la franja */
+[data-ticket="electrico-sobrio-fluor"][data-foto="si"] .te-cuerpo { background: none; padding-top: 24px; }
+[data-ticket="electrico-sobrio-fluor"][data-foto="si"] .te-foto { display: block; inset: 0 var(--stub) auto 0; height: 168px; background: #e4e5e8; }
+[data-ticket="electrico-sobrio-fluor"] .te-foto img { filter: grayscale(1) contrast(.9) brightness(1.08); opacity: .9; }
+[data-ticket="electrico-sobrio-fluor"] .te-foto::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(241, 242, 244, .86) 0%, rgba(241, 242, 244, .5) 34%, rgba(241, 242, 244, .55) 60%, #fff 100%); }
+[data-ticket="electrico-sobrio-fluor"] .te-deco { display: none; }
+
+[data-ticket="electrico-sobrio-fluor"] .te-marca { position: relative; z-index: 2; }
+[data-ticket="electrico-sobrio-fluor"] .te-logo { padding: 6px 12px; border-radius: 999px; background: #77797f; }
+[data-ticket="electrico-sobrio-fluor"] .te-logo img { height: 32px; opacity: 1; }
+[data-ticket="electrico-sobrio-fluor"] .te-num { font: 700 11.5px/1 "Manrope", sans-serif; letter-spacing: .1em; color: #171a20; padding: 6px 10px; border-radius: 999px; border: 1px solid #171a20; background: #fff; }
+[data-ticket="electrico-sobrio-fluor"] .te-evento { margin: 26px 0 14px; font: 800 clamp(30px, 8.4vw, 40px)/1.12 "Manrope", sans-serif; letter-spacing: -.025em; color: #171a20; }
+[data-ticket="electrico-sobrio-fluor"] .te-evento span { background: linear-gradient(transparent 58%, #e6ff1f 58%); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 0 3px; margin: 0 -3px; }
+[data-ticket="electrico-sobrio-fluor"] .te-cuando { font: 500 15px/1.4 "Manrope", sans-serif; font-style: normal; color: #54575c; }
+[data-ticket="electrico-sobrio-fluor"] .te-cuando b { font-weight: 700; color: #171a20; }
+[data-ticket="electrico-sobrio-fluor"] .te-dir { font: 500 13px/1.35 "Manrope", sans-serif; font-style: normal; color: #54575c; }
+[data-ticket="electrico-sobrio-fluor"] .te-dir .f-pin { color: #171a20; }
+[data-ticket="electrico-sobrio-fluor"] .te-hilo { height: 1px; background: #dcdee2; margin: 18px 0 14px; }
+[data-ticket="electrico-sobrio-fluor"] .te-nombre-r { font: 700 10.5px/1 "Manrope", sans-serif; letter-spacing: .16em; color: #54575c; }
+[data-ticket="electrico-sobrio-fluor"] .te-nombre { font: 700 clamp(20px, 5.4vw, 25px)/1.2 "Manrope", sans-serif; letter-spacing: -.01em; color: #171a20; margin-bottom: 16px; }
+[data-ticket="electrico-sobrio-fluor"] .te-admite { margin-top: auto; align-self: flex-start; padding: 10px 18px; border-radius: 999px; background: #e6ff1f; color: #171a20; box-shadow: inset 0 0 0 1px #171a20; font: 800 clamp(13px, 3.5vw, 15px)/1 "Manrope", sans-serif; letter-spacing: .1em; }
+[data-ticket="electrico-sobrio-fluor"] .te-banda { margin: 12px 0 0; padding: 10px 14px; border-radius: 999px; background: #171a20; color: #e6ff1f; font: 800 12px/1.2 "Manrope", sans-serif; letter-spacing: .22em; }
+
+[data-ticket="electrico-sobrio-fluor"] .te-talon { background: #f1f2f4; border-left: 1px dashed #b9bcc2; border-top: 0; }
+[data-ticket="electrico-sobrio-fluor"] .te-qr { border-radius: 10px; box-shadow: 0 0 0 1px #dcdee2; }
+[data-ticket="electrico-sobrio-fluor"] .te-aro { font: 600 12px/1 "Manrope", sans-serif; color: #171a20; }
+[data-ticket="electrico-sobrio-fluor"] .te-aro .pista { stroke: #dcdee2; stroke-width: 2.4; }
+[data-ticket="electrico-sobrio-fluor"] .te-aro .avance { stroke: #171a20; stroke-width: 2.4; }
+[data-ticket="electrico-sobrio-fluor"] .te-aviso-qr { color: #54575c; }
+[data-ticket="electrico-sobrio-fluor"] .te-lacre svg { color: #171a20; }
+[data-ticket="electrico-sobrio-fluor"] .te-lacre b { font: 800 16px/1.2 "Manrope", sans-serif; color: #171a20; background: linear-gradient(transparent 58%, #e6ff1f 58%); }
+[data-ticket="electrico-sobrio-fluor"] .te-lacre span { color: #54575c; }
+[data-ticket="electrico-sobrio-fluor"] .te-sello { border: 2px solid #171a20; border-radius: 12px; background: #e6ff1f; color: #171a20; rotate: -7deg; }
+[data-ticket="electrico-sobrio-fluor"] .te-sello b { font: 800 clamp(28px, 7vw, 40px)/1 "Manrope", sans-serif; letter-spacing: .06em; }
+[data-ticket="electrico-sobrio-fluor"] .te-sello span { font: 700 12px/1.3 "Manrope", sans-serif; }
+
+@container te (max-width: 720px) {
+  [data-ticket="electrico-sobrio-fluor"] .te-talon { border-left: 0; border-top: 1px dashed #b9bcc2; }
+  [data-ticket="electrico-sobrio-fluor"][data-foto="si"] .te-foto { inset: 0 0 auto 0; }
+}
+@keyframes te-sob-resalta { from { background-size: 0 100%; } }
+@keyframes te-sob-sube { from { opacity: 0; translate: 0 10px; } }
+[data-ticket="electrico-sobrio-fluor"] .te-evento span { background-repeat: no-repeat; background-size: 100% 100%; animation: te-sob-resalta var(--mov-lento) var(--ease-entrada) 250ms backwards; }
+[data-ticket="electrico-sobrio-fluor"] .te-cuando, [data-ticket="electrico-sobrio-fluor"] .te-admite { animation: te-sob-sube var(--mov-lento) var(--ease-entrada) 300ms backwards; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ticket="electrico-sobrio-fluor"] .te-evento span, [data-ticket="electrico-sobrio-fluor"] .te-cuando, [data-ticket="electrico-sobrio-fluor"] .te-admite { animation: none; }
+}

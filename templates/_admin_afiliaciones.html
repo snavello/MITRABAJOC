@@ -1,0 +1,80 @@
+{#- Pestaña «Afiliaciones» de /admin (PLAN_AFILIACION_ONLINE.md, bloque 2). Es la
+    bandeja de las solicitudes que llegan por la afiliación en línea de los
+    delegados, más —solo para el Super Admin— su configuración. La incluye
+    admin.html solo con el módulo `afiliacion_online` y el permiso `afiliaciones`.
+    Todo lo dibuja static/afiliaciones_admin.js desde /admin/afiliaciones/*; lo
+    que escribió una persona se dibuja como texto, nunca como HTML. -#}
+<div class="panel" data-mov-vista id="panel-afiliaciones"
+     data-super="{{ 1 if es_super_admin else 0 }}" data-sindicato="{{ sindicato }}">
+  <!-- ============ AFILIACIONES ============ -->
+  <h2 class="titulo-pagina" id="afiliaciones">Afiliaciones</h2>
+  <p class="muted">Las personas que se afilian en línea con un delegado llegan acá. Revisá cada solicitud y aceptala o rechazala: al aceptarla la persona queda en tu padrón y recibe un mail para elegir su clave.</p>
+
+  <div class="subtabs">
+    <button class="afa-subtab activa" type="button" data-afsub="solicitudes">Solicitudes</button>
+    {% if es_super_admin %}<button class="afa-subtab" type="button" data-afsub="config">Configuración</button>{% endif %}
+  </div>
+
+  <div class="afa-subpanel activo" data-mov-vista id="afa-sub-solicitudes">
+    <div class="afa-pastillas" id="afa-pastillas" role="group" aria-label="Estado de las solicitudes">
+      <button type="button" class="afa-pastilla activa" data-estado="pendiente">Para revisar <b id="afa-n-pendiente">0</b></button>
+      <button type="button" class="afa-pastilla" data-estado="aceptada">Aceptadas <b id="afa-n-aceptada">0</b></button>
+      <button type="button" class="afa-pastilla" data-estado="rechazada">Rechazadas <b id="afa-n-rechazada">0</b></button>
+      <button type="button" class="afa-pastilla" data-estado="">Todas</button>
+    </div>
+    <div class="filtros filtros-rotulados">
+      <label class="f-campo"><span>Buscar</span>
+        <input type="text" id="afa-q" placeholder="Nombre, CUIL o DNI" autocomplete="off"></label>
+    </div>
+    <div class="afa-msg msg err" id="afa-error" role="alert" hidden></div>
+    <table id="afa-tabla">
+      <thead><tr><th>Persona</th><th>CUIL</th><th>Enviada</th><th>Seccional</th><th>Verificación</th><th>Estado</th><th></th></tr></thead>
+      <tbody id="afa-filas"></tbody>
+    </table>
+    <p class="muted" id="afa-vacio" hidden>No hay solicitudes en esta vista.</p>
+    <div class="afa-pager" id="afa-pager" hidden>
+      <button type="button" class="sec mini" id="afa-ant">← Anterior</button>
+      <span id="afa-pag" aria-live="polite"></span>
+      <button type="button" class="sec mini" id="afa-sig">Siguiente →</button>
+    </div>
+  </div>
+
+  {% if es_super_admin %}
+  <div class="afa-subpanel" data-mov-vista id="afa-sub-config">
+    <p class="muted">Lo que dice el texto que acepta la persona y los límites de la afiliación en línea. Solo lo cambia el Super Admin.</p>
+    <p class="afa-transitorio" role="note"><b>Texto provisorio.</b> El texto que viene de muestra es transitorio: lo tiene que revisar el área Legales del sindicato antes de usarlo con afiliados reales.</p>
+    <div class="afa-msg msg err" id="afa-cfg-error" role="alert" hidden></div>
+    <div class="afa-msg msg ok" id="afa-cfg-ok" role="status" hidden>Guardado.</div>
+    <form id="afa-cfg" class="afa-form" autocomplete="off">
+      <div class="afa-cfg-fila">
+        <label class="f-campo"><span>Cuota sindical (% del sueldo)</span>
+          <input type="text" name="cuota_pct" id="afa-cuota" inputmode="decimal" placeholder="Ej.: 2 o 1,5" aria-describedby="afa-e-cuota">
+          <small class="afa-msg msg err" id="afa-e-cuota" role="alert" hidden></small></label>
+        <label class="f-campo"><span>Antigüedad máxima del recibo (meses)</span>
+          <input type="number" name="meses_recibo" id="afa-meses" min="1" max="36" aria-describedby="afa-e-meses">
+          <small class="afa-msg msg err" id="afa-e-meses" role="alert" hidden></small></label>
+        <label class="f-campo"><span>Tope de afiliaciones por delegado y por día</span>
+          <input type="number" name="tope_diario" id="afa-tope" min="1" max="500" aria-describedby="afa-e-tope">
+          <small class="afa-msg msg err" id="afa-e-tope" role="alert" hidden></small></label>
+      </div>
+      <p class="muted" id="afa-cuota-aviso" hidden>Sin una cuota mayor que cero, los delegados no pueden generar el código QR.</p>
+      <label class="f-campo"><span>Texto que acepta la persona <i>(vacío = el texto de muestra)</i></span>
+        <textarea name="disclaimer" id="afa-texto" rows="9" aria-describedby="afa-e-texto"></textarea>
+        <small class="afa-msg msg err" id="afa-e-texto" role="alert" hidden></small></label>
+      <p class="muted" id="afa-cuenta"></p>
+      <p class="muted">Marcadores que se reemplazan solos: <code>{porcentaje}</code> (el número de la cuota; <b>obligatorio</b> si escribís un texto propio) y <code>{sindicato}</code> (el nombre del sindicato).</p>
+      <h3 class="afa-sub">Así lo va a leer la persona</h3>
+      <div class="afa-previa" id="afa-previa" aria-live="polite"></div>
+      <p class="muted" id="afa-didit" hidden>Falta configurar el servicio de verificación de identidad en este servidor: hasta entonces no se puede afiliar a nadie.</p>
+      <div class="f-acciones"><button type="submit" id="afa-guardar">Guardar la configuración</button></div>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- opciones de seccional para aceptar: las del alcance de quien mira -->
+  <select id="afa-sec-opciones" hidden aria-hidden="true">
+    {% for sec in seccionales_visibles %}<option value="{{ sec.id }}">{{ sec.nombre }}</option>{% endfor %}
+  </select>
+
+  {# El modal de la solicitud (#afa-overlay) vive en admin.html, junto al resto de los modales. #}
+</div>

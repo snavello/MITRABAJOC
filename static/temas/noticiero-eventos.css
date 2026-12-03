@@ -1,0 +1,39 @@
+/* ============================================================
+   Modelo NOTICIERO — Eventos (pestaña de /app)
+   ------------------------------------------------------------
+   La estructura está en static/eventos_app.css; acá van la paleta, las
+   letras y las formas del modelo: un diario. Papel marfil, tinta índigo y un
+   coral que es relleno o filete, nunca texto. Los colores salen de las
+   variables --nt-* de noticiero-app.css: no se define ningún color nuevo.
+   Esta hoja se carga DESPUÉS de noticiero-app.css. Todo selector empieza con
+   html[data-tema="noticiero"].
+   ============================================================ */
+
+html[data-tema="noticiero"] #tp-eventos {
+  --ev-fuente: var(--nt-f-txt); --ev-titulo: var(--nt-f-tit); --ev-num: var(--nt-f-txt);
+  --ev-radio: 2px; --ev-radio-ctl: 2px;
+  --ev-sup: var(--nt-carta); --ev-tinta: var(--nt-tinta); --ev-mute: var(--nt-tinta-2);
+  --ev-linea: var(--nt-linea); --ev-linea2: var(--nt-linea-2);
+  --ev-suave: var(--nt-hoja); --ev-nota: var(--nt-hoja);
+  --ev-sel: var(--nt-coral); --ev-sel-txt: var(--nt-sobre-coral);
+  --ev-hero: var(--nt-indigo); --ev-hero-txt: var(--nt-marfil); --ev-hero-acento: var(--nt-coral-txt-ind);
+  --ev-ok-bg: var(--nt-indigo); --ev-ok-txt: var(--nt-marfil);
+  --ev-aviso-bg: var(--nt-coral-suave); --ev-aviso-txt: var(--nt-tinta);
+  --ev-foco: var(--nt-indigo);
+  --ev-tit-trans: uppercase; --ev-tit-peso: 400;
+}
+
+html[data-tema="noticiero"] #tp-eventos .ev-tarjeta { box-shadow: none; border: 1px solid var(--nt-linea-2); border-top: 3px solid var(--nt-indigo); }
+html[data-tema="noticiero"] #tp-eventos .ev-btn { border-radius: 2px; text-transform: uppercase; letter-spacing: .06em; font-size: 13.5px; }
+html[data-tema="noticiero"] #tp-eventos .ev-chip { border-radius: 2px; text-transform: uppercase; letter-spacing: .05em; }
+html[data-tema="noticiero"] #tp-eventos .ev-mas { border-radius: 2px; }
+html[data-tema="noticiero"] #tp-eventos .ev-datos h2 { font-size: 26px; letter-spacing: .01em; }
+html[data-tema="noticiero"] #tp-eventos .ev-res { box-shadow: inset 3px 0 0 var(--nt-coral), inset 0 0 0 1px var(--nt-linea); }
+html[data-tema="noticiero"] #tp-eventos .ev-res.pagada { box-shadow: none; }
+html[data-tema="noticiero"] #tp-eventos .ev-res.pagada :is(.ev-mute, .ev-res-txt) { color: var(--nt-marfil); }
+html[data-tema="noticiero"] #tp-eventos .ev-enlace, html[data-tema="noticiero"] #tp-eventos .ev-mapa { color: var(--nt-indigo); }
+html[data-tema="noticiero"] #tp-eventos .ev-aviso, html[data-tema="noticiero"] #tp-eventos .ev-error { border-radius: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-tema="noticiero"] #tp-eventos .ev-btn { transition: none; }
+}

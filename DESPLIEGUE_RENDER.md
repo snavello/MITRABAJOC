@@ -75,6 +75,9 @@ corre solo en cada deploy** (Pre-Deploy Command), ya no a mano.
 | `DASHSCOPE_API_KEY` | — | clave de Alibaba Cloud Model Studio (región Singapur) | Solo para el **Laboratorio de modelos** de `/entornos` → Herramientas (`laboratorio_modelos.py`, ficha `docs/LABORATORIO_MODELOS.md`): lee recibos con Qwen 3.8 para compararlo con Claude. No la usa ninguna ruta de la app. Sin ella, los modelos de Qwen se ven pero no se pueden elegir. Opcional `DASHSCOPE_BASE_URL` con el host del Workspace (si no, el host legado `dashscope-intl`). |
 | `MOONSHOT_API_KEY` | — | clave de platform.kimi.ai (plataforma internacional) | Ídem, para Kimi K3 / K3.1 Pro. Opcional `MOONSHOT_BASE_URL`. Las lecturas de estos proveedores NO van a Uso de IA de `/plataforma` (eso es el consumo de Anthropic): quedan en los ensayos del laboratorio. |
 | `OPENAI_API_KEY` | — | clave de platform.openai.com (prepago, mínimo US$ 5) | Ídem, para GPT-6.1 Sol / Terra y GPT-6 Luna / Astra. Opcional `OPENAI_BASE_URL`. Las tres claves se pueden pegar también desde la pantalla del laboratorio (quedan en `ConfiguracionPlataforma.claves_laboratorio`); la variable de Render manda. |
+| `SECRETOS_CLAVE` | clave Fernet propia | clave Fernet **distinta** | Cifra lo que se guarda en la base y no puede quedar legible: hoy, las credenciales de MercadoPago de cada sindicato para el módulo **Eventos** (`secretos.py`). Se genera con `python -c "from secretos import generar_clave; print(generar_clave())"`. No se deriva de `SESSION_SECRET` a propósito: rotar ese secreto no tiene que dejar ilegibles las credenciales. **Si se pierde o se cambia, las credenciales guardadas dejan de leerse**: el cobro de esos sindicatos pasa a apagado y plataforma las vuelve a cargar. Sin la variable, plataforma no puede guardar credenciales (aviso `E-EVENTO-02`) y los eventos con precio no se pueden publicar; los gratuitos andan igual. |
+| `DIDIT_API_KEY` | clave de Didit (sandbox `sk_test_` mientras sea demo) | clave de Didit | Verificación de identidad (`identidad.py`). La usan dos herramientas de `/entornos` y, desde 2026-12, el módulo **Afiliación en línea** de la app (`/afiliarme`). Sin ella el módulo no deja generar el QR ni verificar (`E-AFIL-12`): se puede prender igual, pero el delegado ve «todavía no está disponible». Cada verificación completa se paga. |
+| `MP_MOCK` | — | `1` mientras no haya credenciales reales | Simula MercadoPago: el pago se hace en una página propia y entra por el mismo camino que el aviso real. Vale para la Fiesta de `/entornos` y para **todos** los sindicatos del módulo Eventos. Las `MP_ACCESS_TOKEN` / `MP_WEBHOOK_SECRET` del entorno son solo de la herramienta vieja (`/fiesta`): el módulo usa las credenciales de cada sindicato, que carga plataforma. |
 
 `DATABASE_URL` es obligatoria en los dos servicios: la app no tiene otro motor.
 
@@ -163,6 +166,51 @@ haya otro declarado distinto) y se guarda el `sub` de Google; desde entonces se
 reconoce a la cuenta por él aunque el mail cambie. Cuando el sindicato restablece
 la clave de una cuenta, se corta el vínculo con Google y se borran sus mails
 declarado (y, en el afiliado, el de contacto): la persona los vuelve a cargar.
+
+## Afiliación en línea y Eventos (módulos opt-in)
+
+Los dos módulos nacen **apagados** en todos los sindicatos. Los prende plataforma en la
+ficha del sindicato, como cualquier otro. Qué hace falta en el entorno para que sirvan:
+
+**Afiliación en línea** (`afiliacion_online`, plan `PLAN_AFILIACION_ONLINE.md`)
+
+1. `DIDIT_API_KEY` cargada (verificación de identidad) y `ANTHROPIC_API_KEY` con
+   `MOCK_EXTRACTOR` en `0` (lectura del recibo). Con el mock prendido el recibo «se lee»
+   simulado: sirve para mostrar el recorrido, no para afiliar.
+2. `RESEND_API_KEY` y `MAIL_REMITENTE`: el mail es el canal por el que la persona
+   confirma su dirección y por el que se entera de que la aceptaron (con el enlace para
+   elegir su clave). Con el canal apagado el recorrido anda, pero el mail queda sin
+   confirmar y el aviso de aceptación no sale: el sindicato tiene que avisarle por otro
+   medio y la persona se registra por `/ingresar` (ya está en el padrón).
+3. En el panel del sindicato, el Super Admin carga en Afiliaciones → Configuración el
+   **porcentaje de la cuota** y revisa el texto que acepta la persona. Sin porcentaje no
+   hay QR. El texto que viene es de muestra, transitorio hasta que lo revise Legales.
+4. En Trabajadores, marcar quiénes son **delegados**. Solo ellos ven «Afiliar» en la app.
+
+Las fotos del DNI, la selfie y el recibo se guardan en la base **solo hasta que el
+sindicato resuelve** la solicitud (o 30 días, lo que pase antes), y cada vez que alguien
+del sindicato abre una queda registrado.
+
+**Eventos** (`eventos`, plan `PLAN_EVENTOS.md`)
+
+1. `SECRETOS_CLAVE` cargada (ver la tabla de variables). Sin ella solo se pueden publicar
+   eventos gratuitos.
+2. Para cobrar, el sindicato crea su aplicación de **Checkout Pro** en MercadoPago y le
+   pasa a Colm3na, por un canal de confianza, el Access Token y la clave secreta del
+   webhook. Las carga un **usuario nominal de plataforma** en la ficha del sindicato →
+   «MercadoPago de Eventos». Se guardan cifradas y no se vuelven a mostrar: la pantalla
+   solo dice que están, quién las cargó y cuándo.
+3. En MercadoPago, la URL de avisos (webhook) de esa aplicación es la del sindicato:
+   `https://<host>/api/eventos/mp/webhook/<id del sindicato>` (la ficha la muestra para
+   copiar). Cada sindicato tiene la suya: un aviso firmado con el secreto de otro no pasa.
+4. Mientras no haya credenciales, `MP_MOCK=1` deja probar el recorrido completo con el
+   pago simulado. **En un entorno con sindicatos reales, `MP_MOCK` no va.**
+
+La plata va de MercadoPago a la cuenta del sindicato: Colm3na no cobra comisión ni toca
+fondos. Un pago hecho se devuelve desde MercadoPago, no desde el panel.
+
+La herramienta vieja de `/entornos` (`/fiesta`, eventos sin sindicato) sigue igual y
+separada: usa las `MP_*` del entorno y no existe en la Demo.
 
 ## Paso a paso — crear Pruebas (una vez)
 

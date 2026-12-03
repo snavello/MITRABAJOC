@@ -1,0 +1,26 @@
+/* Lo que el módulo Eventos suma a la pantalla de gala del sindicato (sindicato.css).
+   Solo tokens --f-* de fiesta.css; ninguno se redefine acá. */
+
+/* Barra de estado del evento: siempre a la vista, arriba de las pestañas. */
+.fs-estado { padding: 14px 16px; margin-bottom: 14px; display: grid; gap: 10px; }
+.fs-estado-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.fs-estado-fila .fs-suave { flex: 1 1 240px; font-size: 14px; }
+.fs-estado .fs-fila-btn:empty { display: none; }
+.fs-estado .fs-enlace { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.fs-estado .fs-enlace input { flex: 1 1 220px; min-width: 0; }
+
+/* Solo lectura (un evento general visto desde una seccional): lo que escribe se esconde. */
+body.fs-lectura .fs-escribe { display: none; }
+body.fs-lectura [data-escritura] { opacity: .6; }
+
+.fs-ayuda-campo { display: block; margin-top: 4px; font-size: 12px; color: var(--f-texto-suave); font-weight: 400; }
+.fs-grid-form textarea { width: 100%; min-height: 76px; resize: vertical; font: inherit; color: inherit;
+  background: rgba(7, 10, 21, .5); border: 1px solid var(--f-linea); border-radius: var(--f-radio-chico); padding: 10px 12px; }
+.fs-grid-form select { width: 100%; }
+
+#bloque-ticket .ts { margin-top: 10px; }
+
+/* Nombres largos o sin espacios: parten donde haga falta y las tablas no se salen de la pantalla. */
+.fs-enc-txt b { overflow-wrap: anywhere; }
+.fs-tabla td, .fs-tabla th { overflow-wrap: anywhere; }
+.fs-tabla-caja { max-width: 100%; overflow-x: auto; }

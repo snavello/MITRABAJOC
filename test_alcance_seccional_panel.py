@@ -121,13 +121,16 @@ ALCANCE_POR_PREFIJO = [
     ("/admin/tramite-tipo-empresa", "sindicato"), ("/admin/tramite-empresa", "sindicato"),
     ("/admin/tramites-empresa-nuevos-cantidad", "sindicato"),
     # Todo lo demás recorta o exige alcance.
-    ("/admin/trabajador", "seccional"), ("/admin/noticia", "seccional"),
+    ("/admin/trabajador", "seccional"), ("/admin/afiliaciones", "seccional"), ("/admin/noticia", "seccional"),
     ("/admin/beneficio", "seccional"), ("/admin/notificacion", "seccional"),
     ("/admin/encuesta", "seccional"), ("/admin/lista", "seccional"),
     ("/admin/reportes", "seccional"), ("/admin/seccional", "seccional"),
     ("/admin/tramite-tipo", "seccional"), ("/admin/tramite", "seccional"),
     ("/admin/tramites-nuevos-cantidad", "seccional"), ("/admin/tramites/listado.csv", "seccional"),
     ("/admin/usuario", "seccional"), ("/admin/area", "seccional"),
+    # Eventos (PLAN_EVENTOS.md, E8): del sindicato o de una seccional; el local
+    # ve los generales en solo lectura.
+    ("/admin/eventos", "seccional"),
     # Apariencia (PLAN_TEMAS.md): la del sindicato es del gremio entero y la
     # cambia solo el general; la propia es de la persona.
     ("/admin/apariencia/mia", "entrada"), ("/admin/apariencia", "sindicato"),

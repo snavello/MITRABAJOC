@@ -630,6 +630,7 @@
         </select>
         <span class="ayuda">Qué convenio muestra la pestaña «Grilla salarial y convenio» de la app del trabajador. Solo se ve si el módulo está tildado arriba.</span>
       </div>
+      {% if 'eventos' in catalogo_modulos %}{% include "_plataforma_eventos_mp.html" %}{% endif %}
 
       <h3 class="form-secc">Contrato y políticas</h3>
       <div class="campo">
@@ -1740,6 +1741,7 @@ function resetSindForm() {
   f.action = '/plataforma/sindicato';
   document.getElementById('sind-id').value = '';
   f.reset();
+  if (window.EventosMp) window.EventosMp.refrescar();
   document.getElementById('form-sind-titulo').textContent = 'Dar de alta un sindicato';
   f.querySelector('button[type=submit]').textContent = 'Crear sindicato';
   document.getElementById('sind-logo-preview').classList.add('oculto');
@@ -1817,6 +1819,7 @@ function editarSind(s) {
   document.querySelectorAll('#sind-modulos input[type=checkbox]').forEach(chk => {
     chk.checked = modulosSet.has(chk.value);
   });
+  if (window.EventosMp) window.EventosMp.refrescar();
   document.getElementById('sind-convenio-grilla').value = s.convenio_grilla || '';
   document.getElementById('sind-clausula').checked = !!s.clausula;
   document.getElementById('sind-acepta-mail-declarado').checked = s.acepta_mail_declarado !== false;

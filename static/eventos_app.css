@@ -1,0 +1,103 @@
+/* ============================================================
+   Eventos — pestaña de /app (estructura común)
+   ------------------------------------------------------------
+   Acá va la forma; los colores, las letras y los radios los pone el modelo
+   de diseño (static/temas/<modelo>-eventos.css) redefiniendo las variables
+   --ev-* de #tp-eventos. Los valores de abajo son el piso, para que la
+   pestaña se lea aunque el modelo no cargue.
+   ============================================================ */
+
+#tp-eventos {
+  --ev-fuente: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ev-titulo: var(--ev-fuente);
+  --ev-num: ui-monospace, Consolas, "SF Mono", monospace;
+  --ev-radio: 10px; --ev-radio-ctl: 9px;
+  --ev-sup: #fff; --ev-tinta: var(--tinta); --ev-mute: var(--gris); --ev-linea: var(--linea); --ev-linea2: #b4b2a9;
+  --ev-suave: #f1f8f7; --ev-nota: #f4f4f4;
+  --ev-sel: var(--marca-acento); --ev-sel-txt: #fff;
+  --ev-hero: var(--marca-base); --ev-hero-txt: #fff; --ev-hero-acento: var(--marca-apoyo);
+  --ev-ok-bg: #e2f1ef; --ev-ok-txt: #173e6e; --ev-aviso-bg: #fbf2e3; --ev-aviso-txt: #6a3f06;
+  --ev-foco: var(--tinta);
+  --ev-tit-trans: none; --ev-tit-peso: 600;
+  font-family: var(--ev-fuente);
+}
+#tp-eventos *, #tp-eventos *::before, #tp-eventos *::after { box-sizing: border-box; }
+#tp-eventos [hidden] { display: none !important; }
+
+#tp-eventos .ev-pila { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+#tp-eventos .ev-mute { font-size: 13px; line-height: 1.55; color: var(--ev-mute); margin: 0; }
+#tp-eventos .ev-kick { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ev-mute); }
+
+/* ---------- botones ---------- */
+#tp-eventos .ev-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 0 22px; border: 0;
+  border-radius: 999px; background: var(--ev-sel); color: var(--ev-sel-txt); cursor: pointer; font: inherit; font-size: 14.5px; font-weight: 650;
+  text-decoration: none; text-align: center; transition: scale var(--mov-presion, .12s) var(--ease-salida, ease), filter var(--mov-rapido, .18s) var(--ease-salida, ease); }
+#tp-eventos .ev-btn:active { scale: .98; }
+#tp-eventos .ev-btn:disabled { opacity: .55; cursor: default; }
+#tp-eventos .ev-aviso .ev-btn { width: auto; flex: none; min-height: 44px; }
+#tp-eventos .ev-enlace { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit;
+  font-size: 13.5px; font-weight: 700; color: var(--ev-tinta); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+#tp-eventos :is(.ev-btn, .ev-enlace, .ev-mas, .ev-mapa, a, button):focus-visible { outline: 2px solid var(--ev-foco); outline-offset: 2px; }
+
+/* ---------- aviso ---------- */
+#tp-eventos .ev-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: var(--ev-radio-ctl);
+  font-size: 14px; line-height: 1.45; background: var(--ev-nota); color: var(--ev-tinta); }
+#tp-eventos .ev-aviso > span { flex: 1 1 220px; }
+#tp-eventos .ev-aviso.ok { background: var(--ev-ok-bg); color: var(--ev-ok-txt); font-weight: 600; }
+#tp-eventos .ev-aviso.error { background: #fbe9e6; color: #8f2418; }
+#tp-eventos .ev-aviso.espera { background: var(--ev-aviso-bg); color: var(--ev-aviso-txt); font-weight: 600; }
+#tp-eventos .ev-error { padding: 10px 12px; border-radius: var(--ev-radio-ctl); font-size: 13.5px; line-height: 1.45; color: #8f2418; background: #fbe9e6; margin: 0; }
+
+/* ---------- tarjeta de un evento ---------- */
+#tp-eventos .ev-lista { display: grid; gap: 18px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { #tp-eventos .ev-lista { grid-template-columns: repeat(2, 1fr); align-items: start; } }
+#tp-eventos .ev-tarjeta { background: var(--ev-sup); border-radius: var(--ev-radio); overflow: hidden; box-shadow: 0 0 0 1px var(--ev-linea); }
+#tp-eventos .ev-foto { position: relative; aspect-ratio: 16 / 9; background: var(--ev-hero); overflow: hidden; }
+#tp-eventos .ev-foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+#tp-eventos .ev-foto.sin { aspect-ratio: 16 / 6; }
+#tp-eventos .ev-foto .ev-chip { position: absolute; left: 12px; bottom: 12px; }
+#tp-eventos .ev-chip { display: inline-block; padding: 5px 11px; border-radius: 20px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+#tp-eventos .ev-chip.precio, #tp-eventos .ev-chip.gratis { background: var(--ev-sel); color: var(--ev-sel-txt); }
+#tp-eventos .ev-chip.lugares { background: var(--ev-ok-bg); color: var(--ev-ok-txt); }
+#tp-eventos .ev-chip.agotado { background: var(--ev-aviso-bg); color: var(--ev-aviso-txt); }
+#tp-eventos .ev-cuerpo { display: flex; flex-direction: column; gap: 16px; padding: 16px 18px 18px; }
+#tp-eventos .ev-datos h2 { margin: 6px 0 0; font-family: var(--ev-titulo); font-size: 22px; font-weight: var(--ev-tit-peso); line-height: 1.15;
+  text-transform: var(--ev-tit-trans); color: var(--ev-tinta); text-wrap: balance; }
+#tp-eventos .ev-lugar { margin: 8px 0 0; font-size: 14px; line-height: 1.4; color: var(--ev-tinta); }
+#tp-eventos .ev-mapa { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 700; color: var(--ev-tinta); text-underline-offset: 3px; }
+#tp-eventos .ev-desc { margin: 6px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--ev-mute); white-space: pre-line; }
+#tp-eventos .ev-fila-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* ---------- tus reservas ---------- */
+#tp-eventos .ev-reservas { display: grid; gap: 10px; }
+#tp-eventos .ev-res { display: grid; gap: 10px; padding: 14px; border-radius: var(--ev-radio-ctl); background: var(--ev-suave); box-shadow: inset 0 0 0 1px var(--ev-linea); }
+#tp-eventos .ev-res.pagada { background: var(--ev-ok-bg); box-shadow: none; }
+#tp-eventos .ev-res-txt { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; color: var(--ev-tinta); }
+#tp-eventos .ev-res-txt b { font-size: 15px; }
+#tp-eventos .ev-res.pagada .ev-res-txt { color: var(--ev-ok-txt); }
+#tp-eventos .ev-res .ev-mute { color: inherit; opacity: .85; }
+#tp-eventos .ev-cuenta { font-family: var(--ev-num); font-variant-numeric: tabular-nums; color: var(--ev-aviso-txt); font-size: 13.5px; }
+#tp-eventos .ev-res-acc { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+#tp-eventos .ev-res-acc .ev-btn { width: auto; flex: 1 1 160px; }
+
+/* ---------- reservar ---------- */
+#tp-eventos .ev-reservar { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; border-top: 1px solid var(--ev-linea); }
+#tp-eventos .ev-q { margin-top: 12px; font-size: 13px; font-weight: 650; text-align: center; color: var(--ev-mute); }
+#tp-eventos .ev-paso { display: flex; align-items: center; justify-content: center; gap: 22px; }
+#tp-eventos .ev-mas { width: 52px; height: 52px; min-height: 52px; padding: 0; border: 0; border-radius: 50%; font: inherit; font-size: 24px; line-height: 1; cursor: pointer;
+  background: var(--ev-sup); color: var(--ev-tinta); box-shadow: inset 0 0 0 1px var(--ev-linea2); }
+#tp-eventos .ev-mas:active { scale: .95; }
+#tp-eventos .ev-mas:disabled { opacity: .4; cursor: default; }
+#tp-eventos .ev-num { min-width: 2ch; text-align: center; font-family: var(--ev-num); font-size: 44px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ev-tinta); }
+#tp-eventos .ev-total-fila { display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 1px solid var(--ev-linea); }
+#tp-eventos .ev-total { font-family: var(--ev-num); font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ev-tinta); }
+
+/* ---------- vacío ---------- */
+#tp-eventos .ev-vacio { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 34px 22px; text-align: center; border-radius: var(--ev-radio); background: var(--ev-sup); box-shadow: 0 0 0 1px var(--ev-linea); }
+#tp-eventos .ev-vacio svg { width: 34px; height: 34px; fill: none; stroke: var(--ev-mute); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#tp-eventos .ev-vacio h2 { margin: 0; font-family: var(--ev-titulo); font-size: 18px; font-weight: var(--ev-tit-peso); text-transform: var(--ev-tit-trans); color: var(--ev-tinta); }
+#tp-eventos .ev-vacio p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ev-mute); max-width: 38ch; }
+#tp-eventos .ev-cargando { padding: 18px 4px; font-size: 13.5px; color: var(--ev-mute); }
+#tp-eventos #ev-reintentar { width: auto; min-width: 180px; }
+
+@media (prefers-reduced-motion: reduce) { #tp-eventos * { transition: none !important; } }

@@ -198,6 +198,8 @@ INVENTARIO = (
        nota="lo carga la persona en su primer ingreso"),
     _c("reciboverificado", "cuil", PERSONA, TEXTO, ALTA,
        nota="el de la SESIÓN (cuil_sesion), no el que leyó la IA"),
+    _c("fiestareserva", "cuil", PERSONA, TEXTO, ALTA,
+       nota="módulo Eventos: el CUIL de la sesión del afiliado que reservó por la app"),
     _c("enviosindicato", "cuil", PERSONA, TEXTO, COPIA,
        nota="resultado.cuil del CUERPO del pedido: /api/enviar-sindicato lo toma del payload y no de la "
             "sesión (XSK H-0021, abierto), así que no se asume que coincida con el de la sesión; es "
@@ -266,12 +268,24 @@ INVENTARIO = (
     _c("filalista", "datos", PERSONA, JSON, ALTA,
        nota="la fila entera de la lista, con el mismo CUIL repetido en `cuil`; el DNI del "
             "familiar tiene 7 u 8 dígitos y no tiene forma de número"),
+    # ---- Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md) ----
+    _c("solicitudafiliacion", "cuil", PERSONA, TEXTO, ALTA,
+       nota="el CUIL que declaró la persona (con el verificador exigido) y que pasó a ser el de su "
+            "empadronamiento al aceptar"),
+    _c("solicitudafiliacion", "delegado_cuil", PERSONA, TEXTO, COPIA,
+       nota="el CUIL del delegado, copiado de su sesión al crear la solicitud"),
+    _c("solicitudafiliacion", "recibo", CUALQUIERA, JSON, LECTURA,
+       nota="{periodo, empleador, cuit_empleador, meses}: lo que leyó la IA del recibo"),
 )
 
 # Lo que NO se reescribe, con el motivo. Clave = "tabla.columna".
 # Tiene dos funciones: documentar (D5: la historia no se toca) y que el test
 # fail-closed pueda distinguir "lo decidimos" de "nadie lo miró".
 EXCLUIDAS = {
+    # -- Afiliación en línea: lo que no es un CUIL/CUIT.
+    "solicitudafiliacion.dni": "DNI declarado por la persona (7 u 8 dígitos, no tiene forma de CUIL)",
+    "solicitudafiliacion.fases": "resultado paso a paso de las verificaciones: estados y textos, sin identidades",
+    "solicitudafiliacion.vistas": "quién abrió una foto y cuándo (nombre del operador del panel), sin CUIL",
     # -- Grillas salariales del convenio: importes y controles, sin identidades.
     "grillasalarial.contenido": "grilla salarial del convenio (importes por categoría), sin identidades",
     "escalanovedad.datos": "nota pública del sitio del sindicato (porcentaje, inicial, ROE, PDF), sin identidades",

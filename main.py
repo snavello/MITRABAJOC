@@ -48,8 +48,8 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
-from psycopg.errors import QueryCanceled
-from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
+from psycopg.errors import NumericValueOutOfRange, QueryCanceled
+from sqlalchemy.exc import DataError, OperationalError, TimeoutError as PoolTimeoutError
 from sqlmodel import select
 
 import captcha
@@ -119,6 +119,8 @@ import afiliacion
 import identidad
 import fiesta
 import mercadopago
+import secretos
+import ticket_modelos
 import listas as listas_mod
 import conceptos_carga
 import padron_carga
@@ -361,6 +363,16 @@ async def error_de_base(request: Request, exc: OperationalError):
               f"{request.method} {request.url.path}")
         return JSONResponse(status_code=503, content=errores.cuerpo("E-SERVIDOR-02"),
                             headers={"Retry-After": "5"})
+    return await error_no_manejado(request, exc)
+
+
+@app.exception_handler(DataError)
+async def numero_fuera_de_rango(request: Request, exc: DataError):
+    """Un id que no cabe en un entero de 32 bits (en la URL o en el cuerpo) no
+    puede existir: 404, como cualquier id inexistente. Cualquier otro error de
+    datos sigue el camino de las excepciones no previstas."""
+    if isinstance(getattr(exc, "orig", None), NumericValueOutOfRange):
+        return await sesion_vencida_o_denegada(request, HTTPException(404, "No existe."))
     return await error_no_manejado(request, exc)
 
 
@@ -1522,6 +1534,19 @@ PERMISOS_RUTAS = {
     "/admin/trabajador/confirmar-identidad": "trabajadores",
     "/admin/trabajador/restablecer-clave":  "trabajadores",
     "/admin/trabajadores/lista":            "trabajadores",
+    "/admin/trabajador/delegado":           "trabajadores",
+
+    # Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md, A19): la
+    # bandeja es de la sección «afiliaciones»; la configuración, además, solo la
+    # toca el Super Admin (el handler lo exige).
+    "/admin/afiliaciones/lista":            "afiliaciones",
+    "/admin/afiliaciones/configuracion":    "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}":   "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/imagen/{tipo}": "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/firma": "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/aceptar": "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/rechazar": "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/reenviar": "afiliaciones",
 
     # La gestión de usuarios es del Super Admin y de nadie más: no es una
     # sección asignable (ver SECCION_SUPER_ADMIN en permisos.py).
@@ -2719,6 +2744,7 @@ def admin_trabajadores_lista(request: Request, cuil: str = "", nombre: str = "",
     html = templates.get_template("_padron_filas.html").render(
         trabajadores=p["filas"], alcance_propio=alcance, administra_areas=administra,
         seccional_por_id=seccional_por_id, etiquetas_precision=geo.ETIQUETAS_PRECISION,
+        modulos=_modulos_de(sid),
         vacio_texto=("Nadie del padrón coincide con esa búsqueda."
                      if (cuil.strip() or nombre.strip() or declarados) else None))
     return {"html": html, "total": p["total"], "pagina": p["pagina"],
@@ -3998,6 +4024,17 @@ def borrar_seccional(request: Request, id: int = Form(...)):
             for t in trabajadores:
                 t.seccional_id = None
                 s.add(t)
+            # Lo que apuntaba a la seccional sigue el mismo criterio: los eventos
+            # pasan a ser de todo el sindicato y las solicitudes de afiliación
+            # quedan sin seccional (nada queda con una referencia colgada).
+            for ev in s.exec(select(db.FiestaEvento).options(*db._sin_bytes(db.FiestaEvento)).where(
+                    db.FiestaEvento.sindicato_id == sid, db.FiestaEvento.seccional_id == id)).all():
+                ev.seccional_id = None
+                s.add(ev)
+            for sol in s.exec(select(db.SolicitudAfiliacion).where(
+                    db.SolicitudAfiliacion.sindicato_id == sid, db.SolicitudAfiliacion.seccional_id == id)).all():
+                sol.seccional_id = None
+                s.add(sol)
             s.delete(sec)
             s.commit()
     return RedirectResponse("/admin#seccionales", status_code=303)
@@ -8121,6 +8158,14 @@ def plataforma_borrar_sindicato(request: Request, id: int = Form(...)):
         for t in s.exec(select(Trabajador).where(Trabajador.sindicato_id == id)).all(): s.delete(t)
         for u in s.exec(select(UsuarioSindicato).where(UsuarioSindicato.sindicato_id == id)).all(): s.delete(u)
         for ft in s.exec(select(db.FotoTema).where(db.FotoTema.sindicato_id == id)).all(): s.delete(ft)
+        for sol in s.exec(select(db.SolicitudAfiliacion).where(db.SolicitudAfiliacion.sindicato_id == id)).all():
+            for im in s.exec(select(db.SolicitudAfiliacionImagen).where(
+                    db.SolicitudAfiliacionImagen.solicitud_id == sol.id)).all():
+                s.delete(im)
+            s.flush()
+            s.delete(sol)
+        for it in s.exec(select(db.AfiliacionIntento).where(db.AfiliacionIntento.sindicato_id == id)).all(): s.delete(it)
+        db.eventos_borrar_del_sindicato(s, id)     # módulo Eventos (PLAN_EVENTOS.md)
         sind = s.get(Sindicato, id)
         if sind: s.delete(sind)
         s.commit()
@@ -8799,6 +8844,13 @@ def _grilla_convenio_disponible(sid: int) -> bool:
                 and convenio_fichas.existe(db.convenio_grilla_de(sid)))
 
 
+def _afiliar_disponible(sid: int, cuil: str, modulos: set) -> bool:
+    """La pestaña «Afiliar» (y su acceso en la portada) existe solo para un
+    delegado de un sindicato con el módulo `afiliacion_online` prendido: la
+    misma regla con que `GET /api/app/afiliar/estado` contesta 200."""
+    return bool("afiliacion_online" in modulos and db.afil_es_delegado(cuil, sid))
+
+
 @app.get("/app", response_class=HTMLResponse)
 def app_trabajador(request: Request):
     """La app del trabajador. Si está en varios sindicatos y no eligió, muestra el selector."""
@@ -8841,6 +8893,7 @@ def app_trabajador(request: Request):
             "tramites_novedades": db.contar_tramites_con_novedades(cuil, sid_activo),
             "apariencia": db.apariencia_de(sid_activo, cuil),
             "grilla_convenio_disponible": _grilla_convenio_disponible(sid_activo),
+            "afiliar_disponible": _afiliar_disponible(sid_activo, cuil, _modulos_de(sid_activo)),
         }
         # El QR (y la verificación pública que hay detrás) solo tiene sentido
         # una vez que el sindicato generó el código real de la credencial.
@@ -8916,6 +8969,7 @@ def app_portada(request: Request):
                                     if "encuestas" in _modulos_de(sid_activo) else 0,
             "modulos": _modulos_de(sid_activo),
             "grilla_convenio_disponible": _grilla_convenio_disponible(sid_activo),
+            "afiliar_disponible": _afiliar_disponible(sid_activo, cuil, _modulos_de(sid_activo)),
             # Tarjeta no bloqueante "Confirmá tu mail" para las cuentas de nivel 1.
             "aviso_mail": _aviso_mail_de(cuil),
             "version": VERSION_TRABAJADOR, "fecha_version": FECHA_VERSION,
@@ -12742,23 +12796,24 @@ def api_afiliacion_estado(request: Request):
             "sindicato": _marca_afiliacion()["nombre"]}
 
 
-async def _leer_recibo_afiliacion(contenido: bytes, mime: str, declarado: dict):
+async def _leer_recibo_afiliacion(contenido: bytes, mime: str, declarado: dict, sindicato_id=None):
     """Lee el recibo con la IA de siempre (mismo enmascarado, mismo registro de
     uso, tipo «herramienta») y devuelve (recibo, ms). El CUIL y el nombre que se
-    le taparon a la IA se rearman con lo que se leyó acá."""
+    le taparon a la IA se rearman con lo que se leyó acá. `sindicato_id`: a quién
+    se le anota el gasto (la afiliación real; la herramienta de prueba, a nadie)."""
     t0 = time.perf_counter()
     conocidos = None
     if preparacion.modo() != "apagado":
         conocidos = preparacion.E.Conocidos(
             cuil=declarado["cuil"], nombre=("%s %s" % (declarado["apellido"], declarado["nombre"])).strip())
-    prep = await _preparar_para_ia(contenido, mime, conocidos, None, "herramienta")
+    prep = await _preparar_para_ia(contenido, mime, conocidos, sindicato_id, "herramienta")
     try:
         recibo, uso = await run_in_threadpool(extraer, contenido, mime, db.modelo_ia("recibos"),
                                               **_para_la_ia(prep))
     except Exception as e:
-        _registrar_uso_fallido(e, None, "", "herramienta")
+        _registrar_uso_fallido(e, sindicato_id, "", "herramienta")
         raise
-    db.registrar_uso_ia(None, "", "herramienta", uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
+    db.registrar_uso_ia(sindicato_id, "", "herramienta", uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
                         uso.get("duracion_ms", 0), uso.get("tokens_cache_lectura", 0),
                         uso.get("tokens_cache_escritura", 0))
     if prep.tapado:
@@ -12872,6 +12927,836 @@ def api_afiliacion_firmar(request: Request, payload: dict = Body(...)):
     marca = _marca_afiliacion()
     return {"ok": True, "mensaje": afiliacion.bienvenida(str(payload.get("nombre") or ""), marca["nombre"]),
             "sindicato": marca["nombre"]}
+
+
+# ==================== Afiliación en línea por delegado ====================
+# PLAN_AFILIACION_ONLINE.md (A1 a A22), contrato en docs/afiliacion/API.md.
+# Un delegado (trabajador marcado en Trabajadores) muestra un QR efímero; la
+# persona que lo escanea recibe un PASE firmado de 60 minutos (cookie
+# `pase_afiliacion`) con el que completa el proceso desde su teléfono; la
+# solicitud llega a la bandeja «Afiliaciones» del panel y recién al aceptarla
+# nace la cuenta. Las pantallas son del bloque 2: acá solo está el servidor.
+# Reglas: una sesión de base por request (la IA y Didit se llaman SIN una
+# sesión abierta), un id de otro sindicato o fuera de alcance es 404, y nada
+# de lo que la persona declara viaja en una respuesta que no sea suya.
+from starlette.convertors import Convertor as _ConvertorStarlette, register_url_convertor as _registrar_convertor
+
+
+class _TokenAfiliacionConvertor(_ConvertorStarlette):
+    """El token del QR del delegado (22 caracteres url-safe). Con un convertor
+    propio `/afiliarme/clave` (la pantalla de elegir la clave, bloque 2) no
+    cae nunca en `/afiliarme/{token}`: una cadena corta no calza."""
+    regex = r"[A-Za-z0-9_\-]{16,64}"
+
+    def convert(self, value: str) -> str:
+        return str(value)
+
+    def to_string(self, value: str) -> str:
+        return str(value)
+
+
+_registrar_convertor("tokenafil", _TokenAfiliacionConvertor())
+
+PASE_AFILIACION_COOKIE = "pase_afiliacion"
+# Freno por IP propio (mails de código y códigos mal puestos): no comparte tabla
+# con los logins ni con el registro.
+_intentos_afiliacion: dict[str, list] = {}
+
+
+def _afil_cfg(s, sindicato_id: int) -> dict:
+    cfg = db.afil_configuracion(s, sindicato_id)
+    cfg["meses_recibo"] = afiliacion.meses_validos(cfg.get("meses_recibo"))
+    cfg["tope_diario"] = afiliacion.tope_valido(cfg.get("tope_diario"))
+    cfg["texto"] = afiliacion.texto_disclaimer(cfg.get("disclaimer"), cfg.get("cuota_pct"), cfg.get("nombre", ""))
+    return cfg
+
+
+def _afil_quien(s, request: Request) -> str:
+    u = s.get(UsuarioSindicato, _uid_sesion(request))
+    return ((u.nombre or u.usuario) if u else "")[:120]
+
+
+# ---------- Delegado (sesión de trabajador + módulo + es_delegado) ----------
+
+def _afil_delegado_ctx(request: Request) -> dict:
+    """Quién es el delegado de la sesión: 401 sin sesión, 403 si el módulo está
+    apagado en su sindicato o no es delegado. Garantiza que tenga token."""
+    cuil = _cuil_seguro(request)
+    if not sesion_actual(request, "trabajador") or not cuil:
+        raise HTTPException(401, "Sin sesión")
+    sid = _sindicato_activo_trabajador(request, cuil)
+    if not sid:
+        raise HTTPException(403, "Elegí tu sindicato")
+    _exigir_modulo(sid, "afiliacion_online")
+    token = db.token_credencial(cuil, sid)
+    with db.get_session() as s:
+        t = s.exec(select(Trabajador).where(Trabajador.cuil == cuil, Trabajador.sindicato_id == sid)).first()
+        if not t or not t.es_delegado:
+            raise HTTPException(403, "No sos delegado de tu sindicato.")
+        cfg = _afil_cfg(s, sid)
+        ctx = {"id": t.id, "sid": sid, "cuil": cuil, "token": token, "activo": bool(t.activo),
+               "registrado": db.afil_tiene_clave(s, cuil), "cfg": cfg,
+               "usados": db.afil_intentos_hoy(s, sid, t.id)}
+    return ctx
+
+
+def _afil_motivo_no_habilitado(ctx: dict) -> str:
+    """Por qué el delegado no puede mostrar el QR ("" = puede)."""
+    if not ctx["activo"] or not ctx["registrado"]:
+        return "Tu usuario no está activo en el padrón."
+    if not ctx["cfg"]["texto"]:
+        return "Tu sindicato todavía no configuró la cuota sindical de la afiliación en línea."
+    if not identidad.configurado():
+        return "La verificación de identidad no está configurada en este entorno."
+    if not ctx["token"]:
+        return "No se pudo armar tu código."
+    return ""
+
+
+def _afil_qr(request: Request, ctx: dict) -> dict:
+    codigo, vence_en = codigo_efimero(afiliacion.PREFIJO_QR + ctx["token"])
+    url = "%s/afiliarme/%s?k=%s" % (_base_url(request), ctx["token"], codigo)
+    return {"qr": qr_svg(url), "vence_en": vence_en}
+
+
+@app.on_event("startup")
+def _startup_afiliacion():
+    """A5: las fotos de una solicitud pendiente se borran a los 30 días aunque
+    nadie abra la bandeja. Nunca tumba el arranque (la tabla puede no existir
+    todavía si el código llega antes que la migración)."""
+    try:
+        with db.get_session() as s:
+            db.afil_limpiar(s)
+            s.commit()
+    except Exception as e:
+        print(f"[afiliacion] no se pudo limpiar al arrancar ({type(e).__name__})")
+
+
+def _afil_limpiar_seguro() -> None:
+    try:
+        with db.get_session() as s:
+            db.afil_limpiar(s)
+            s.commit()
+    except Exception as e:
+        print(f"[afiliacion] la limpieza falló ({type(e).__name__})")
+
+
+@app.get("/api/app/afiliar/estado")
+def api_app_afiliar_estado(request: Request):
+    ctx = _afil_delegado_ctx(request)
+    _afil_limpiar_seguro()
+    motivo = _afil_motivo_no_habilitado(ctx)
+    cuerpo = {"habilitado": not motivo, "motivo": motivo, "sindicato": ctx["cfg"]["nombre"],
+              "usados_hoy": ctx["usados"], "tope_diario": ctx["cfg"]["tope_diario"]}
+    if not motivo:
+        cuerpo.update(_afil_qr(request, ctx))
+    return cuerpo
+
+
+@app.get("/api/app/afiliar/qr")
+def api_app_afiliar_qr(request: Request):
+    ctx = _afil_delegado_ctx(request)
+    if _afil_motivo_no_habilitado(ctx):
+        raise ErrorApp("E-AFIL-12")
+    return _afil_qr(request, ctx)
+
+
+@app.get("/api/app/afiliar/solicitudes")
+def api_app_afiliar_solicitudes(request: Request):
+    ctx = _afil_delegado_ctx(request)
+    with db.get_session() as s:
+        t = s.get(Trabajador, ctx["id"])
+        return {"solicitudes": db.afil_de_delegado(s, t)}
+
+
+# ---------- La persona: el pase ----------
+
+@app.get("/afiliarme/{token:tokenafil}")
+def afiliarme_entrada(request: Request, token: str, k: str = ""):
+    """Valida el QR del delegado (código efímero firmado sobre `afiliar:` +
+    token: el QR de la credencial NO sirve acá), deja el pase de 60 minutos en
+    una cookie y redirige a `/afiliarme` para que el enlace con el código no
+    quede en la barra del navegador. Un QR inválido o vencido, un delegado dado
+    de baja o el módulo apagado dan el mismo `?e=qr`: no se dice cuál."""
+    if _login_bloqueado(request, _intentos_afiliacion):
+        return RedirectResponse("/afiliarme?e=frenado", status_code=303)
+    destino = None
+    if verificar_codigo_efimero(afiliacion.PREFIJO_QR + token, k):
+        with db.get_session() as s:
+            t = db.afil_delegado_por_token(s, token)
+            t = db.afil_delegado_habilitado(s, t.id) if t else None
+            if t:
+                destino = {"d": t.id, "sid": t.sindicato_id}
+    if not destino:
+        _login_fallo(request, _intentos_afiliacion)
+        return RedirectResponse("/afiliarme?e=qr", status_code=303)
+    resp = RedirectResponse("/afiliarme", status_code=303)
+    set_cookie_segura(resp, PASE_AFILIACION_COOKIE,
+                      auth.firmar_paso(destino, minutos=afiliacion.PASE_MINUTOS,
+                                       proposito=afiliacion.PROPOSITO_PASE),
+                      max_age=afiliacion.PASE_MINUTOS * 60)
+    return resp
+
+
+def _afil_contexto(request: Request) -> dict:
+    """El pase de la persona, vigente y atado a un delegado que SIGUE habilitado
+    (activo, registrado y con el módulo prendido). Si no, 403 E-AFIL-01."""
+    datos = auth.leer_paso(request.cookies.get(PASE_AFILIACION_COOKIE, ""), afiliacion.PROPOSITO_PASE)
+    if not datos or not datos.get("d") or not datos.get("sid"):
+        raise ErrorApp("E-AFIL-01")
+    with db.get_session() as s:
+        t = db.afil_delegado_habilitado(s, datos["d"])
+        if not t or t.sindicato_id != datos["sid"]:
+            raise ErrorApp("E-AFIL-01")
+        cfg = _afil_cfg(s, t.sindicato_id)
+        return {"delegado_id": t.id, "sid": t.sindicato_id, "cfg": cfg}
+
+
+@app.get("/afiliarme")
+def afiliarme_pagina(request: Request, e: str = ""):
+    """La página de la persona que se afilia (bloque 2). Una sola pantalla con
+    todos los pasos, que habla con `/api/afiliarme/*`. El servidor decide el
+    ESTADO DE ENTRADA y la página dibuja solo ese: `qr` (el código venció o no
+    sirve), `frenado` (demasiados intentos), `sinpase` (llegó sin escanear nada
+    o el pase venció) o `ok`. Solo con pase vigente se pinta con la marca del
+    sindicato del delegado; sin él, con la de Colm3na. Nunca se cachea."""
+    entrada = "sinpase"
+    marca, sid = {}, 0
+    try:
+        ctx = _afil_contexto(request)
+        entrada, sid = "ok", ctx["sid"]
+        marca = db.marca_sindicato(sid)
+    except ErrorApp:
+        entrada = e if e in ("qr", "frenado") else "sinpase"
+    resp = templates.TemplateResponse("afiliarme.html", {
+        "request": request, "entrada": entrada, "marca": marca, "sindicato": marca.get("nombre", "") if marca else "",
+        "marca_plataforma": db.marca_plataforma(), "provincias": db.PROVINCIAS_AR,
+        "pase_minutos": afiliacion.PASE_MINUTOS})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/afiliarme/localidades")
+def api_afiliarme_localidades(request: Request, provincia: str = "", q: str = ""):
+    """Sugerencias de localidad para quien se afilia (el mismo Georef del
+    registro), solo con el pase de la afiliación vigente."""
+    _afil_contexto(request)
+    return {"localidades": geo.sugerir_localidades(provincia, q)}
+
+
+@app.get("/api/afiliarme/estado")
+def api_afiliarme_estado(request: Request):
+    ctx = _afil_contexto(request)
+    cfg = ctx["cfg"]
+    marca = db.marca_sindicato(ctx["sid"])
+    return {"sindicato": {"nombre": marca.get("nombre") or cfg["nombre"], "logo": marca.get("logo") or "",
+                          "logo_v": marca.get("logo_v") or 0, "color_base": marca.get("color_base"),
+                          "color_primario": marca.get("color_primario"), "color_acento": marca.get("color_acento")},
+            "pasos": ["datos", "dni", "selfie", "recibo", "verificacion", "firma"],
+            "meses_recibo": cfg["meses_recibo"], "antiguedad": afiliacion.texto_antiguedad(cfg["meses_recibo"]),
+            "cuota_pct": cfg["cuota_pct"], "disclaimer": cfg["texto"],
+            "canal_mail": correo.habilitado(), "listo": bool(cfg["texto"]) and identidad.configurado(),
+            "sandbox": identidad.es_sandbox(), "pase_minutos": afiliacion.PASE_MINUTOS}
+
+
+@app.post("/api/afiliarme/mail/codigo")
+def api_afiliarme_mail_codigo(request: Request, payload: dict = Body(...)):
+    """Manda el código de 6 dígitos al mail que la persona declara. Con el canal
+    de mail apagado no manda nada y lo dice (`canal: false`): el mail queda sin
+    confirmar y el sindicato lo ve así."""
+    ctx = _afil_contexto(request)
+    if _login_bloqueado(request, _intentos_afiliacion):
+        raise ErrorApp("E-AFIL-15")
+    mail = str(payload.get("mail") or "").strip().lower()
+    if not correo.destino_valido(mail):
+        raise ErrorApp("E-AFIL-08", "El mail no parece válido.")
+    if not correo.habilitado():
+        return {"ok": True, "canal": False}
+    _login_fallo(request, _intentos_afiliacion)       # cada pedido cuenta
+    with db.get_session() as s:
+        fila, codigo = db.crear_codigo(s, "afiliacion", mail, "afiliacion", mail, "declarado", _ip_de(request))
+        fila_id = fila.id
+        s.commit()
+    asunto, cuerpo = correo.texto_codigo_afiliacion(codigo, db.CODIGO_VIGENCIA_MINUTOS, ctx["cfg"]["nombre"])
+    if not correo.enviar(mail, asunto, cuerpo):
+        raise ErrorApp("E-REGISTRO-06")
+    return {"ok": True, "canal": True, "pista": correo.pista(mail),
+            "token": auth.firmar_paso({"cid": fila_id, "mail": mail, "d": ctx["delegado_id"]},
+                                      minutos=db.CODIGO_VIGENCIA_MINUTOS + 5,
+                                      proposito=afiliacion.PROPOSITO_MAIL)}
+
+
+@app.post("/api/afiliarme/mail/confirmar")
+def api_afiliarme_mail_confirmar(request: Request, payload: dict = Body(...)):
+    ctx = _afil_contexto(request)
+    if _login_bloqueado(request, _intentos_afiliacion):
+        raise ErrorApp("E-AFIL-15")
+    datos = auth.leer_paso(str(payload.get("token") or ""), afiliacion.PROPOSITO_MAIL)
+    if not datos or datos.get("d") != ctx["delegado_id"]:
+        raise ErrorApp("E-AFIL-07")
+    with db.get_session() as s:
+        res = db.verificar_codigo(s, int(datos.get("cid") or 0), str(payload.get("codigo") or ""))
+    if res != "ok":
+        _login_fallo(request, _intentos_afiliacion)
+        raise ErrorApp("E-AFIL-07")
+    return {"ok": True, "mail": datos["mail"],
+            "mail_token": auth.firmar_paso({"mail": datos["mail"], "d": ctx["delegado_id"]},
+                                           minutos=afiliacion.PASE_MINUTOS,
+                                           proposito=afiliacion.PROPOSITO_MAIL_OK)}
+
+
+def _afil_rechazo(resp: dict) -> dict:
+    """La respuesta de una verificación rechazada: sin firma, sin solicitud y
+    con el mensaje del catálogo."""
+    resp["puede_firmar"] = False
+    resp["codigo"] = "E-AFIL-05"
+    resp["mensaje"] = errores.MENSAJES["E-AFIL-05"][1]
+    return resp
+
+
+_MIME_DE_TIPO = {"jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "pdf": "application/pdf"}
+
+
+async def _imagen_afiliacion(archivo, tope: int, que: str, pdf: bool = True):
+    """(nombre, bytes, mime) de un archivo de la afiliación, o None si no vino.
+    El tipo sale del CONTENIDO (`imagenes.tipo_de_documento`, solo cabecera) y
+    el mime que sigue es el detectado, nunca el que declara el cliente: lo que
+    no es JPG, PNG, WEBP o PDF da E-IMAGEN-02 antes de gastar nada, y una
+    imagen con demasiados píxeles E-IMAGEN-01. `pdf=False` (la selfie) no
+    admite PDF."""
+    if archivo is None or not archivo.filename:
+        return None
+    datos = await archivo.read()
+    if not datos:
+        return None
+    if len(datos) > tope:
+        raise HTTPException(422, f"{que} pesa más de {tope // 1048576} MB.")
+    _exigir_imagen_manejable(datos, "")
+    tipo = imagenes.tipo_de_documento(datos)
+    if tipo == "pdf" and not pdf:
+        raise ErrorApp("E-IMAGEN-02")
+    return ("imagen" + {"jpeg": ".jpg", "png": ".png", "webp": ".webp", "pdf": ".pdf"}[tipo], datos,
+            _MIME_DE_TIPO[tipo])
+
+
+def _afil_validar_declaracion(ctx: dict, campos: dict, mail_token: str) -> tuple:
+    """LA validación de lo que la persona declara en el paso de datos: la usan
+    `/api/afiliarme/datos` (sin gastar ni guardar nada) y `/api/afiliarme/verificar`
+    (antes de la primera llamada paga), así no pueden diferir. Devuelve
+    (limpios, mail, mail_confirmado, domicilio, errores): `errores` es
+    {campo: mensaje} y quien llama contesta `_afil_422(errores)` si no está
+    vacío. El CUIL con módulo 11 es E-IDENT-01 y un mail sin
+    confirmar (con el canal prendido) E-AFIL-13."""
+    limpios, errs = afiliacion.validar_datos(campos, fechas.hoy_texto())
+    if _cuil_mal(limpios["cuil"]):
+        raise ErrorApp("E-IDENT-01")
+    mail = str(campos.get("mail") or "").strip().lower()
+    if not correo.destino_valido(mail):
+        errs["mail"] = "El mail no parece válido."
+    elif len(mail) > afiliacion.TOPES_TEXTO["mail"]:
+        errs["mail"] = "El mail es demasiado largo (hasta %d caracteres)." % afiliacion.TOPES_TEXTO["mail"]
+    confirmado = False
+    if correo.habilitado() and not errs.get("mail"):
+        prueba = auth.leer_paso(mail_token, afiliacion.PROPOSITO_MAIL_OK)
+        if not prueba or prueba.get("mail") != mail or prueba.get("d") != ctx["delegado_id"]:
+            raise ErrorApp("E-AFIL-13")
+        confirmado = True
+    domicilio, errs_dom = afiliacion.validar_domicilio(campos.get("provincia"), campos.get("localidad"))
+    errs.update(errs_dom)
+    for faltante in geo.faltan_campos(domicilio):
+        errs.setdefault(faltante, "Completá %s." % faltante.lower())
+    return limpios, mail, confirmado, domicilio, errs
+
+
+def _afil_422(errs: dict) -> JSONResponse:
+    cuerpo = errores.cuerpo("E-AFIL-08")
+    cuerpo["campos"] = errs
+    return JSONResponse(status_code=422, content=cuerpo)
+
+
+def _afil_exigir_libre(ctx: dict, cuil: str) -> None:
+    """409 si el CUIL ya está afiliado a este sindicato (E-AFIL-02) o ya tiene
+    una solicitud abierta (E-AFIL-03)."""
+    with db.get_session() as s:
+        ya = db.afil_ya_afiliado_o_pendiente(s, ctx["sid"], cuil)
+    if ya == "afiliado":
+        raise ErrorApp("E-AFIL-02")
+    if ya == "pendiente":
+        raise ErrorApp("E-AFIL-03")
+
+
+@app.post("/api/afiliarme/datos")
+def api_afiliarme_datos(request: Request, payload: dict = Body(...)):
+    """Valida los datos del paso 1 sin gastar ni guardar nada: la misma
+    validación que `/verificar` (`_afil_validar_declaracion`) más «ya estás
+    afiliado» y «ya tenés una solicitud». Pide el pase vigente. Contestar que un
+    CUIL ya está afiliado o tiene solicitud sirve para averiguar CUIL, así que
+    cada una de esas respuestas cuenta para el freno por IP de la afiliación."""
+    ctx = _afil_contexto(request)
+    if _login_bloqueado(request, _intentos_afiliacion):
+        raise ErrorApp("E-AFIL-15")
+    campos = {c: payload.get(c) for c in ("cuil", "dni", "nombre", "apellido", "nacimiento", "genero",
+                                           "telefono", "mail", "provincia", "localidad")}
+    limpios, _mail, _conf, _dom, errs = _afil_validar_declaracion(ctx, campos, str(payload.get("mail_token") or ""))
+    if errs:
+        return _afil_422(errs)
+    try:
+        _afil_exigir_libre(ctx, limpios["cuil"])
+    except ErrorApp:
+        _login_fallo(request, _intentos_afiliacion)
+        raise
+    return {"ok": True}
+
+
+@app.post("/api/afiliarme/verificar")
+async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(None), frente: UploadFile = File(None),
+                                  dorso: UploadFile = File(None), recibo: UploadFile = File(None),
+                                  cuil: str = Form(""), dni: str = Form(""), nombre: str = Form(""),
+                                  apellido: str = Form(""), nacimiento: str = Form(""), genero: str = Form(""),
+                                  mail: str = Form(""), mail_token: str = Form(""), telefono: str = Form(""),
+                                  provincia: str = Form(""), localidad: str = Form("")):
+    """Corre las verificaciones (barato → caro, corta al primer rechazo) y, si
+    pasan o quedan para revisar, deja la solicitud en `verificada` con una
+    referencia firmada para `firmar`. Un rechazo NO guarda nada de la persona
+    (A14): solo el intento. Antes de gastar: módulo y pase (403), datos (422),
+    ya afiliado o pendiente (409), tope por CUIL y por día del delegado (429)."""
+    ctx = _afil_contexto(request)
+    cfg = ctx["cfg"]
+    if not cfg["texto"] or not identidad.configurado():
+        raise ErrorApp("E-AFIL-12")
+    limpios, mail, confirmado, domicilio, errs = _afil_validar_declaracion(ctx, {
+        "cuil": cuil, "dni": dni, "nombre": nombre, "apellido": apellido, "nacimiento": nacimiento,
+        "genero": genero, "telefono": telefono, "mail": mail, "provincia": provincia, "localidad": localidad},
+        mail_token)
+    if errs:
+        return _afil_422(errs)
+    declarado = {**limpios, "mail": mail}
+    img_selfie = await _imagen_afiliacion(selfie, identidad.TOPE_CARA_BYTES, "La selfie", pdf=False)
+    img_frente = await _imagen_afiliacion(frente, identidad.TOPE_DOCUMENTO_BYTES, "El frente del DNI")
+    img_dorso = await _imagen_afiliacion(dorso, identidad.TOPE_DOCUMENTO_BYTES, "El dorso del DNI")
+    img_recibo = await _imagen_afiliacion(recibo, afiliacion.TOPE_RECIBO_BYTES, "El recibo")
+    if img_selfie is None or img_frente is None or img_recibo is None:
+        raise ErrorApp("E-AFIL-08", "Faltan la selfie, el frente del DNI o el recibo.")
+    # Lo que se guarda para quien revise, ya achicado: así una imagen rota se
+    # rechaza ANTES de gastar una llamada.
+    guardables = {}
+    for tipo, im in (("dni_frente", img_frente), ("dni_dorso", img_dorso), ("selfie", img_selfie),
+                     ("recibo", img_recibo)):
+        if im is not None:
+            datos_g, mime_g, _n = _adjunto_achicado(im[1], im[2], im[0])
+            guardables[tipo] = (datos_g, mime_g)
+    _afil_exigir_libre(ctx, limpios["cuil"])
+    if identidad.intentos_usados(limpios["cuil"]) >= identidad.tope_intentos():
+        raise ErrorApp("E-AFIL-15")
+
+    t0 = time.perf_counter()
+    fases = []
+
+    def fase(clave, estado, chequeos=None, **extra):
+        fases.append({"clave": clave, "estado": estado, "chequeos": chequeos or [], **extra})
+
+    def sin_correr(desde):
+        vistos = {f["clave"] for f in fases}
+        for c, _n, _g in afiliacion.FASES:
+            if c not in vistos and c in desde:
+                fase(c, "sin_correr")
+
+    cortar_identidad = ("documento", "vida", "cara", "renaper")
+    locales = identidad.chequeos_locales(declarado)
+    if any(c["ok"] is False for c in locales):
+        fase("local", "rechazado", locales)
+        sin_correr(("recibo",) + cortar_identidad)
+        with db.get_session() as s:
+            d = db.afil_delegado_habilitado(s, ctx["delegado_id"])
+            if d:
+                db.afil_anotar_intento(s, d, "rechazar", 0)
+        return _afil_rechazo(_cierre_afiliacion(fases, t0, 0, "rechazar", None))
+    fase("local", "aprobado", locales)
+
+    with db.get_session() as s:
+        d = db.afil_delegado_habilitado(s, ctx["delegado_id"])
+        if not d:
+            raise ErrorApp("E-AFIL-01")
+        intento_id = db.afil_reservar_intento(s, d, cfg["tope_diario"])      # E-AFIL-04 si ya llegó al tope
+
+    resultado_intento, gastos = "error", 0
+    # A10: todo intento que llega a una llamada paga cuenta para los dos topes
+    # (el diario del delegado y el del CUIL por hora), salga como salga.
+    identidad.anotar_intento(limpios["cuil"])
+    try:
+        try:
+            gastos += 1                      # llegó a la lectura paga: cuenta aunque falle
+            leido, ms = await _leer_recibo_afiliacion(img_recibo[1], img_recibo[2], declarado, ctx["sid"])
+        except HTTPException:
+            gastos -= 1                      # un rechazo nuestro, antes de llamar a nadie
+            raise
+        except Exception:
+            fase("recibo", "error", [{"clave": "lectura", "ok": None,
+                                      "detalle": "No se pudo leer el recibo: probá con otra foto o el PDF original."}])
+            sin_correr(cortar_identidad)
+            resp = _cierre_afiliacion(fases, t0, 0, "revisar", None)
+            resp.update({"resultado": "error", "puede_firmar": False,
+                         "motivos": ["No pudimos leer el recibo: probá con otra foto o con el PDF original."]})
+            return resp
+        chequeo = afiliacion.chequear_recibo(leido, declarado, fechas.hoy_texto(), cfg["meses_recibo"])
+        fase("recibo", chequeo["estado"], chequeo["chequeos"], ms=ms)
+        if chequeo["estado"] == "rechazado":
+            sin_correr(cortar_identidad)
+            resultado_intento = "rechazar"
+            return _afil_rechazo(_cierre_afiliacion(fases, t0, gastos, "rechazar", chequeo["resumen"]))
+        try:
+            res = await run_in_threadpool(identidad.correr, declarado, img_selfie, img_frente, img_dorso, None, None)
+        except Exception as e:
+            print(f"[afiliarme] fallo inesperado: {type(e).__name__}: {e}")
+            raise HTTPException(502, "No se pudo completar la verificación. Probá de nuevo en un momento.")
+        gastos += identidad.gasto_estimado(res["pasos"])
+        estados = res["veredicto"]["estados"]
+        for p in res["pasos"]:
+            if p["clave"] == "local":
+                continue
+            fase(p["clave"], estados[p["clave"]], p.get("chequeos") or [], ms=p.get("ms") or 0,
+                 motivo=p.get("motivo") or p.get("error") or "")
+        final = afiliacion.resultado_final(res["veredicto"]["resultado"], chequeo["estado"])
+        resp = _cierre_afiliacion(fases, t0, gastos, final, chequeo["resumen"], res["veredicto"].get("motivos") or [])
+        resultado_intento = final
+        if final == "rechazar":
+            return _afil_rechazo(resp)
+        recibo_guardado = {**(chequeo["resumen"] or {}),
+                           "cuit_empleador": cuit.normalizar(((leido.get("empleador") or {}).get("cuit")))}
+        datos_solicitud = {**limpios, "mail": mail, "mail_confirmado": confirmado,
+                           "provincia": domicilio["provincia"], "localidad": domicilio["localidad"]}
+        with db.get_session() as s:
+            d = db.afil_delegado_habilitado(s, ctx["delegado_id"])
+            if not d:
+                raise ErrorApp("E-AFIL-01")
+            sol = db.afil_crear_verificada(s, d, datos_solicitud, final, resp["fases"], recibo_guardado, guardables,
+                                           disclaimer=cfg["texto"], cuota_pct=cfg["cuota_pct"])
+            sol_id = sol.id
+            s.commit()
+        resp["solicitud"] = auth.firmar_paso({"sol": sol_id, "d": ctx["delegado_id"], "sid": ctx["sid"]},
+                                             minutos=afiliacion.PASE_MINUTOS,
+                                             proposito=afiliacion.PROPOSITO_SOLICITUD)
+        resp["disclaimer"] = cfg["texto"]
+        return resp
+    finally:
+        with db.get_session() as s:
+            db.afil_cerrar_intento(s, intento_id, resultado_intento, gastos)
+
+
+@app.post("/api/afiliarme/firmar")
+def api_afiliarme_firmar(request: Request, payload: dict = Body(...)):
+    """Firma en pantalla + disclaimer aceptado: `verificada` → `pendiente`. La
+    referencia (`solicitud`) la firmó el servidor al verificar y solo sirve con
+    el mismo pase: una referencia de otra persona, de otro delegado o vencida
+    es E-AFIL-06."""
+    ctx = _afil_contexto(request)
+    ref = auth.leer_paso(str(payload.get("solicitud") or ""), afiliacion.PROPOSITO_SOLICITUD)
+    if (not ref or ref.get("d") != ctx["delegado_id"] or ref.get("sid") != ctx["sid"]
+            or not isinstance(ref.get("sol"), int)):
+        raise ErrorApp("E-AFIL-06")
+    if payload.get("acepto") is not True:
+        raise ErrorApp("E-AFIL-08", "Para enviar la solicitud tenés que aceptar el texto.")
+    firma = afiliacion.firma_de_dataurl(payload.get("firma"))
+    ok, motivo = afiliacion.firma_valida(firma)
+    if not ok:
+        raise HTTPException(422, motivo)
+    cfg = ctx["cfg"]
+    if not cfg["texto"]:
+        raise ErrorApp("E-AFIL-12")      # el sindicato dejó la función sin cuota o sin texto: no se firma
+    with db.get_session() as s:
+        # El texto y el porcentaje quedaron congelados al verificar: lo que la
+        # persona leyó es lo que se guarda, aunque el sindicato lo haya cambiado.
+        sol = db.afil_firmar(s, ctx["sid"], ref["sol"], firma)
+        mail, nombre = sol.mail, sol.nombre
+        s.commit()
+    _login_ok(request, _intentos_afiliacion)
+    return {"ok": True, "estado": "pendiente", "mail": correo.pista(mail) if mail else "",
+            "mensaje": "Recibimos tu solicitud. Cuando %s la revise, te avisamos por mail%s."
+                       % (cfg["nombre"], " a " + correo.pista(mail) if mail else "")}
+
+
+# ---------- Elegir la clave (enlace del mail de aceptación) ----------
+
+def _afil_enlace_clave(request: Request, sindicato_id: int, solicitud_id: int) -> str:
+    token = auth.firmar_paso({"sol": solicitud_id, "sid": sindicato_id},
+                             minutos=afiliacion.CLAVE_ENLACE_DIAS * 24 * 60,
+                             proposito=afiliacion.PROPOSITO_CLAVE)
+    return "%s/afiliarme/clave?t=%s" % (_base_url(request), token)
+
+
+def _afil_mandar_aceptada(request: Request, sindicato_id: int, solicitud_id: int, mail: str,
+                          nombre_sindicato: str, cuenta_existente: bool) -> bool:
+    """El mail de bienvenida con el enlace para elegir la clave (sin enlace si la
+    persona ya tenía cuenta). Sin mail o con el canal apagado devuelve False."""
+    if not mail or not correo.habilitado() or not correo.destino_valido(mail):
+        return False
+    enlace = "" if cuenta_existente else _afil_enlace_clave(request, sindicato_id, solicitud_id)
+    asunto, cuerpo = correo.texto_afiliacion_aceptada(nombre_sindicato, enlace, afiliacion.CLAVE_ENLACE_DIAS,
+                                                      cuenta_existente)
+    return bool(correo.enviar(mail, asunto, cuerpo))
+
+
+@app.get("/afiliarme/clave")
+def afiliarme_clave_pagina(request: Request, t: str = ""):
+    """La pantalla de elegir la clave (enlace del mail de aceptación). Dice si el
+    enlace sirve antes de pedir nada; no lleva datos de la persona."""
+    datos = auth.leer_paso(t, afiliacion.PROPOSITO_CLAVE)
+    nombre = ""
+    if datos and isinstance(datos.get("sol"), int):
+        with db.get_session() as s:
+            nombre = db.afil_clave_pendiente(s, datos.get("sid") or 0, datos["sol"]) or ""
+    resp = templates.TemplateResponse("afiliarme_clave.html", {
+        "request": request, "valido": bool(nombre), "sindicato": nombre, "token": t if nombre else "",
+        "marca_plataforma": db.marca_plataforma(), "clave_minima": 8})
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+@app.get("/api/afiliarme/clave")
+def api_afiliarme_clave_valida(request: Request, t: str = ""):
+    """¿El enlace del mail sirve todavía? Para que la pantalla lo diga antes de
+    pedirle la clave. No devuelve ningún dato de la persona."""
+    datos = auth.leer_paso(t, afiliacion.PROPOSITO_CLAVE)
+    if not datos or not isinstance(datos.get("sol"), int):
+        return {"valido": False}
+    with db.get_session() as s:
+        nombre = db.afil_clave_pendiente(s, datos.get("sid") or 0, datos["sol"])
+    return {"valido": bool(nombre), "sindicato": nombre or ""}
+
+
+@app.post("/afiliarme/clave")
+def afiliarme_clave(request: Request, payload: dict = Body(...)):
+    if _login_bloqueado(request, _intentos_afiliacion):
+        raise ErrorApp("E-AFIL-15")
+    clave = str(payload.get("clave") or "")
+    if len(clave) < 8 or clave != str(payload.get("repetir") or ""):
+        raise ErrorApp("E-AFIL-14")
+    datos = auth.leer_paso(str(payload.get("t") or ""), afiliacion.PROPOSITO_CLAVE)
+    if not datos or not isinstance(datos.get("sol"), int):
+        _login_fallo(request, _intentos_afiliacion)
+        raise ErrorApp("E-AFIL-11")
+    with db.get_session() as s:
+        cuenta = db.afil_fijar_clave(s, datos.get("sid") or 0, datos["sol"], auth.hashear_clave(clave))
+        if cuenta is None:
+            _login_fallo(request, _intentos_afiliacion)
+            raise ErrorApp("E-AFIL-11")
+        s.commit()
+    return {"ok": True, "ir": "/ingresar"}
+
+
+# ---------- El panel: bandeja «Afiliaciones» ----------
+
+def _afil_sid_modulo(request: Request) -> int:
+    sid = exigir_sindicato(request)
+    _exigir_modulo(sid, "afiliacion_online")
+    return sid
+
+
+@app.get("/admin/afiliaciones/lista")
+def admin_afiliaciones_lista(request: Request, estado: str = "", q: str = "", pagina: int = 1):
+    sid = _afil_sid_modulo(request)
+    alcance = _alcance_de(request)
+    with db.get_session() as s:
+        lista = db.afil_lista(s, sid, alcance, estado, q, pagina)
+        s.commit()                       # la limpieza perezosa
+    return lista
+
+
+@app.get("/admin/afiliaciones/configuracion")
+def admin_afiliaciones_configuracion(request: Request):
+    sid = _afil_sid_modulo(request)
+    _exigir_super_admin(request)
+    with db.get_session() as s:
+        cfg = _afil_cfg(s, sid)
+    return {"cuota_pct": cfg["cuota_pct"], "disclaimer": cfg["disclaimer"], "meses_recibo": cfg["meses_recibo"],
+            "tope_diario": cfg["tope_diario"], "texto": cfg["texto"], "muestra": afiliacion.DISCLAIMER_MUESTRA,
+            "tope_texto": afiliacion.TOPE_DISCLAIMER, "didit": identidad.configurado()}
+
+
+@app.post("/admin/afiliaciones/configuracion")
+def admin_afiliaciones_configuracion_guardar(request: Request, payload: dict = Body(...)):
+    sid = _afil_sid_modulo(request)
+    _exigir_super_admin(request)
+    errs = {}
+    pct = meses = tope = 0
+    try:
+        pct = float(str(payload.get("cuota_pct") if payload.get("cuota_pct") is not None else 0).replace(",", "."))
+        if not 0 <= pct <= 100:
+            raise ValueError
+    except (TypeError, ValueError):
+        errs["cuota_pct"] = "Escribí un porcentaje entre 0 y 100, por ejemplo 2 o 1,5."
+    try:
+        meses = int(payload.get("meses_recibo") or afiliacion.MESES_RECIBO_DEFECTO)
+        if not 1 <= meses <= 36:
+            raise ValueError
+    except (TypeError, ValueError):
+        errs["meses_recibo"] = "Escribí un número de meses entre 1 y 36."
+    try:
+        tope = int(payload.get("tope_diario") or afiliacion.TOPE_DIARIO_DEFECTO)
+        if not 1 <= tope <= 500:
+            raise ValueError
+    except (TypeError, ValueError):
+        errs["tope_diario"] = "Escribí un tope entre 1 y 500."
+    texto = str(payload.get("disclaimer") or "").strip()
+    if len(texto) > afiliacion.TOPE_DISCLAIMER:
+        errs["disclaimer"] = "El texto es demasiado largo (hasta %d caracteres)." % afiliacion.TOPE_DISCLAIMER
+    sin_marcador = bool(texto) and "{porcentaje}" not in texto and not errs.get("disclaimer")
+    if sin_marcador:
+        errs["disclaimer"] = ("El texto tiene que incluir {porcentaje}: ahí va la cuota que la persona acepta.")
+    if errs:
+        # Un solo mensaje por campo; el JSON lleva `campos` para ponerlo junto al campo.
+        solo_marcador = sin_marcador and set(errs) == {"disclaimer"}
+        return JSONResponse(status_code=400 if solo_marcador else 422,
+                            content={"detail": " ".join(errs.values()), "codigo": "E-AFIL-08", "campos": errs})
+    with db.get_session() as s:
+        sind = s.get(Sindicato, sid)
+        sind.afiliacion_cuota_pct = pct
+        sind.afiliacion_disclaimer = texto
+        sind.afiliacion_meses_recibo = meses
+        sind.afiliacion_tope_diario = tope
+        s.add(sind)
+        s.commit()
+    return {"ok": True}
+
+
+_ID_MAX = 2147483647          # un entero de 32 bits: más que eso no existe
+
+
+def _id_valido(n, mensaje: str = "No existe.") -> int:
+    """Un id de la URL o del cuerpo: fuera del rango de un entero de 32 bits (o no
+    positivo, o no entero) no puede existir, así que es 404 y nunca llega a la
+    base. Lo que sí llegara con un número fuera de rango lo ataja
+    `numero_fuera_de_rango`."""
+    if not isinstance(n, int) or isinstance(n, bool) or not 0 < n <= _ID_MAX:
+        raise HTTPException(404, mensaje)
+    return n
+
+
+def _afil_id(n) -> int:
+    return _id_valido(n, "No existe esa solicitud.")
+
+
+def _afil_solicitud_o_404(s, request: Request, sid: int, solicitud_id: int):
+    _afil_id(solicitud_id)
+    sol = db.afil_solicitud_de(s, sid, solicitud_id, _alcance_de(request))
+    if not sol:
+        raise HTTPException(404, "No existe esa solicitud.")
+    return sol
+
+
+@app.get("/admin/afiliaciones/{solicitud_id}")
+def admin_afiliacion_detalle(request: Request, solicitud_id: int):
+    sid = _afil_sid_modulo(request)
+    with db.get_session() as s:
+        sol = _afil_solicitud_o_404(s, request, sid, solicitud_id)
+        return db.afil_detalle(s, sol, _alcance_de(request))
+
+
+@app.get("/admin/afiliaciones/{solicitud_id}/imagen/{tipo}")
+def admin_afiliacion_imagen(request: Request, solicitud_id: int, tipo: str):
+    """La foto de una solicitud PENDIENTE, solo como descarga autenticada. Cada
+    vez que se abre queda anotado quién y cuándo (A20)."""
+    sid = _afil_sid_modulo(request)
+    with db.get_session() as s:
+        sol = _afil_solicitud_o_404(s, request, sid, solicitud_id)
+        hallada = db.afil_imagen(s, sol, tipo, _afil_quien(s, request))
+        if not hallada:
+            raise HTTPException(404, "Esa imagen ya no está disponible.")
+        s.commit()
+    datos, mime = hallada
+    return BinResponse(content=datos, media_type=mime or "application/octet-stream",
+                       headers={"Content-Disposition": 'attachment; filename="afiliacion-%d-%s"' % (solicitud_id, tipo),
+                                "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/admin/afiliaciones/{solicitud_id}/firma")
+def admin_afiliacion_firma(request: Request, solicitud_id: int):
+    """La firma que dibujó la persona (PNG). Queda para siempre con la solicitud."""
+    sid = _afil_sid_modulo(request)
+    with db.get_session() as s:
+        sol = _afil_solicitud_o_404(s, request, sid, solicitud_id)
+        firma = db.afil_firma(s, sol)
+    if not firma:
+        raise HTTPException(404, "Esta solicitud no tiene firma.")
+    return BinResponse(content=firma, media_type="image/png",
+                       headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/admin/afiliaciones/{solicitud_id}/aceptar")
+def admin_afiliacion_aceptar(request: Request, solicitud_id: int, payload: dict = Body(default={})):
+    sid = _afil_sid_modulo(request)
+    _afil_id(solicitud_id)
+    alcance = _alcance_de(request)
+    with db.get_session() as s:
+        quien = _afil_quien(s, request)
+        res = db.afil_aceptar(s, sid, solicitud_id, alcance, quien, (payload or {}).get("seccional_id"))
+        if not res:
+            raise HTTPException(404, "No existe esa solicitud.")
+        sol = res["sol"]
+        mail, nombre_sind = sol.mail, db.afil_configuracion(s, sid).get("nombre", "")
+        existente = res["cuenta_existente"]
+        s.commit()
+    enviado = _afil_mandar_aceptada(request, sid, solicitud_id, mail, nombre_sind, existente)
+    return {"ok": True, "estado": "aceptada", "mail_enviado": enviado, "cuenta_existente": existente,
+            "mail": correo.pista(mail) if mail else ""}
+
+
+@app.post("/admin/afiliaciones/{solicitud_id}/rechazar")
+def admin_afiliacion_rechazar(request: Request, solicitud_id: int, payload: dict = Body(...)):
+    sid = _afil_sid_modulo(request)
+    _afil_id(solicitud_id)
+    motivo = afiliacion.sin_control((payload or {}).get("motivo"), 500) if isinstance(payload, dict) else ""
+    if not motivo:
+        raise ErrorApp("E-AFIL-08", "Escribí el motivo del rechazo (es interno: la persona no lo ve).")
+    alcance = _alcance_de(request)
+    with db.get_session() as s:
+        sol = db.afil_rechazar(s, sid, solicitud_id, alcance, _afil_quien(s, request), motivo)
+        if not sol:
+            raise HTTPException(404, "No existe esa solicitud.")
+        mail, nombre_sind = sol.mail, db.afil_configuracion(s, sid).get("nombre", "")
+        s.commit()
+    enviado = False
+    if mail and correo.habilitado() and correo.destino_valido(mail):
+        asunto, cuerpo = correo.texto_afiliacion_rechazada(nombre_sind)
+        enviado = bool(correo.enviar(mail, asunto, cuerpo))
+    return {"ok": True, "estado": "rechazada", "mail_enviado": enviado}
+
+
+@app.post("/admin/afiliaciones/{solicitud_id}/reenviar")
+def admin_afiliacion_reenviar(request: Request, solicitud_id: int):
+    """Reenvía el mail de aceptación (con enlace nuevo) a una solicitud ACEPTADA
+    cuya persona todavía no eligió su clave."""
+    sid = _afil_sid_modulo(request)
+    with db.get_session() as s:
+        sol = _afil_solicitud_o_404(s, request, sid, solicitud_id)
+        if sol.estado != "aceptada":
+            raise ErrorApp("E-AFIL-09")
+        pendiente = db.afil_clave_pendiente(s, sid, solicitud_id)
+        mail, nombre_sind = sol.mail, db.afil_configuracion(s, sid).get("nombre", "")
+    if not pendiente:
+        raise ErrorApp("E-AFIL-11")
+    enviado = _afil_mandar_aceptada(request, sid, solicitud_id, mail, nombre_sind, False)
+    return {"ok": True, "mail_enviado": enviado}
+
+
+@app.post("/admin/trabajador/delegado")
+def admin_trabajador_delegado(request: Request, trabajador_id: int = Form(...), es_delegado: str = Form("")):
+    """El tilde «Delegado» del padrón (A8). Lo ponen el Super Admin y el Admin
+    de Seccional (este, solo sobre su seccional: un afiliado de otra es 404)."""
+    sid = exigir_sindicato(request)
+    _exigir_modulo(sid, "afiliacion_online")
+    alcance = _alcance_de(request)
+    if not 0 < trabajador_id <= _ID_MAX:
+        raise HTTPException(404, "No existe esa persona en tu padrón.")
+    with db.get_session() as s:
+        t = s.get(Trabajador, trabajador_id)
+        if not t or t.sindicato_id != sid or not db.en_alcance(alcance, t.seccional_id):
+            raise HTTPException(404, "No existe esa persona en tu padrón.")
+        t.es_delegado = str(es_delegado).strip().lower() in ("1", "true", "on", "si", "sí")
+        s.add(t)
+        s.commit()
+        return {"ok": True, "es_delegado": t.es_delegado}
 
 
 # ==================== Solapa "Observabilidad" ====================
@@ -15426,15 +16311,9 @@ def _fiesta_reserva_publica(r, ev) -> dict:
 def _fiesta_procesar_pago(s, pago: dict) -> dict:
     """UN solo camino para el webhook y para el checkout simulado: ubica la
     reserva por `external_reference` y la manda a db.fiesta_aplicar_pago."""
-    try:
-        reserva_id = int(pago.get("external_reference") or 0)
-    except ValueError:
-        reserva_id = 0
-    r = s.get(db.FiestaReserva, reserva_id) if reserva_id else None
-    if not r:
-        return {"resultado": "reserva inexistente", "estado": None}
-    ev = s.get(db.FiestaEvento, r.evento_id)
-    return db.fiesta_aplicar_pago(s, ev, reserva_id, pago)
+    # Una reserva de un evento del módulo Eventos (con sindicato) no se toma por
+    # acá: su aviso llega por /api/eventos/mp/webhook/{sindicato_id}.
+    return _ev_procesar_pago(s, pago, None)
 
 
 # ---------- Afiliado: páginas ----------
@@ -15463,7 +16342,10 @@ def fiesta_pago_vuelta(reserva: int = 0, estado: str = ""):
 def fiesta_foto(evento_id: int):
     _exigir_landing()
     with db.get_session() as s:
-        if not db.fiesta_tiene_foto(s, evento_id):
+        # Solo los eventos de la herramienta (sin sindicato): la foto de un evento
+        # del módulo se sirve por /eventos/foto, con sus reglas de borrador.
+        dueno = s.exec(select(db.FiestaEvento.sindicato_id).where(db.FiestaEvento.id == evento_id)).all()
+        if not dueno or dueno[0] is not None or not db.fiesta_tiene_foto(s, evento_id):
             raise HTTPException(404, "Sin foto")
         e = s.get(db.FiestaEvento, evento_id)
         return BinResponse(content=e.foto_datos, media_type=e.foto_mime or "image/webp",
@@ -15476,7 +16358,7 @@ def _fiesta_entrada_de(request: Request, s, reserva_id: int, t: str = ""):
     llegan por enlace). 404 si no."""
     r = s.get(db.FiestaReserva, reserva_id)
     ev = s.get(db.FiestaEvento, r.evento_id) if r else None
-    if not r or not ev:
+    if not r or not ev or ev.sindicato_id is not None:      # las del módulo van por /eventos
         raise HTTPException(404, "No existe esa entrada.")
     con_token = bool(t) and secrets.compare_digest(t.encode("utf-8"), r.token.encode("utf-8"))
     if not con_token:
@@ -15547,9 +16429,14 @@ def fiesta_verificar(token: str, request: Request, k: str = ""):
     with db.get_session() as s:
         ev = db.fiesta_evento_activo(s)
         r = s.exec(select(db.FiestaReserva).where(db.FiestaReserva.token == token)).first()
+        if r is not None:
+            dueno = s.get(db.FiestaEvento, r.evento_id, options=db._sin_bytes(db.FiestaEvento))
+            if dueno is None or dueno.sindicato_id is not None:      # las del módulo van por /eventos
+                r = None
         if ev is None and r is not None:
             ev = s.get(db.FiestaEvento, r.evento_id)
         evento = db.fiesta_evento_dict(s, ev) if ev else None
+        marca = _ev_marca(s, ev) if ev else None
         if not k or not r or not verificar_codigo_efimero(token, k):
             motivo = "El código venció o no es válido: pedile a la persona que renueve su pantalla."
         elif r.estado != "pagada":
@@ -15621,9 +16508,12 @@ def api_fiesta_reservar(request: Request, datos: dict = Body(...)):
         if not mercadopago.habilitado():
             raise ErrorApp("E-FIESTA-05")
         r = db.fiesta_crear_reserva(s, ev, p, datos.get("cantidad"))
-        pref = mercadopago.crear_preferencia(
-            r.id, f"{ev.nombre} ×{r.cantidad}", r.importe, _base_url(request),
-            fiesta.vence_iso_con_zona(r.vence))
+        reserva_id, titulo = r.id, f"{ev.nombre} ×{r.cantidad}"
+        importe, vence = r.importe, fiesta.vence_iso_con_zona(r.vence)
+        s.close()          # la conexión vuelve al pool antes de hablar con MercadoPago
+    pref = mercadopago.crear_preferencia(reserva_id, titulo, importe, _base_url(request), vence)
+    with db.get_session() as s:
+        r = s.get(db.FiestaReserva, reserva_id)
         if not pref:
             db.fiesta_anular_reserva(s, r)
             raise ErrorApp("E-FIESTA-04")
@@ -15877,7 +16767,7 @@ def api_fiesta_sind_reserva_nota(reserva_id: int, request: Request, datos: dict 
         r = s.get(db.FiestaReserva, reserva_id)
         if not r or r.evento_id != ev.id:
             raise HTTPException(404, "No existe esa reserva.")
-        r.nota = str(datos.get("nota", "")).strip()[:500]
+        r.nota = fiesta.sin_control(datos.get("nota"), 500)
         s.add(r)
         s.commit()
         return {"ok": True}
@@ -15927,7 +16817,7 @@ def api_fiesta_sind_padron(request: Request, q: str = ""):
         ev = _fiesta_evento_o_404(s)
         _fiesta_operador(request, s, ev, admin=True)
         cond = [db.FiestaPadron.evento_id == ev.id]
-        q = q.strip()
+        q = fiesta.sin_control(q, 100)
         if q:
             patron = f"%{q}%"
             cond.append(db.or_(db.FiestaPadron.nombre.ilike(patron), db.FiestaPadron.legajo.ilike(patron),
@@ -15945,8 +16835,8 @@ def api_fiesta_sind_padron_alta(request: Request, datos: dict = Body(...)):
     _fiesta_cookie(request, "fiesta_op")
     _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
     legajo = fiesta.normalizar_legajo(datos.get("legajo"))
-    dni, nombre = fiesta.normalizar_dni(datos.get("dni")), str(datos.get("nombre", "")).strip()
-    mail = str(datos.get("mail", "")).strip()
+    dni, nombre = fiesta.normalizar_dni(datos.get("dni")), fiesta.sin_control(datos.get("nombre"), 200)
+    mail = fiesta.sin_control(datos.get("mail"), 200)
     with db.get_session() as s:
         ev = _fiesta_evento_o_404(s)
         _fiesta_operador(request, s, ev, admin=True)
@@ -16017,9 +16907,9 @@ def api_fiesta_sind_cortesia(request: Request, datos: dict = Body(...)):
     _exigir_landing()
     _fiesta_cookie(request, "fiesta_op")
     _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
-    nombre = str(datos.get("nombre", "")).strip()
+    nombre = fiesta.sin_control(datos.get("nombre"), 200)
     dni = fiesta.normalizar_dni(datos.get("dni"))
-    mail = str(datos.get("mail", "")).strip()
+    mail = fiesta.sin_control(datos.get("mail"), 200)
     if not nombre:
         raise HTTPException(400, "Falta el nombre.")
     if not fiesta.dni_valido(dni):
@@ -16028,16 +16918,19 @@ def api_fiesta_sind_cortesia(request: Request, datos: dict = Body(...)):
         ev = _fiesta_evento_o_404(s)
         op = _fiesta_operador(request, s, ev, admin=True)
         r = db.fiesta_crear_cortesia(s, ev, nombre, dni, datos.get("cantidad") or 1,
-                                     str(datos.get("leyenda", "")).strip()[:100], op.usuario)
+                                     fiesta.sin_control(datos.get("leyenda"), 100), op.usuario)
         url = f"{_base_url(request)}/fiesta/entrada/{r.id}?t={r.token}"
-        enviado = False
-        if mail and correo.habilitado():
-            enviado = correo.enviar(
-                mail, f"Tu entrada: {ev.nombre}",
-                f"Hola {nombre}, esta es tu entrada para {ev.nombre} ({fiesta.fecha_texto(ev.fecha_hora)}"
-                f", {ev.lugar}), para {r.cantidad} persona(s).\n\n{url}\n\n"
-                f"Se habilita {ev.horas_antes} horas antes del evento. Mostrá el código QR en la puerta.")
-        return {"reserva_id": r.id, "url_entrada": url, "mail_enviado": enviado}
+        reserva_id, cantidad = r.id, r.cantidad
+        titulo, cuando, lugar, horas = ev.nombre, fiesta.fecha_texto(ev.fecha_hora), ev.lugar, ev.horas_antes
+        s.close()          # el mail sale con la conexión ya devuelta al pool
+    enviado = False
+    if mail and correo.habilitado():
+        enviado = correo.enviar(
+            mail, f"Tu entrada: {titulo}",
+            f"Hola {nombre}, esta es tu entrada para {titulo} ({cuando}"
+            f", {lugar}), para {cantidad} persona(s).\n\n{url}\n\n"
+            f"Se habilita {horas} horas antes del evento. Mostrá el código QR en la puerta.")
+    return {"reserva_id": reserva_id, "url_entrada": url, "mail_enviado": enviado}
 
 
 # ---------- Sindicato: configuración ----------
@@ -16055,11 +16948,20 @@ def api_fiesta_sind_config(request: Request):
 def _fiesta_entero(datos: dict, clave: str, minimo: int, maximo: int, que: str) -> int:
     try:
         n = int(datos.get(clave))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):      # Infinity, NaN, 1e999, texto, lista...
         raise HTTPException(400, f"{que}: poné un número.")
     if not minimo <= n <= maximo:
         raise HTTPException(400, f"{que}: tiene que estar entre {minimo} y {maximo}.")
     return n
+
+
+def _fiesta_exigir_importe_que_entra(precio: int, tope_por_afiliado: int) -> None:
+    """El importe de una reserva (precio × entradas, hasta el tope por afiliado)
+    se guarda en un INTEGER de Postgres: una configuración que no cabe se rechaza
+    al guardarla y no al primer afiliado que reserva."""
+    if precio * tope_por_afiliado > fiesta.IMPORTE_MAX:
+        raise HTTPException(400, "El precio por el tope por afiliado pasa de 2.147.483.647: "
+                                 "bajá el precio o el tope por afiliado.")
 
 
 @app.post(API_FIESTA_SIND + "/configuracion")
@@ -16067,7 +16969,7 @@ def api_fiesta_sind_config_guardar(request: Request, datos: dict = Body(...)):
     _exigir_landing()
     _fiesta_cookie(request, "fiesta_op")
     _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
-    nombre, lugar = str(datos.get("nombre", "")).strip(), str(datos.get("lugar", "")).strip()
+    nombre, lugar = fiesta.sin_control(datos.get("nombre"), 200), fiesta.sin_control(datos.get("lugar"), 200)
     if not nombre:
         raise HTTPException(400, "Falta el nombre de la fiesta.")
     fecha_hora = str(datos.get("fecha_hora", "")).strip().replace(" ", "T")
@@ -16080,13 +16982,14 @@ def api_fiesta_sind_config_guardar(request: Request, datos: dict = Body(...)):
         "horas_antes": _fiesta_entero(datos, "horas_antes", 0, 720, "Las horas antes"),
         "minutos_vencimiento": _fiesta_entero(datos, "minutos_vencimiento", 1, 1440, "El vencimiento"),
     }
+    _fiesta_exigir_importe_que_entra(valores["precio"], valores["tope_por_afiliado"])
     with db.get_session() as s:
         ev = _fiesta_evento_o_404(s)
         _fiesta_operador(request, s, ev, admin=True)
-        ev.nombre, ev.lugar, ev.fecha_hora = nombre[:200], lugar[:200], fecha_hora
-        ev.direccion = str(datos.get("direccion", "")).strip()[:200]
-        ev.leyenda_ticket = str(datos.get("leyenda_ticket", "")).strip()[:500]
-        ev.leyenda_cortesia = (str(datos.get("leyenda_cortesia", "")).strip()[:100]
+        ev.nombre, ev.lugar, ev.fecha_hora = nombre, lugar, fecha_hora
+        ev.direccion = fiesta.sin_control(datos.get("direccion"), 200)
+        ev.leyenda_ticket = fiesta.sin_control(datos.get("leyenda_ticket"), 500)
+        ev.leyenda_cortesia = (fiesta.sin_control(datos.get("leyenda_cortesia"), 100)
                                or fiesta.LEYENDA_CORTESIA)
         for k, v in valores.items():
             setattr(ev, k, v)
@@ -16158,7 +17061,7 @@ def api_fiesta_sind_operador_alta(request: Request, datos: dict = Body(...)):
         if db.fiesta_operador_por_usuario(s, ev.id, usuario):
             raise HTTPException(409, "Ese usuario ya existe.")
         o = db.FiestaOperador(evento_id=ev.id, usuario=usuario, rol=rol,
-                              nombre=str(datos.get("nombre", "")).strip()[:100] or usuario,
+                              nombre=fiesta.sin_control(datos.get("nombre"), 100) or usuario,
                               clave_hash=auth.hashear_clave(clave), debe_cambiar_clave=True)
         s.add(o)
         s.commit()
@@ -16239,13 +17142,14 @@ def api_fiesta_sind_ingreso_documento(request: Request, datos: dict = Body(...))
     documento y se anota el motivo, quién lo hizo y cuándo."""
     _exigir_landing()
     _fiesta_cookie(request, "fiesta_op")
-    motivo = str(datos.get("motivo", "")).strip()
+    motivo = fiesta.sin_control(datos.get("motivo"), 300)
     if not motivo:
         raise HTTPException(400, "Escribí el motivo del ingreso (por ejemplo: perdió el teléfono).")
     try:
         reserva_id = int(datos.get("reserva_id"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise HTTPException(400, "Falta la reserva.")
+    _id_valido(reserva_id, "No existe esa reserva.")
     with db.get_session() as s:
         ev = _fiesta_evento_o_404(s)
         op = _fiesta_operador(request, s, ev)
@@ -16332,20 +17236,1548 @@ def api_fiesta_arranque(request: Request, datos: dict = Body(...)):
             raise HTTPException(409, "La fiesta ya está armada: se configura desde la app del sindicato.")
         if not ev:
             fecha_hora = str(datos.get("fecha_hora", "")).strip().replace(" ", "T")
-            if not str(datos.get("nombre", "")).strip() or not fiesta.parsear(fecha_hora):
+            if not fiesta.sin_control(datos.get("nombre")) or not fiesta.parsear(fecha_hora):
                 raise HTTPException(400, "Falta el nombre o la fecha y hora (AAAA-MM-DDTHH:MM).")
             ev = db.FiestaEvento(
-                nombre=str(datos["nombre"]).strip()[:200], fecha_hora=fecha_hora,
-                lugar=str(datos.get("lugar", "")).strip()[:200],
-                direccion=str(datos.get("direccion", "")).strip()[:200],
+                nombre=fiesta.sin_control(datos.get("nombre"), 200), fecha_hora=fecha_hora,
+                lugar=fiesta.sin_control(datos.get("lugar"), 200),
+                direccion=fiesta.sin_control(datos.get("direccion"), 200),
                 precio=_fiesta_entero(datos, "precio", 1, 100_000_000, "El precio"),
                 tope_por_afiliado=_fiesta_entero(datos, "tope_por_afiliado", 1, 100, "El tope por afiliado"),
                 tope_general=_fiesta_entero(datos, "tope_general", 1, 100_000, "El tope general"))
+            _fiesta_exigir_importe_que_entra(ev.precio, ev.tope_por_afiliado)
             s.add(ev)
             s.commit()
             s.refresh(ev)
         s.add(db.FiestaOperador(evento_id=ev.id, usuario=usuario, rol="admin",
-                                nombre=str(datos.get("nombre_op", "")).strip()[:100] or usuario,
+                                nombre=fiesta.sin_control(datos.get("nombre_op"), 100) or usuario,
                                 clave_hash=auth.hashear_clave(clave), debe_cambiar_clave=True))
         s.commit()
         return {"ok": True, "evento": db.fiesta_evento_dict(s, ev)}
+
+
+# =====================================================================
+# Eventos: la Fiesta generalizada por sindicato (PLAN_EVENTOS.md)
+# =====================================================================
+# Módulo `eventos` (opt-in), en TODOS los entornos (E16). Mismas tablas
+# `Fiesta*`, mismo motor (fiesta.py) y mismo cobro (mercadopago.py) que la
+# herramienta de /entornos; lo que cambia es que cada evento es de un sindicato
+# (y a veces de una seccional) y que el cobro usa las credenciales CIFRADAS de
+# ESE sindicato. Las rutas de la herramienta vieja (/fiesta*) no se tocan: sus
+# eventos no tienen sindicato. Contrato de las rutas: docs/eventos/API.md.
+API_EVENTOS = "/api/eventos"
+API_EVENTOS_APP = "/api/app/eventos"
+ADMIN_EVENTOS = "/admin/eventos"
+_intentos_evento: dict[str, list] = {}       # freno por IP del login por padrón
+_intentos_evento_op: dict[str, list] = {}    # ... y del de los operadores de puerta
+_SIN_CACHE = {"Cache-Control": "no-store"}
+
+# Qué sección del panel exige cada ruta (fail-closed, ver PERMISOS_RUTAS).
+PERMISOS_RUTAS.update({
+    ADMIN_EVENTOS + "/lista": "eventos",
+    ADMIN_EVENTOS: "eventos",
+    ADMIN_EVENTOS + "/{evento_id}": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/resumen": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/configuracion": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/estado": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/foto": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/reservas": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/reservas.csv": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/reserva/{reserva_id}/anular": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/reserva/{reserva_id}/nota": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/padron": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/padron/csv": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/padron/{padron_id}/activo": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/cortesia": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/operadores": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/operador": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/operador/{operador_id}/activo": "eventos",
+    ADMIN_EVENTOS + "/{evento_id}/operador/{operador_id}/restablecer": "eventos",
+    ADMIN_EVENTOS + "/puerta/lista": "eventos_puerta",
+    ADMIN_EVENTOS + "/{evento_id}/puerta": "eventos_puerta",
+    ADMIN_EVENTOS + "/{evento_id}/puerta/buscar": "eventos_puerta",
+    ADMIN_EVENTOS + "/{evento_id}/puerta/qr": "eventos_puerta",
+    ADMIN_EVENTOS + "/{evento_id}/puerta/documento": "eventos_puerta",
+})
+
+
+# ---------- Helpers: marca, módulo, cobro ----------
+def _ev_web(ev) -> str:
+    """Prefijo de las páginas de un evento: la herramienta vieja o el módulo."""
+    return "/fiesta" if ev.sindicato_id is None else "/eventos"
+
+
+def _ev_destino_reserva(ev, r) -> str:
+    """A qué pantalla vuelve quien terminó de pagar o abre una reserva pendiente."""
+    return f"/eventos/ver/{ev.id}" if r.cuil else f"/eventos/{ev.id}"
+
+
+def _ev_modulo_activo(s, sid) -> bool:
+    sind = s.get(Sindicato, sid, options=db._sin_bytes(Sindicato)) if sid else None
+    return bool(sind and "eventos" in (sind.modulos_habilitados or []))
+
+
+def _ev_logo_url(s, sid: int) -> str:
+    n = s.exec(select(_sa_func.coalesce(_sa_func.octet_length(Sindicato.logo_datos), 0))
+               .where(Sindicato.id == sid)).first() or 0
+    return f"/logo/{sid}?v={n}" if n else ""
+
+
+def _ev_marca(s, ev) -> dict:
+    sind = s.get(Sindicato, ev.sindicato_id, options=db._sin_bytes(Sindicato)) if ev.sindicato_id else None
+    return {"id": ev.sindicato_id, "nombre": sind.nombre if sind else "",
+            "logo_url": _ev_logo_url(s, ev.sindicato_id) if sind else ""}
+
+
+def _ev_cobro(s, ev) -> dict:
+    """Con qué credenciales se cobra este evento: las del sindicato dueño,
+    descifradas, y SIN caer a las variables de entorno si no las tiene (E4). Con
+    MP_MOCK=1 el cobro se simula para todos (E12)."""
+    c = db.eventos_mp_credenciales(s, ev.sindicato_id)
+    token = c["token"] if c["secreto"] else ""
+    descriptor = mercadopago.limpiar_descriptor(ev.descriptor_cobro, fiesta.DESCRIPTOR_LARGO)
+    if not descriptor:
+        sind = s.get(Sindicato, ev.sindicato_id, options=db._sin_bytes(Sindicato))
+        descriptor = fiesta.descriptor_por_defecto(sind.nombre if sind else "")
+    rutas = {"notificacion": f"{API_EVENTOS}/mp/webhook/{ev.sindicato_id}",
+             "vuelta": "/eventos/pago/vuelta", "simulado": "/eventos/mp-simulado"}
+    return {"token": token, "modo": mercadopago.modo(token),
+            "kw": {"token": token, "descriptor": descriptor, "rutas": rutas}}
+
+
+def _ev_contexto_pagina(s, ev, extra: dict) -> dict:
+    """Variables que reciben las páginas del módulo además de las de siempre:
+    `modulo`, `marca` (sindicato y logo), `web` y `api` (prefijos de las rutas)."""
+    base = {"modulo": True, "marca": _ev_marca(s, ev), "web": "/eventos",
+            "api": f"{API_EVENTOS}/{ev.id}"}
+    base.update(extra)
+    return base
+
+
+# ---------- Helpers: reserva, cobro y pago (públicos del módulo) ----------
+def _ev_url_pago(r) -> str:
+    if r.estado != "pendiente":
+        return ""
+    if mercadopago.modo("") == "mock":
+        return f"/eventos/mp-simulado/{r.id}"
+    if r.mp_init_point:
+        return r.mp_init_point
+    return (f"https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id={r.mp_preference_id}"
+            if r.mp_preference_id else "")
+
+
+def _ev_reserva_publica(r, ev) -> dict:
+    d = db.fiesta_reserva_dict(r, ev)
+    d["vence_en"] = fiesta.segundos_restantes(r.vence) if r.estado == "pendiente" else 0
+    d["url_entrada"] = f"/eventos/entrada/{r.id}" if r.estado == "pagada" else ""
+    d["url_pago"] = _ev_url_pago(r)
+    d["init_point"] = d["url_pago"]
+    for k in ("emitida_por", "sobrecupo", "nota"):
+        d.pop(k, None)
+    return d
+
+
+def _ev_estado(s, ev, padron=None, cuil: str = None, nombre: str = "") -> dict:
+    """Lo que ve el afiliado de un evento: lugares, sus reservas y el modo de
+    cobro. Con `padron` (legajo + DNI) o con `cuil` (la app)."""
+    db.fiesta_vencer_pendientes(s, ev.id)
+    generales = db.fiesta_disponibles(s, ev)
+    mias = min(db.fiesta_disponibles(s, ev, padron.id if padron else None,
+                                     None if padron else cuil), generales)
+    filas = (db.fiesta_reservas_del_padron(s, ev.id, padron.id) if padron
+             else db.fiesta_reservas_del_cuil(s, ev.id, cuil))
+    return {"evento": db.fiesta_evento_dict(s, ev),
+            "afiliado": {"nombre": padron.nombre if padron else nombre,
+                         "legajo": padron.legajo if padron else ""},
+            "disponibles_generales": generales, "disponibles_mias": mias,
+            "reservas": [_ev_reserva_publica(r, ev) for r in filas],
+            "mp_modo": _ev_cobro(s, ev)["modo"]}
+
+
+def _ev_reservar(request: Request, s, ev, crear) -> dict:
+    """Crea la reserva (`crear()` descuenta el cupo con el evento bloqueado) y,
+    si tiene precio, el checkout de MercadoPago con las credenciales del
+    sindicato; si MercadoPago no responde, la reserva se anula. Con precio 0 (E5)
+    nace pagada y no pasa por el cobro."""
+    cobro = _ev_cobro(s, ev)
+    if ev.precio > 0 and cobro["modo"] == "apagado":
+        raise ErrorApp("E-FIESTA-05")
+    r = crear()
+    if r.estado == "pagada":
+        return {"reserva_id": r.id, "gratuita": True, "init_point": "",
+                "url_entrada": f"/eventos/entrada/{r.id}"}
+    reserva_id, titulo = r.id, f"{ev.nombre} ×{r.cantidad}"
+    importe, vence = r.importe, fiesta.vence_iso_con_zona(r.vence)
+    s.close()              # la conexión vuelve al pool antes de hablar con MercadoPago
+    pref = mercadopago.crear_preferencia(reserva_id, titulo, importe, _base_url(request), vence,
+                                         **cobro["kw"])
+    with db.get_session() as s2:
+        r = s2.get(db.FiestaReserva, reserva_id)
+        if not pref:
+            db.fiesta_anular_reserva(s2, r)
+            raise ErrorApp("E-FIESTA-04")
+        r.mp_preference_id = pref["id"]
+        r.mp_init_point = pref["init_point"]
+        s2.add(r)
+        s2.commit()
+    return {"reserva_id": reserva_id, "init_point": pref["init_point"]}
+
+
+def _ev_anular_propia(s, r) -> dict:
+    if r.estado != "pendiente":
+        raise HTTPException(409, "Solo se puede anular una reserva pendiente de pago.")
+    db.fiesta_anular_reserva(s, r)
+    return {"ok": True}
+
+
+def _ev_procesar_pago(s, pago: dict, sindicato_id=None) -> dict:
+    """UN solo camino para el webhook y para el checkout simulado. Una reserva
+    de un evento de OTRO sindicato (o de la herramienta vieja cuando llega por el
+    aviso de un sindicato, y al revés) se trata como inexistente: un aviso no
+    puede marcar pagada una reserva ajena."""
+    try:
+        reserva_id = int(pago.get("external_reference") or 0)
+    except ValueError:
+        reserva_id = 0
+    r = s.get(db.FiestaReserva, reserva_id) if reserva_id else None
+    ev = s.get(db.FiestaEvento, r.evento_id) if r else None
+    if not r or not ev or ev.sindicato_id != sindicato_id:
+        return {"resultado": "reserva inexistente", "estado": None}
+    return db.fiesta_aplicar_pago(s, ev, reserva_id, pago)
+
+
+def _ev_mock_pagar(s, ev, r, resultado) -> dict:
+    """El resultado que 'eligió' la persona en la página simulada, por el MISMO
+    camino que el webhook. Solo con MP_MOCK=1."""
+    status = _MOCK_RESULTADOS.get(str(resultado))
+    if not status:
+        raise HTTPException(400, "Elegí aprobar, rechazar o dejar pendiente.")
+    n = s.exec(select(db.FiestaAvisoPago).where(
+        db.FiestaAvisoPago.mp_payment_id.like(f"MOCK-{r.id}-%"))).all()
+    rid, importe, sid, destino = r.id, r.importe, ev.sindicato_id, _ev_destino_reserva(ev, r)
+    pago = mercadopago.registrar_pago_mock(f"MOCK-{rid}-{len(n) + 1}", status, rid, importe)
+    res = _ev_procesar_pago(s, pago, sid)
+    return {"ok": True, "estado": res.get("estado"), "resultado": res.get("resultado"),
+            "vuelta": f"{destino}#reserva-{rid}"}
+
+
+async def _ev_webhook(request: Request, secreto: str, token: str, sindicato_id: int):
+    """Aviso de MercadoPago. Firma inválida (o sin secreto) -> 401: falla
+    cerrado. Otro tipo de aviso -> 200 y nada. El pago se confirma consultando a
+    MercadoPago con el token de QUIEN cobra (nunca se le cree al cuerpo)."""
+    q = request.query_params
+    data_id = q.get("data.id") or q.get("id") or ""
+    if not data_id:
+        try:
+            data_id = str(((await request.json()).get("data") or {}).get("id") or "")
+        except Exception:
+            data_id = ""
+    firma_ok = mercadopago.validar_firma(request.headers.get("x-signature", ""),
+                                         request.headers.get("x-request-id", ""),
+                                         data_id, secreto)
+    if not firma_ok:
+        raise HTTPException(401, "Firma inválida.")
+    if (q.get("type") or q.get("topic") or "") != "payment":
+        return {"ok": True, "ignorado": True}
+
+    def _trabajo():
+        pago = mercadopago.obtener_pago(data_id, token)
+        if pago is None:
+            return None
+        with db.get_session() as s:
+            return _ev_procesar_pago(s, pago, sindicato_id)
+    res = await run_in_threadpool(_trabajo)
+    if res is None:
+        # No se pudo confirmar con MercadoPago: un 503 hace que reintente.
+        return JSONResponse({"ok": False, "detail": "No se pudo consultar el pago."}, status_code=503)
+    return {"ok": True, "resultado": res.get("resultado")}
+
+
+# ---------- Helpers: quién es quién ----------
+def _ev_publico(s, evento_id: int, acceso: str = None):
+    """El evento del módulo para una ruta pública: existe, es de un sindicato con
+    el módulo, no es borrador y (si se pide) tiene ese acceso. Todo lo demás es
+    404, sin decir cuál de las razones."""
+    ev = s.exec(select(db.FiestaEvento).options(*db._sin_bytes(db.FiestaEvento))
+                .where(db.FiestaEvento.id == evento_id)).first()
+    if (not ev or ev.sindicato_id is None or ev.estado == "borrador"
+            or not _ev_modulo_activo(s, ev.sindicato_id)
+            or (acceso and ev.acceso != acceso)):
+        raise HTTPException(404, "No existe ese evento.")
+    return ev
+
+
+def _ev_padron_de_sesion(request: Request, s, ev):
+    """La persona del padrón del evento con sesión vigente, o None."""
+    ses = sesion_actual(request, "fiesta")
+    if not ses:
+        return None
+    try:
+        padron_id = int(ses.get("ident") or 0)
+    except ValueError:
+        return None
+    p = s.get(db.FiestaPadron, padron_id) if padron_id else None
+    return p if p and p.evento_id == ev.id and p.activo else None
+
+
+def _ev_exigir_padron(request: Request, s, ev):
+    p = _ev_padron_de_sesion(request, s, ev)
+    if not p:
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar con tu legajo y DNI.")
+    return p
+
+
+def _ev_app_ctx(request: Request) -> dict:
+    """La sesión del afiliado para las rutas de la app: CUIL firmado, sindicato
+    activo, módulo prendido y su seccional. Abre sesiones propias de la base:
+    se llama ANTES de abrir la del pedido."""
+    cuil = _cuil_seguro(request)
+    if not sesion_actual(request, "trabajador") or not cuil:
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar.")
+    sid = _sindicato_activo_trabajador(request, cuil)
+    if not sid:
+        raise HTTPException(403, "Elegí tu sindicato.")
+    _exigir_modulo(sid, "eventos")
+    activo, seccional_id = db.empadronamiento_activo(cuil, sid)
+    if not activo:
+        raise HTTPException(403, "Tu afiliación en este sindicato no está activa.")
+    return {"cuil": cuil, "sid": sid, "seccional_id": seccional_id}
+
+
+def _ev_app_evento(s, ctx: dict, evento_id: int, con_finalizados: bool = False):
+    ev = db.evento_para_afiliado(s, ctx["sid"], ctx["seccional_id"], evento_id, con_finalizados)
+    if not ev:
+        raise HTTPException(404, "No existe ese evento.")
+    return ev
+
+
+def _ev_app_persona(s, ctx: dict) -> tuple:
+    """(nombre de la cuenta, id del empadronamiento) del afiliado de la sesión."""
+    cuenta = s.exec(select(db.CuentaTrabajador).where(db.CuentaTrabajador.cuil == ctx["cuil"])).first()
+    t = s.exec(select(db.Trabajador).where(db.Trabajador.sindicato_id == ctx["sid"],
+                                           db.Trabajador.cuil == ctx["cuil"])).first()
+    return (cuenta.nombre if cuenta else ""), (t.id if t else None)
+
+
+def _ev_reserva_propia(request: Request, s, reserva_id: int, token: str = ""):
+    """(evento, reserva) si quien pide es dueño de esa reserva: el afiliado de la
+    app (por el CUIL de su sesión), la persona del padrón del evento o quien trae
+    el token de la reserva (las cortesías, que llegan por enlace). 404 si no."""
+    r = s.get(db.FiestaReserva, reserva_id)
+    ev = s.get(db.FiestaEvento, r.evento_id) if r else None
+    if not r or not ev or ev.sindicato_id is None or not _ev_modulo_activo(s, ev.sindicato_id):
+        raise HTTPException(404, "No existe esa entrada.")
+    if token and secrets.compare_digest(token.encode("utf-8"), r.token.encode("utf-8")):
+        return ev, r
+    cuil = _cuil_seguro(request)
+    if r.cuil and cuil and secrets.compare_digest(cuil.encode("utf-8"), r.cuil.encode("utf-8")):
+        return ev, r
+    if r.padron_id:
+        p = _ev_padron_de_sesion(request, s, ev)
+        if p and p.id == r.padron_id:
+            return ev, r
+    raise HTTPException(404, "No existe esa entrada.")
+
+
+def _ev_exigir_mock() -> None:
+    if mercadopago.modo("") != "mock":
+        raise HTTPException(404, "No existe")
+
+
+def _ev_sesion_panel(request: Request) -> tuple:
+    """(sindicato_id, alcance) de quien pide, con el permiso de la ruta. Abre
+    sesiones propias de la base: va ANTES de abrir la del pedido."""
+    sid = exigir_sindicato(request)
+    return sid, _alcance_de(request)
+
+
+def _ev_del_panel(s, sid: int, evento_id: int, alcance, escritura: bool = False):
+    """El evento de ESTE sindicato dentro del alcance de quien pide, o 404
+    (ajeno, inexistente o de otra seccional). Con `escritura`, un evento general
+    es de solo lectura para quien está acotado: 403 (E8). Exige el módulo."""
+    if not _ev_modulo_activo(s, sid):
+        raise HTTPException(403, "Este módulo no está habilitado para tu sindicato.")
+    hallado = db.evento_de_sindicato(s, sid, evento_id, alcance)
+    if not hallado:
+        raise HTTPException(404, "No existe ese evento.")
+    ev, propio = hallado
+    if escritura and not propio:
+        raise _sin_permiso("Este evento es de todo el sindicato: lo administra el administrador general.")
+    return ev
+
+
+def _ev_autorizar_panel(request: Request, evento_id: int, escritura: bool) -> None:
+    """Para las rutas async que leen un archivo: se autoriza ANTES de leerlo."""
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        _ev_del_panel(s, sid, evento_id, alcance, escritura)
+
+
+def _ev_nombre_panel(s, request: Request) -> str:
+    u = s.get(db.UsuarioSindicato, _uid_sesion(request))
+    return f"panel: {u.nombre}" if u and getattr(u, "nombre", "") else f"panel: {_uid_sesion(request)}"
+
+
+# ---------- Helpers: administración del evento ----------
+def _ev_reserva_sindicato(ev, r, base: str = "") -> dict:
+    d = db.fiesta_reserva_dict(r)
+    d["url_entrada"] = f"{base}/eventos/entrada/{r.id}?t={r.token}" if r.estado == "pagada" else ""
+    d["cuil"] = r.cuil
+    return d
+
+
+def _ev_reserva_de(s, ev, reserva_id: int):
+    r = s.get(db.FiestaReserva, reserva_id)
+    if not r or r.evento_id != ev.id:
+        raise HTTPException(404, "No existe esa reserva.")
+    return r
+
+
+def _ev_reservas_csv(s, ev, estado, tipo, q, ingreso):
+    import csv as _csv
+    import io as _io
+    filas = db.fiesta_listar_reservas(s, ev.id, estado, tipo, q, ingreso)
+    buf = _io.StringIO()
+    w = _csv.writer(buf, delimiter=";")
+    w.writerow(["Reserva", "Tipo", "Nombre", "Legajo", "DNI", "CUIL", "Cantidad", "Importe", "Estado",
+                "Creada", "Pagada", "Ingresados", "Ultimo ingreso", "Sobrecupo", "Nota"])
+    for r in filas:
+        w.writerow([fiesta.numero_reserva(r.id), r.tipo, _csv_seguro(r.nombre), _csv_seguro(r.legajo),
+                    r.dni, r.cuil, r.cantidad, r.importe, r.estado, r.creada, r.pagada_en, r.ingresados,
+                    r.ultimo_ingreso, "si" if r.sobrecupo else "", _csv_seguro(r.nota)])
+    return BinResponse(content=("﻿" + buf.getvalue()).encode("utf-8"),
+                       media_type="text/csv; charset=utf-8",
+                       headers={"Content-Disposition": f'attachment; filename="reservas-evento-{ev.id}.csv"'})
+
+
+def _ev_anular_sindicato(s, ev, reserva_id: int) -> dict:
+    """Anula una pendiente o una cortesía (devuelven el cupo). Una pagada por
+    MercadoPago no se anula acá: se devuelve en MercadoPago."""
+    r = _ev_reserva_de(s, ev, reserva_id)
+    if not (r.estado == "pendiente" or (r.tipo == "cortesia" and r.estado == "pagada")):
+        raise HTTPException(409, "Solo se anula una reserva pendiente o una cortesía. "
+                                 "Un pago hecho se devuelve desde MercadoPago.")
+    db.fiesta_anular_reserva(s, r)
+    return {"ok": True}
+
+
+def _ev_exigir_padron_propio(ev) -> None:
+    if ev.acceso != "padron":
+        raise HTTPException(409, "Este evento no usa un padrón propio: lo sacan los afiliados desde la app.")
+
+
+def _ev_padron_listar(s, ev, q: str) -> dict:
+    cond = [db.FiestaPadron.evento_id == ev.id]
+    q = fiesta.sin_control(q, 100)
+    if q:
+        patron = f"%{q}%"
+        cond.append(db.or_(db.FiestaPadron.nombre.ilike(patron), db.FiestaPadron.legajo.ilike(patron),
+                           db.FiestaPadron.dni.like(f"%{fiesta.normalizar_dni(q) or q}%")))
+    filas = s.exec(select(db.FiestaPadron).where(*cond).order_by(db.FiestaPadron.nombre)
+                   .limit(300)).all()
+    total = s.exec(select(_sa_func.count()).select_from(db.FiestaPadron)
+                   .where(db.FiestaPadron.evento_id == ev.id)).one()
+    return {"padron": [_fiesta_padron_dict(p) for p in filas], "total": total}
+
+
+def _ev_padron_alta(s, ev, datos: dict) -> dict:
+    legajo = fiesta.normalizar_legajo(datos.get("legajo"))
+    dni, nombre = fiesta.normalizar_dni(datos.get("dni")), fiesta.sin_control(datos.get("nombre"), 200)
+    mail = fiesta.sin_control(datos.get("mail"), 200)
+    motivo = fiesta.validar_fila(legajo, dni, nombre, mail)
+    if motivo:
+        raise ErrorApp("E-FIESTA-11", motivo)
+    r = db.fiesta_cargar_padron(s, ev.id, [{"legajo": legajo, "dni": dni, "nombre": nombre, "mail": mail}])
+    return {"ok": True, **r}
+
+
+def _ev_padron_csv(s, ev, parseo: dict, confirmar: str) -> dict:
+    existentes = set(s.exec(select(db.FiestaPadron.legajo).where(
+        db.FiestaPadron.evento_id == ev.id)).all())
+    nuevos = sum(1 for f in parseo["filas"] if f["legajo"] not in existentes)
+    salida = {"ensayo": confirmar != "1", "filas": len(parseo["filas"]), "nuevos": nuevos,
+              "actualizados": len(parseo["filas"]) - nuevos, "errores": parseo["errores"],
+              "muestra": parseo["filas"][:20]}
+    if confirmar == "1":
+        db.fiesta_cargar_padron(s, ev.id, parseo["filas"])
+    return salida
+
+
+def _ev_padron_activo(s, ev, padron_id: int, datos: dict) -> dict:
+    p = s.get(db.FiestaPadron, padron_id)
+    if not p or p.evento_id != ev.id:
+        raise HTTPException(404, "No existe esa persona en el padrón.")
+    p.activo = bool(datos.get("activo"))
+    s.add(p)
+    s.commit()
+    return {"ok": True, "activo": p.activo}
+
+
+def _ev_cortesia(request: Request, s, ev, datos: dict, quien: str) -> dict:
+    """Entrada a nombre de una persona (D7): sin pago, descuenta del tope
+    general. Si se da un mail y el canal está prendido, se le manda el enlace."""
+    nombre = fiesta.sin_control(datos.get("nombre"), 200)
+    dni = fiesta.normalizar_dni(datos.get("dni"))
+    mail = fiesta.sin_control(datos.get("mail"), 200)
+    if not nombre:
+        raise HTTPException(400, "Falta el nombre.")
+    if not fiesta.dni_valido(dni):
+        raise HTTPException(400, "El DNI tiene que tener 7 u 8 dígitos.")
+    cantidad = datos.get("cantidad")
+    if cantidad is None or cantidad == "":
+        cantidad = 1
+    if not fiesta.cantidad_valida(cantidad):
+        raise HTTPException(400, "La cantidad de entradas tiene que ser un número de 1 en adelante.")
+    r = db.fiesta_crear_cortesia(s, ev, nombre, dni, cantidad,
+                                 fiesta.sin_control(datos.get("leyenda"), 100), quien)
+    url = f"{_base_url(request)}/eventos/entrada/{r.id}?t={r.token}"
+    reserva_id, cantidad = r.id, r.cantidad
+    titulo, cuando, lugar, horas = ev.nombre, fiesta.fecha_texto(ev.fecha_hora, con_anio=True), ev.lugar, ev.horas_antes
+    s.close()              # el mail sale con la conexión ya devuelta al pool
+    enviado = False
+    if mail and correo.habilitado():
+        enviado = correo.enviar(
+            mail, f"Tu entrada: {titulo}",
+            f"Hola {nombre}, esta es tu entrada para {titulo} ({cuando}"
+            f", {lugar}), para {cantidad} persona(s).\n\n{url}\n\n"
+            f"Se habilita {horas} horas antes del evento. Mostrá el código QR en la puerta.")
+    return {"reserva_id": reserva_id, "url_entrada": url, "mail_enviado": enviado}
+
+
+def _ev_config_leer(s, ev, propio: bool = True) -> dict:
+    return {"evento": db.fiesta_evento_dict(s, ev), "mp_modo": _ev_cobro(s, ev)["modo"],
+            "modelo_ticket": ticket_modelos.normalizar(ev.modelo_ticket),
+            "ticket_con_foto": bool(ev.ticket_con_foto),
+            "modelos_ticket": ticket_modelos.catalogo(), "puede_editar": propio}
+
+
+def _ev_seccional_id(valor):
+    """El id de seccional que vino en el cuerpo: None si no se eligió ninguna
+    (vacío, null o 0) y 422 si no es un id posible (texto, lista, decimal,
+    negativo o más grande que un entero de 32 bits)."""
+    if valor is None or valor == "" or (isinstance(valor, int) and not isinstance(valor, bool) and valor == 0):
+        return None
+    if isinstance(valor, str) and valor.strip().isascii() and valor.strip().isdigit():
+        valor = int(valor.strip())
+    if not isinstance(valor, int) or isinstance(valor, bool) or not 0 < valor <= _ID_MAX:
+        raise HTTPException(422, "La seccional no es válida.")
+    return valor
+
+
+def _ev_validar_config(s, datos: dict, ev, puede_seccional: bool) -> dict:
+    """Valida TODO y devuelve lo que se va a escribir; no toca nada. El módulo
+    admite precio 0 (evento gratuito, E5)."""
+    nombre, lugar = fiesta.sin_control(datos.get("nombre"), 200), fiesta.sin_control(datos.get("lugar"), 200)
+    if not nombre:
+        raise HTTPException(400, "Falta el nombre del evento.")
+    fecha_hora = str(datos.get("fecha_hora", "")).strip().replace(" ", "T")
+    if not fiesta.parsear(fecha_hora):
+        raise HTTPException(400, "La fecha y hora no se entienden (AAAA-MM-DDTHH:MM).")
+    for clave, que in (("precio", "El precio"), ("tope_por_afiliado", "El tope por afiliado"),
+                       ("tope_general", "El tope general")):
+        crudo = datos.get(clave)
+        if isinstance(crudo, float) and not crudo.is_integer():
+            raise HTTPException(400, f"{que}: poné un número entero, sin decimales.")
+    v = {
+        "nombre": nombre, "lugar": lugar, "fecha_hora": fecha_hora,
+        "direccion": fiesta.sin_control(datos.get("direccion"), 200),
+        "leyenda_ticket": fiesta.sin_control(datos.get("leyenda_ticket"), 500),
+        "leyenda_cortesia": (fiesta.sin_control(datos.get("leyenda_cortesia"), 100)
+                             or fiesta.LEYENDA_CORTESIA),
+        "precio": _fiesta_entero(datos, "precio", 0, 100_000_000, "El precio"),
+        "tope_por_afiliado": _fiesta_entero(datos, "tope_por_afiliado", 1, 100, "El tope por afiliado"),
+        "tope_general": _fiesta_entero(datos, "tope_general", 1, 100_000, "El tope general"),
+        "horas_antes": _fiesta_entero(datos, "horas_antes", 0, 720, "Las horas antes"),
+        "minutos_vencimiento": _fiesta_entero(datos, "minutos_vencimiento", 1, 1440, "El vencimiento"),
+    }
+    _fiesta_exigir_importe_que_entra(v["precio"], v["tope_por_afiliado"])
+    if v["tope_por_afiliado"] > v["tope_general"]:
+        raise HTTPException(400, "El tope por afiliado no puede ser mayor que el tope general de entradas.")
+    if "modelo_ticket" in datos:
+        if not ticket_modelos.es_valido(datos.get("modelo_ticket")):
+            raise HTTPException(422, "Ese modelo de ticket no existe.")
+        v["modelo_ticket"] = datos["modelo_ticket"]
+    if "ticket_con_foto" in datos:
+        if not isinstance(datos.get("ticket_con_foto"), bool):
+            raise HTTPException(422, "«Ticket con foto» es sí o no.")
+        v["ticket_con_foto"] = datos["ticket_con_foto"]
+    if "descriptor_cobro" in datos:
+        v["descriptor_cobro"] = mercadopago.limpiar_descriptor(
+            str(datos.get("descriptor_cobro") or ""), fiesta.DESCRIPTOR_LARGO)
+    if "filigrana_texto" in datos:
+        v["filigrana_texto"] = fiesta.sin_control(datos.get("filigrana_texto"), 24)
+        v["filigrana_texto"] = " ".join(v["filigrana_texto"].split())
+    if "descripcion" in datos:
+        v["descripcion"] = fiesta.limpiar(datos.get("descripcion"), 1000, varias_lineas=True)
+    if "acceso" in datos:
+        acceso = str(datos.get("acceso"))
+        if acceso not in fiesta.ACCESOS:
+            raise HTTPException(422, "El acceso es «app» o «padron».")
+        if (ev is not None and ev.id and acceso != ev.acceso and s.exec(select(db.FiestaReserva.id).where(
+                db.FiestaReserva.evento_id == ev.id, db.FiestaReserva.tipo == "afiliado")).first()):
+            raise HTTPException(409, "El evento ya tiene reservas: no se puede cambiar quién saca entradas.")
+        v["acceso"] = acceso
+    if puede_seccional and "seccional_id" in datos:
+        sec = _ev_seccional_id(datos.get("seccional_id"))
+        if sec is None:
+            v["seccional_id"] = None
+        else:
+            fila = s.get(db.Seccional, sec)
+            sid_ev = ev.sindicato_id if ev is not None else None
+            if not fila or (sid_ev is not None and fila.sindicato_id != sid_ev):
+                raise HTTPException(422, "La seccional no es de este sindicato.")
+            v["seccional_id"] = sec
+    return v
+
+
+def _ev_config_guardar(s, ev, datos: dict, puede_seccional: bool = False) -> dict:
+    for k, val in _ev_validar_config(s, datos, ev, puede_seccional).items():
+        setattr(ev, k, val)
+    s.add(ev)
+    s.commit()
+    return {"ok": True, "evento": db.fiesta_evento_dict(s, ev)}
+
+
+_TRANSICIONES_EVENTO = {("borrador", "publicado"), ("publicado", "finalizado"), ("publicado", "borrador")}
+
+
+def _ev_cambiar_estado(s, ev, nuevo: str) -> dict:
+    """Publicar, finalizar o volver a borrador. Publicar exige datos completos y,
+    si cobra, credenciales de MercadoPago (o el mock); volver a borrador, que
+    nadie haya reservado todavía; finalizar es definitivo y conserva todo."""
+    if (ev.estado, nuevo) not in _TRANSICIONES_EVENTO:
+        raise ErrorApp("E-EVENTO-03")
+    if nuevo == "publicado":
+        if not ev.nombre.strip() or not fiesta.parsear(ev.fecha_hora):
+            raise HTTPException(409, "Para publicar el evento hace falta el nombre y la fecha.")
+        if fiesta.evento_pasado(ev.fecha_hora):
+            raise HTTPException(400, "La fecha del evento ya pasó: corregila antes de publicarlo.")
+        if ev.precio > 0 and _ev_cobro(s, ev)["modo"] == "apagado":
+            raise HTTPException(409, "Para cobrar entradas, plataforma tiene que cargar las credenciales "
+                                     "de MercadoPago del sindicato. Un evento gratuito se publica igual.")
+    if nuevo == "borrador" and s.exec(select(db.FiestaReserva.id).where(
+            db.FiestaReserva.evento_id == ev.id,
+            db.FiestaReserva.estado.in_(("pendiente", "pagada")))).first():
+        raise HTTPException(409, "El evento ya tiene reservas: no puede volver a borrador.")
+    ev.estado = nuevo
+    s.add(ev)
+    s.commit()
+    return {"ok": True, "estado": ev.estado}
+
+
+def _ev_foto(s, ev, achicada, quitar: str) -> dict:
+    if quitar == "1":
+        ev.foto_datos, ev.foto_mime = None, ""
+    elif achicada:
+        ev.foto_datos, ev.foto_mime = achicada["datos"], achicada["mime"]
+    else:
+        raise HTTPException(400, "Elegí una imagen.")
+    s.add(ev)
+    s.commit()
+    return {"ok": True, "foto": db.fiesta_tiene_foto(s, ev.id)}
+
+
+def _ev_operadores(s, ev) -> dict:
+    filas = s.exec(select(db.FiestaOperador).where(db.FiestaOperador.evento_id == ev.id)
+                   .order_by(db.FiestaOperador.usuario)).all()
+    return {"operadores": [_fiesta_operador_dict(o) for o in filas]}
+
+
+def _ev_operador_alta(s, ev, datos: dict) -> dict:
+    """En el módulo los operadores son solo de puerta (E14)."""
+    usuario, clave = str(datos.get("usuario", "")).strip().lower(), str(datos.get("clave_inicial", ""))
+    if not _RE_USUARIO_FIESTA.match(usuario):
+        raise HTTPException(400, "El usuario: 3 a 30 letras minúsculas, números, punto, guion o guion bajo.")
+    if len(clave) < CLAVE_INICIAL_MINIMA_FIESTA:
+        raise HTTPException(400, f"La clave inicial tiene que tener al menos {CLAVE_INICIAL_MINIMA_FIESTA} caracteres.")
+    if db.fiesta_operador_por_usuario(s, ev.id, usuario):
+        raise HTTPException(409, "Ese usuario ya existe.")
+    o = db.FiestaOperador(evento_id=ev.id, usuario=usuario, rol="puerta",
+                          nombre=fiesta.sin_control(datos.get("nombre"), 100) or usuario,
+                          clave_hash=auth.hashear_clave(clave), debe_cambiar_clave=True)
+    s.add(o)
+    s.commit()
+    return {"ok": True, "operador": _fiesta_operador_dict(o)}
+
+
+def _ev_operador_de(s, ev, operador_id: int):
+    o = s.get(db.FiestaOperador, operador_id)
+    if not o or o.evento_id != ev.id:
+        raise HTTPException(404, "No existe ese usuario.")
+    return o
+
+
+def _ev_operador_activo(s, ev, operador_id: int, datos: dict) -> dict:
+    o = _ev_operador_de(s, ev, operador_id)
+    o.activo = bool(datos.get("activo"))
+    s.add(o)
+    s.commit()
+    return {"ok": True, "activo": o.activo}
+
+
+def _ev_operador_restablecer(s, ev, operador_id: int) -> JSONResponse:
+    """Clave transitoria al azar, que se muestra UNA vez y obliga a elegir otra."""
+    o = _ev_operador_de(s, ev, operador_id)
+    clave = secrets.token_urlsafe(8)
+    o.clave_hash, o.debe_cambiar_clave = auth.hashear_clave(clave), True
+    s.add(o)
+    s.commit()
+    return JSONResponse({"ok": True, "clave": clave}, headers=_SIN_CACHE)
+
+
+def _ev_clave_propia(s, op, datos: dict) -> dict:
+    actual, nueva, repetir = (str(datos.get(k, "")).strip() for k in ("actual", "nueva", "repetir"))
+    if not auth.verificar_clave(actual, op.clave_hash):
+        raise HTTPException(400, "La clave actual no es correcta.")
+    if len(nueva) < CLAVE_MINIMA_FIESTA:
+        raise HTTPException(400, f"La clave nueva tiene que tener al menos {CLAVE_MINIMA_FIESTA} caracteres.")
+    if nueva != repetir:
+        raise HTTPException(400, "Las dos claves nuevas no coinciden.")
+    if nueva == actual:
+        raise HTTPException(400, "La clave nueva tiene que ser distinta de la actual.")
+    op.clave_hash, op.debe_cambiar_clave = auth.hashear_clave(nueva), False
+    s.add(op)
+    s.commit()
+    return {"ok": True}
+
+
+# ---------- Helpers: la puerta ----------
+def _ev_ingreso_qr(s, ev, quien: str, datos: dict) -> dict:
+    """Lo que leyó el escáner. `token` y `k` (o `texto`, la URL entera del QR).
+    Sin `cantidad` registra a todos los que faltan; con `solo_verificar` no
+    registra nada."""
+    token, k = str(datos.get("token", "")).strip(), str(datos.get("k", "")).strip()
+    if not token and datos.get("texto"):
+        token, k = fiesta.leer_qr(str(datos["texto"]))
+    r = s.exec(select(db.FiestaReserva).where(
+        db.FiestaReserva.token == token, db.FiestaReserva.evento_id == ev.id)).first() if token else None
+    if not r:
+        raise HTTPException(404, "Esa entrada no existe.")
+    if not verificar_codigo_efimero(token, k):
+        raise ErrorApp("E-FIESTA-07")
+    if r.estado != "pagada":
+        raise ErrorApp({"anulada": "E-EVENTO-04", "vencida": "E-EVENTO-05"}.get(r.estado, "E-FIESTA-09"))
+    if datos.get("solo_verificar"):
+        return {"ok": True, "registrado": False, "reserva": db.fiesta_reserva_dict(r),
+                "ya_ingresados": r.ingresados, "faltan": r.cantidad - r.ingresados}
+    res = db.fiesta_registrar_ingreso(s, r.id, datos.get("cantidad"), "qr", quien)
+    return {"ok": True, "registrado": True, **res}
+
+
+def _ev_ingreso_documento(s, ev, quien: str, datos: dict) -> dict:
+    motivo = fiesta.sin_control(datos.get("motivo"), 300)
+    if not motivo:
+        raise HTTPException(400, "Escribí el motivo del ingreso (por ejemplo: perdió el teléfono).")
+    try:
+        reserva_id = int(datos.get("reserva_id"))
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(400, "Falta la reserva.")
+    _id_valido(reserva_id, "No existe esa reserva.")
+    r = _ev_reserva_de(s, ev, reserva_id)
+    res = db.fiesta_registrar_ingreso(s, r.id, datos.get("cantidad"), "documento", quien, motivo[:300])
+    return {"ok": True, **res}
+
+
+def _ev_buscar(s, ev, q: str) -> JSONResponse:
+    filas = db.fiesta_buscar_para_puerta(s, ev.id, q)
+    return JSONResponse({"reservas": [db.fiesta_reserva_dict(r) for r in filas]}, headers=_SIN_CACHE)
+
+
+def _ev_puerta_evento(s, evento_id: int):
+    """El evento de una ruta de puerta: publicado o finalizado (la puerta puede
+    seguir abierta un rato), con el módulo prendido."""
+    return _ev_publico(s, evento_id)
+
+
+def _ev_operador_de_sesion(request: Request, s, ev, pendiente_ok: bool = False):
+    return _fiesta_operador(request, s, ev, pendiente_ok=pendiente_ok)
+
+
+# ---------- El ticket y la verificación del QR ----------
+def _ev_entrada_render(request: Request, s, ev, r, t: str = ""):
+    """El ticket (o la redirección si todavía no está pagado)."""
+    db.fiesta_vencer_pendientes(s, ev.id)
+    s.refresh(r)
+    if r.estado == "pendiente":
+        return RedirectResponse(f"{_ev_destino_reserva(ev, r)}#reserva-{r.id}", status_code=303)
+    if r.estado != "pagada":
+        raise HTTPException(404, "Esta entrada ya no está disponible.")
+    evento = db.fiesta_evento_dict(s, ev)
+    reserva = db.fiesta_reserva_dict(r, ev)
+    habilitada, desde = fiesta.ventana_entrada(ev.fecha_hora, ev.horas_antes)
+    marca = _ev_marca(s, ev)
+    filigrana_texto = ev.filigrana_texto or fiesta.filigrana_por_defecto(marca["nombre"])
+    hay_foto = db.fiesta_tiene_foto(s, ev.id)
+    sello_foto = ""
+    if hay_foto:
+        sello_foto = str(s.exec(select(_sa_func.octet_length(db.FiestaEvento.foto_datos))
+                                .where(db.FiestaEvento.id == ev.id)).first() or "")
+    modelo = ticket_modelos.normalizar(ev.modelo_ticket)
+    con_foto = ticket_modelos.usa_foto(modelo, bool(ev.ticket_con_foto), hay_foto)
+    es_cortesia = r.tipo == "cortesia"
+    horas_antes, token, rid, evid, destino = ev.horas_antes, r.token, r.id, ev.id, _ev_destino_reserva(ev, r)
+    qr_texto, vence_en = "", 0
+    if habilitada:
+        codigo, vence_en = codigo_efimero(token)
+        qr_texto = fiesta.contenido_qr(_base_url(request), token, codigo, "/eventos")
+    renovar = f"{API_EVENTOS}/entrada/{rid}/qr" + (f"?t={t}" if t else "")
+    return templates.TemplateResponse("fiesta_entrada.html", {
+        "request": request, "evento": evento, "reserva": reserva, "habilitada": habilitada,
+        "entrada_desde": fiesta.fecha_texto(desde, con_anio=True),
+        "horas_antes": horas_antes, "horas_texto": fiesta.horas_texto(horas_antes),
+        "qr_svg": qr_svg(qr_texto) if qr_texto else "", "qr_vence_en": vence_en,
+        "filigrana": filigrana_svg(filigrana_texto, "#9a7d3e", "#efdfb4"),
+        "url_renovar": renovar, "url_verificar": qr_texto,
+        "modulo": True, "marca": marca, "sindicato_nombre": marca["nombre"],
+        "ticket": {
+            "modelo": modelo, "con_foto": con_foto,
+            "foto_url": f"/eventos/foto/{evid}?v={sello_foto}" if hay_foto else "",
+            "logo_url": marca["logo_url"], "logo_alt": marca["nombre"],
+            "volver_url": "" if es_cortesia else destino,
+            "filigrana_texto": filigrana_texto, "renovar_url": renovar}})
+
+
+# =====================================================================
+# Panel del sindicato: /admin/eventos*  (sección eventos / eventos_puerta)
+# =====================================================================
+@app.get(ADMIN_EVENTOS + "/lista")
+def api_admin_eventos_lista(request: Request):
+    """Los eventos del sindicato (alcance en la consulta; los generales se ven
+    en solo lectura si se está acotado, con `propio` en false)."""
+    return _ev_lista_respuesta(request)
+
+
+@app.get(ADMIN_EVENTOS + "/puerta/lista")
+def api_admin_eventos_puerta_lista(request: Request):
+    """La misma lista, para quien solo tiene el permiso de la puerta (la ruta de
+    arriba exige el de administrar): ve los eventos y entra a su puerta."""
+    return _ev_lista_respuesta(request)
+
+
+def _ev_lista_respuesta(request: Request):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        if not _ev_modulo_activo(s, sid):
+            raise HTTPException(403, "Este módulo no está habilitado para tu sindicato.")
+        secs = [{"id": x.id, "nombre": x.nombre} for x in s.exec(
+            select(db.Seccional).where(db.Seccional.sindicato_id == sid).order_by(db.Seccional.nombre)).all()
+            if alcance is None or x.id in alcance]
+        return JSONResponse({"eventos": db.eventos_del_sindicato(s, sid, alcance),
+                             "seccionales": secs, "puede_general": alcance is None,
+                             "mp_modo": db.eventos_mp_modo(s, sid),
+                             "modelos_ticket": ticket_modelos.catalogo()}, headers=_SIN_CACHE)
+
+
+@app.post(ADMIN_EVENTOS)
+def api_admin_eventos_alta(request: Request, datos: dict = Body(...)):
+    """Alta de un evento: nace en borrador. Quien está acotado lo crea en su
+    seccional (vacía = la suya); el administrador general, general o de una."""
+    sid, alcance = _ev_sesion_panel(request)
+    seccional = _seccional_en_alcance(request, _ev_seccional_id(datos.get("seccional_id")))
+    datos = {"precio": 0, "tope_por_afiliado": 4, "tope_general": 1000, "horas_antes": 24,
+             "minutos_vencimiento": 30, **datos, "seccional_id": seccional}
+    with db.get_session() as s:
+        if not _ev_modulo_activo(s, sid):
+            raise HTTPException(403, "Este módulo no está habilitado para tu sindicato.")
+        if seccional:
+            fila = s.get(db.Seccional, seccional)
+            if not fila or fila.sindicato_id != sid:
+                raise HTTPException(422, "La seccional no es de este sindicato.")
+        datos.setdefault("acceso", "app")
+        ev = db.FiestaEvento(sindicato_id=sid, estado="borrador", creado_por=_ev_nombre_panel(s, request))
+        valores = _ev_validar_config(s, datos, None, True)
+        valores["seccional_id"] = seccional
+        for k, v in valores.items():
+            setattr(ev, k, v)
+        s.add(ev)
+        s.commit()
+        s.refresh(ev)
+        return {"ok": True, "evento": db.fiesta_evento_dict(s, ev)}
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}", response_class=HTMLResponse)
+def admin_evento_pagina(evento_id: int, request: Request):
+    """La página del evento (pantalla de gala, administración)."""
+    sid, alcance = _ev_sesion_panel(request)
+    puede_puerta = db.tiene_permiso(_uid_sesion(request), "eventos_puerta")
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        evento = db.fiesta_evento_dict(s, ev)
+        nombre = _ev_nombre_panel(s, request)
+        ctx = _ev_contexto_pagina(s, ev, {
+            "web": ADMIN_EVENTOS, "api": f"{ADMIN_EVENTOS}/{ev.id}", "panel": True,
+            "puede_puerta": puede_puerta, "mp_modo": _ev_cobro(s, ev)["modo"]})
+    return templates.TemplateResponse("fiesta_sindicato.html", {
+        "request": request, "evento": evento,
+        "operador": {"usuario": "", "nombre": nombre, "rol": "admin", "debe_cambiar_clave": False},
+        **ctx})
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}/puerta", response_class=HTMLResponse)
+def admin_evento_puerta_pagina(evento_id: int, request: Request):
+    """La puerta del evento para quien solo tiene el permiso de la puerta
+    (`eventos_puerta`): el escáner y el ingreso con documento, sin la
+    configuración. Las acciones van por /admin/eventos/{id}/puerta/*."""
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        evento = db.fiesta_evento_dict(s, ev)
+        nombre = _ev_nombre_panel(s, request)
+        ctx = _ev_contexto_pagina(s, ev, {
+            "web": ADMIN_EVENTOS, "api": f"{ADMIN_EVENTOS}/{ev.id}", "panel": True, "puerta": True,
+            "mp_modo": _ev_cobro(s, ev)["modo"]})
+    return templates.TemplateResponse("fiesta_sindicato.html", {
+        "request": request, "evento": evento,
+        "operador": {"usuario": "", "nombre": nombre, "rol": "puerta", "debe_cambiar_clave": False},
+        **ctx})
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}/resumen")
+def api_admin_evento_resumen(evento_id: int, request: Request):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        propio = db.evento_de_sindicato(s, sid, evento_id, alcance)[1]
+        return JSONResponse({"evento": db.fiesta_evento_dict(s, ev),
+                             "contadores": db.fiesta_contadores(s, ev),
+                             "mp_modo": _ev_cobro(s, ev)["modo"], "puede_editar": propio},
+                            headers=_SIN_CACHE)
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}/configuracion")
+def api_admin_evento_config(evento_id: int, request: Request):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        propio = db.evento_de_sindicato(s, sid, evento_id, alcance)[1]
+        return JSONResponse(_ev_config_leer(s, ev, propio), headers=_SIN_CACHE)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/configuracion")
+def api_admin_evento_config_guardar(evento_id: int, request: Request, datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        return _ev_config_guardar(s, ev, datos, puede_seccional=alcance is None)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/estado")
+def api_admin_evento_estado(evento_id: int, request: Request, datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        return _ev_cambiar_estado(s, ev, str(datos.get("estado", "")))
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/foto")
+async def api_admin_evento_foto(evento_id: int, request: Request, archivo: UploadFile = File(None),
+                                quitar: str = Form("")):
+    """Foto de fondo del evento: se achica como cualquier imagen publicada."""
+    await run_in_threadpool(_ev_autorizar_panel, request, evento_id, True)
+    datos = await archivo.read(imagenes.TOPE_ENTRADA + 1) if archivo is not None and archivo.filename else b""
+    achicada = _achicar_o_error(datos, "publicacion", archivo.filename) if datos and quitar != "1" else None
+
+    def _trabajo():
+        sid, alcance = _ev_sesion_panel(request)
+        with db.get_session() as s:
+            ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+            return _ev_foto(s, ev, achicada, quitar)
+    return await run_in_threadpool(_trabajo)
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}/reservas")
+def api_admin_evento_reservas(evento_id: int, request: Request, estado: str = "", tipo: str = "",
+                              q: str = "", ingreso: str = "todas"):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        filas = db.fiesta_listar_reservas(s, ev.id, estado, tipo, q, ingreso)
+        return JSONResponse({"reservas": [_ev_reserva_sindicato(ev, r) for r in filas[:1000]],
+                             "total": len(filas)}, headers=_SIN_CACHE)
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}/reservas.csv")
+def api_admin_evento_reservas_csv(evento_id: int, request: Request, estado: str = "", tipo: str = "",
+                                  q: str = "", ingreso: str = "todas"):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        return _ev_reservas_csv(s, ev, estado, tipo, q, ingreso)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/reserva/{reserva_id}/anular")
+def api_admin_evento_reserva_anular(evento_id: int, reserva_id: int, request: Request):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        return _ev_anular_sindicato(s, ev, reserva_id)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/reserva/{reserva_id}/nota")
+def api_admin_evento_reserva_nota(evento_id: int, reserva_id: int, request: Request,
+                                  datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        r = _ev_reserva_de(s, ev, reserva_id)
+        r.nota = fiesta.sin_control(datos.get("nota"), 500)
+        s.add(r)
+        s.commit()
+        return {"ok": True}
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}/padron")
+def api_admin_evento_padron(evento_id: int, request: Request, q: str = ""):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        _ev_exigir_padron_propio(ev)
+        return JSONResponse(_ev_padron_listar(s, ev, q), headers=_SIN_CACHE)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/padron")
+def api_admin_evento_padron_alta(evento_id: int, request: Request, datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        _ev_exigir_padron_propio(ev)
+        return _ev_padron_alta(s, ev, datos)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/padron/csv")
+async def api_admin_evento_padron_csv(evento_id: int, request: Request, archivo: UploadFile = File(...),
+                                      confirmar: str = Form("")):
+    """Ensayo por defecto; con confirmar=1 escribe. Las filas buenas entran
+    aunque otras fallen."""
+    await run_in_threadpool(_ev_autorizar_panel, request, evento_id, True)
+    datos = await archivo.read(FIESTA_TOPE_CSV_BYTES + 1)
+    if len(datos) > FIESTA_TOPE_CSV_BYTES:
+        raise HTTPException(413, "El archivo pesa más de 2 MB.")
+    parseo = fiesta.parsear_padron(_fiesta_decodificar_csv(datos))
+
+    def _trabajo():
+        sid, alcance = _ev_sesion_panel(request)
+        with db.get_session() as s:
+            ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+            _ev_exigir_padron_propio(ev)
+            return _ev_padron_csv(s, ev, parseo, confirmar)
+    return await run_in_threadpool(_trabajo)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/padron/{padron_id}/activo")
+def api_admin_evento_padron_activo(evento_id: int, padron_id: int, request: Request,
+                                   datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        return _ev_padron_activo(s, ev, padron_id, datos)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/cortesia")
+def api_admin_evento_cortesia(evento_id: int, request: Request, datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        return _ev_cortesia(request, s, ev, datos, _ev_nombre_panel(s, request))
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}/operadores")
+def api_admin_evento_operadores(evento_id: int, request: Request):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        return JSONResponse(_ev_operadores(s, ev), headers=_SIN_CACHE)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/operador")
+def api_admin_evento_operador_alta(evento_id: int, request: Request, datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        return _ev_operador_alta(s, ev, datos)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/operador/{operador_id}/activo")
+def api_admin_evento_operador_activo(evento_id: int, operador_id: int, request: Request,
+                                     datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        return _ev_operador_activo(s, ev, operador_id, datos)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/operador/{operador_id}/restablecer")
+def api_admin_evento_operador_restablecer(evento_id: int, operador_id: int, request: Request):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
+        return _ev_operador_restablecer(s, ev, operador_id)
+
+
+@app.get(ADMIN_EVENTOS + "/{evento_id}/puerta/buscar")
+def api_admin_evento_puerta_buscar(evento_id: int, request: Request, q: str = ""):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        return _ev_buscar(s, ev, q)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/puerta/qr")
+def api_admin_evento_puerta_qr(evento_id: int, request: Request, datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        return _ev_ingreso_qr(s, ev, _ev_nombre_panel(s, request), datos)
+
+
+@app.post(ADMIN_EVENTOS + "/{evento_id}/puerta/documento")
+def api_admin_evento_puerta_documento(evento_id: int, request: Request, datos: dict = Body(...)):
+    sid, alcance = _ev_sesion_panel(request)
+    with db.get_session() as s:
+        ev = _ev_del_panel(s, sid, evento_id, alcance)
+        return _ev_ingreso_documento(s, ev, _ev_nombre_panel(s, request), datos)
+
+
+# =====================================================================
+# Afiliado por la app: sesión de trabajador + módulo (acceso = app)
+# =====================================================================
+@app.get(API_EVENTOS_APP)
+def api_app_eventos(request: Request):
+    """Los eventos publicados de su sindicato y su seccional, con sus reservas."""
+    ctx = _ev_app_ctx(request)
+    with db.get_session() as s:
+        nombre, _ = _ev_app_persona(s, ctx)
+        eventos = [_ev_estado(s, e, cuil=ctx["cuil"], nombre=nombre)
+                   for e in db.eventos_para_afiliado(s, ctx["sid"], ctx["seccional_id"])]
+        return JSONResponse({"eventos": eventos}, headers=_SIN_CACHE)
+
+
+@app.get(API_EVENTOS_APP + "/{evento_id}")
+def api_app_evento(evento_id: int, request: Request):
+    ctx = _ev_app_ctx(request)
+    with db.get_session() as s:
+        ev = _ev_app_evento(s, ctx, evento_id, con_finalizados=True)
+        nombre, _ = _ev_app_persona(s, ctx)
+        return JSONResponse(_ev_estado(s, ev, cuil=ctx["cuil"], nombre=nombre), headers=_SIN_CACHE)
+
+
+@app.post(API_EVENTOS_APP + "/{evento_id}/reservar")
+def api_app_evento_reservar(evento_id: int, request: Request, datos: dict = Body(...)):
+    ctx = _ev_app_ctx(request)
+    with db.get_session() as s:
+        ev = _ev_app_evento(s, ctx, evento_id, con_finalizados=True)
+        if ev.estado != "publicado":
+            raise ErrorApp("E-EVENTO-01")
+        nombre, trabajador_id = _ev_app_persona(s, ctx)
+        return _ev_reservar(request, s, ev, lambda: db.fiesta_crear_reserva_app(
+            s, ev, ctx["cuil"], nombre, trabajador_id, datos.get("cantidad")))
+
+
+def _ev_app_reserva(s, ctx: dict, evento_id: int, reserva_id: int, con_finalizados: bool = False):
+    ev = _ev_app_evento(s, ctx, evento_id, con_finalizados)
+    db.fiesta_vencer_pendientes(s, ev.id)
+    r = s.get(db.FiestaReserva, reserva_id)
+    if not r or r.evento_id != ev.id or r.cuil != ctx["cuil"]:
+        raise HTTPException(404, "No existe esa reserva.")
+    return ev, r
+
+
+@app.get(API_EVENTOS_APP + "/{evento_id}/reserva/{reserva_id}")
+def api_app_evento_reserva(evento_id: int, reserva_id: int, request: Request):
+    ctx = _ev_app_ctx(request)
+    with db.get_session() as s:
+        ev, r = _ev_app_reserva(s, ctx, evento_id, reserva_id, con_finalizados=True)
+        return JSONResponse(_ev_reserva_publica(r, ev), headers=_SIN_CACHE)
+
+
+@app.post(API_EVENTOS_APP + "/{evento_id}/reserva/{reserva_id}/anular")
+def api_app_evento_reserva_anular(evento_id: int, reserva_id: int, request: Request):
+    ctx = _ev_app_ctx(request)
+    with db.get_session() as s:
+        _, r = _ev_app_reserva(s, ctx, evento_id, reserva_id)
+        return _ev_anular_propia(s, r)
+
+
+@app.get("/eventos/ver/{evento_id}", response_class=HTMLResponse)
+def eventos_ver_pagina(evento_id: int, request: Request):
+    """La pantalla de reserva del afiliado por la app (sesión de trabajador)."""
+    try:
+        ctx = _ev_app_ctx(request)
+    except HTTPException:
+        return RedirectResponse("/ingresar", status_code=303)
+    with db.get_session() as s:
+        ev = _ev_app_evento(s, ctx, evento_id, con_finalizados=True)
+        nombre, _ = _ev_app_persona(s, ctx)
+        evento = db.fiesta_evento_dict(s, ev)
+        modo = _ev_cobro(s, ev)["modo"]
+        extra = _ev_contexto_pagina(s, ev, {"api": f"{API_EVENTOS_APP}/{ev.id}", "app": True})
+    return templates.TemplateResponse("fiesta_afiliado.html", {
+        "request": request, "hay_evento": True, "evento": evento,
+        "sesion": {"nombre": nombre, "legajo": "", "padron_id": None}, "mp_modo": modo, **extra})
+
+
+# =====================================================================
+# Padrón propio del evento (pública, legajo + DNI)
+# =====================================================================
+@app.get("/eventos/{evento_id}", response_class=HTMLResponse)
+def eventos_padron_pagina(evento_id: int, request: Request):
+    with db.get_session() as s:
+        ev = _ev_publico(s, evento_id, "padron")
+        evento = db.fiesta_evento_dict(s, ev)
+        p = _ev_padron_de_sesion(request, s, ev)
+        sesion = {"nombre": p.nombre, "legajo": p.legajo, "padron_id": p.id} if p else None
+        modo = _ev_cobro(s, ev)["modo"]
+        extra = _ev_contexto_pagina(s, ev, {})
+    return templates.TemplateResponse("fiesta_afiliado.html", {
+        "request": request, "hay_evento": True, "evento": evento, "sesion": sesion,
+        "mp_modo": modo, **extra})
+
+
+@app.post(API_EVENTOS + "/{evento_id}/entrar")
+def api_evento_entrar(evento_id: int, request: Request, datos: dict = Body(...)):
+    """Legajo + DNI: los dos tienen que coincidir con el padrón del evento. El
+    error no dice cuál de los dos está mal."""
+    if _login_bloqueado(request, _intentos_evento):
+        raise ErrorApp("E-REGISTRO-05")
+    with db.get_session() as s:
+        ev = _ev_publico(s, evento_id, "padron")
+        p = db.fiesta_padron_por_credenciales(s, ev.id, str(datos.get("legajo", "")),
+                                              str(datos.get("dni", "")))
+        if not p:
+            _login_fallo(request, _intentos_evento)
+            raise ErrorApp("E-FIESTA-01")
+        _login_ok(request, _intentos_evento)
+        resp = JSONResponse({"ok": True, "nombre": p.nombre})
+        set_cookie_segura(resp, COOKIE_FIESTA, auth.crear_sesion("fiesta", p.id, ev.id, ident=str(p.id)))
+    return resp
+
+
+@app.post(API_EVENTOS + "/{evento_id}/salir")
+def api_evento_salir(evento_id: int):
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(COOKIE_FIESTA)
+    return resp
+
+
+@app.get(API_EVENTOS + "/{evento_id}/estado")
+def api_evento_estado(evento_id: int, request: Request):
+    if not sesion_actual(request, "fiesta"):
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar.")
+    with db.get_session() as s:
+        ev = _ev_publico(s, evento_id, "padron")
+        p = _ev_exigir_padron(request, s, ev)
+        return JSONResponse(_ev_estado(s, ev, padron=p), headers=_SIN_CACHE)
+
+
+@app.post(API_EVENTOS + "/{evento_id}/reservar")
+def api_evento_reservar(evento_id: int, request: Request, datos: dict = Body(...)):
+    if not sesion_actual(request, "fiesta"):
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar.")
+    with db.get_session() as s:
+        ev = _ev_publico(s, evento_id, "padron")
+        p = _ev_exigir_padron(request, s, ev)
+        return _ev_reservar(request, s, ev, lambda: db.fiesta_crear_reserva(
+            s, ev, p, datos.get("cantidad")))
+
+
+def _ev_padron_reserva(request: Request, s, evento_id: int, reserva_id: int):
+    ev = _ev_publico(s, evento_id, "padron")
+    p = _ev_exigir_padron(request, s, ev)
+    db.fiesta_vencer_pendientes(s, ev.id)
+    r = s.get(db.FiestaReserva, reserva_id)
+    if not r or r.padron_id != p.id:
+        raise HTTPException(404, "No existe esa reserva.")
+    return ev, r
+
+
+@app.get(API_EVENTOS + "/{evento_id}/reserva/{reserva_id}")
+def api_evento_reserva(evento_id: int, reserva_id: int, request: Request):
+    if not sesion_actual(request, "fiesta"):
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar.")
+    with db.get_session() as s:
+        ev, r = _ev_padron_reserva(request, s, evento_id, reserva_id)
+        return JSONResponse(_ev_reserva_publica(r, ev), headers=_SIN_CACHE)
+
+
+@app.post(API_EVENTOS + "/{evento_id}/reserva/{reserva_id}/anular")
+def api_evento_reserva_anular(evento_id: int, reserva_id: int, request: Request):
+    if not sesion_actual(request, "fiesta"):
+        raise HTTPException(401, "Tu sesión venció. Volvé a entrar.")
+    with db.get_session() as s:
+        _, r = _ev_padron_reserva(request, s, evento_id, reserva_id)
+        return _ev_anular_propia(s, r)
+
+
+# =====================================================================
+# Comunes: ticket, QR, foto, vuelta de MercadoPago, webhook y simulado
+# =====================================================================
+@app.get("/eventos/entrada/{reserva_id}", response_class=HTMLResponse)
+def eventos_entrada_pagina(reserva_id: int, request: Request, t: str = ""):
+    with db.get_session() as s:
+        try:
+            ev, r = _ev_reserva_propia(request, s, reserva_id, t)
+        except HTTPException:
+            if not t and not sesion_actual(request, "fiesta") and not sesion_actual(request, "trabajador"):
+                return RedirectResponse("/ingresar", status_code=303)
+            raise
+        return _ev_entrada_render(request, s, ev, r, t)
+
+
+@app.get(API_EVENTOS + "/entrada/{reserva_id}/qr")
+def api_evento_entrada_qr(reserva_id: int, request: Request, t: str = ""):
+    """Renovación del QR efímero (10 min): la pantalla lo pide antes de que venza."""
+    with db.get_session() as s:
+        ev, r = _ev_reserva_propia(request, s, reserva_id, t)
+        if r.estado != "pagada":
+            raise ErrorApp("E-FIESTA-09")
+        if not fiesta.ventana_entrada(ev.fecha_hora, ev.horas_antes)[0]:
+            raise ErrorApp("E-FIESTA-06")
+        token = r.token
+    codigo, vence_en = codigo_efimero(token)
+    texto = fiesta.contenido_qr(_base_url(request), token, codigo, "/eventos")
+    return JSONResponse({"svg": qr_svg(texto), "vence_en": vence_en, "url_verificar": texto},
+                        headers=_SIN_CACHE)
+
+
+@app.get("/eventos/e/{token}", response_class=HTMLResponse)
+def eventos_verificar(token: str, request: Request, k: str = ""):
+    """Lo que abre cualquier lector de QR. Sin código, o con uno vencido o
+    falso, no muestra a quién pertenece la entrada."""
+    motivo, reserva, evento, marca = "", None, None, None
+    with db.get_session() as s:
+        r = s.exec(select(db.FiestaReserva).where(db.FiestaReserva.token == token)).first()
+        ev = s.get(db.FiestaEvento, r.evento_id) if r else None
+        if ev is not None and (ev.sindicato_id is None or not _ev_modulo_activo(s, ev.sindicato_id)):
+            r, ev = None, None
+        evento = db.fiesta_evento_dict(s, ev) if ev else None
+        marca = _ev_marca(s, ev) if ev else None
+        if not k or not r or not verificar_codigo_efimero(token, k):
+            motivo = "El código venció o no es válido: pedile a la persona que renueve su pantalla."
+        elif r.estado != "pagada":
+            motivo = "Esta entrada no está vigente."
+        else:
+            reserva = db.fiesta_reserva_dict(r)
+    return templates.TemplateResponse("fiesta_verificar.html", {
+        "request": request, "valido": reserva is not None, "motivo": motivo,
+        "evento": evento, "reserva": reserva, "modulo": True, "marca": marca})
+
+
+@app.get("/eventos/foto/{evento_id}")
+def eventos_foto(evento_id: int, request: Request):
+    """La foto del evento: pública si está publicado o finalizado; un borrador
+    solo la ve el panel del sindicato dueño (la vista previa)."""
+    with db.get_session() as s:
+        ev = s.exec(select(db.FiestaEvento).options(*db._sin_bytes(db.FiestaEvento))
+                    .where(db.FiestaEvento.id == evento_id)).first()
+        if not ev or ev.sindicato_id is None or not _ev_modulo_activo(s, ev.sindicato_id):
+            raise HTTPException(404, "Sin foto")
+        if ev.estado == "borrador":
+            ses = sesion_actual(request, "sindicato")
+            if not ses or ses.get("sid") != ev.sindicato_id:
+                raise HTTPException(404, "Sin foto")
+        if not db.fiesta_tiene_foto(s, ev.id):
+            raise HTTPException(404, "Sin foto")
+        e = s.get(db.FiestaEvento, evento_id)
+        return BinResponse(content=e.foto_datos, media_type=e.foto_mime or "image/webp",
+                           headers={"Cache-Control": "private, max-age=60"})
+
+
+@app.get("/eventos/pago/vuelta")
+def eventos_pago_vuelta(reserva: int = 0, estado: str = ""):
+    """back_url de MercadoPago: la pantalla del afiliado confirma por polling."""
+    destino = "/"
+    if reserva > 0:
+        with db.get_session() as s:
+            r = s.get(db.FiestaReserva, int(reserva))
+            ev = s.get(db.FiestaEvento, r.evento_id) if r else None
+            if r and ev and ev.sindicato_id is not None:
+                destino = f"{_ev_destino_reserva(ev, r)}#reserva-{r.id}"
+    return RedirectResponse(destino, status_code=303)
+
+
+@app.post(API_EVENTOS + "/mp/webhook/{sindicato_id}")
+async def api_eventos_mp_webhook(sindicato_id: int, request: Request):
+    """Aviso de MercadoPago de UN sindicato: la firma se valida con el secreto
+    de ESE sindicato (descifrado acá, nunca devuelto) y el pago se consulta con
+    su token. Un aviso de otro sindicato no puede tocar estas reservas."""
+    _id_valido(sindicato_id, "No existe ese sindicato.")
+    def _credenciales():
+        with db.get_session() as s:
+            return db.eventos_mp_credenciales(s, sindicato_id)
+    c = await run_in_threadpool(_credenciales)
+    return await _ev_webhook(request, c["secreto"], c["token"], sindicato_id)
+
+
+@app.get("/eventos/mp-simulado/{reserva_id}", response_class=HTMLResponse)
+def eventos_mp_simulado_pagina(reserva_id: int, request: Request):
+    _ev_exigir_mock()
+    with db.get_session() as s:
+        ev, r = _ev_reserva_propia(request, s, reserva_id)
+        evento = db.fiesta_evento_dict(s, ev)
+        reserva = {"id": r.id, "numero": fiesta.numero_reserva(r.id), "nombre": r.nombre,
+                   "cantidad": r.cantidad, "importe": r.importe}
+        extra = _ev_contexto_pagina(s, ev, {"api_simulado": f"{API_EVENTOS}/mp-simulado/{r.id}"})
+    return templates.TemplateResponse("fiesta_mp_simulado.html", {
+        "request": request, "evento": evento, "reserva": reserva,
+        "importe_texto": formato_ar.pesos(reserva["importe"]), **extra})
+
+
+@app.post(API_EVENTOS + "/mp-simulado/{reserva_id}")
+def api_eventos_mp_simulado(reserva_id: int, request: Request, datos: dict = Body(...)):
+    """El resultado que 'eligió' la persona en la página simulada, aplicado por
+    el MISMO camino que el webhook. Solo con MP_MOCK=1."""
+    _ev_exigir_mock()
+    with db.get_session() as s:
+        ev, r = _ev_reserva_propia(request, s, reserva_id)
+        return _ev_mock_pagar(s, ev, r, datos.get("resultado", ""))
+
+
+# =====================================================================
+# Operadores de puerta del evento (usuario y clave propios)
+# =====================================================================
+@app.get("/eventos/{evento_id}/puerta", response_class=HTMLResponse)
+def eventos_puerta_pagina(evento_id: int, request: Request):
+    with db.get_session() as s:
+        ev = _ev_puerta_evento(s, evento_id)
+        evento = db.fiesta_evento_dict(s, ev)
+        operador = None
+        ses = sesion_actual(request, "fiesta_op")
+        op = s.get(db.FiestaOperador, int(ses.get("uid") or 0)) if ses else None
+        if op and op.activo and op.evento_id == ev.id:
+            operador = {"usuario": op.usuario, "nombre": op.nombre, "rol": "puerta",
+                        "debe_cambiar_clave": op.debe_cambiar_clave}
+        modo = _ev_cobro(s, ev)["modo"]
+        extra = _ev_contexto_pagina(s, ev, {"puerta": True})
+    return templates.TemplateResponse("fiesta_sindicato.html", {
+        "request": request, "evento": evento, "operador": operador, "mp_modo": modo, **extra})
+
+
+@app.post(API_EVENTOS + "/{evento_id}/puerta/entrar")
+def api_evento_puerta_entrar(evento_id: int, request: Request, datos: dict = Body(...)):
+    if _login_bloqueado(request, _intentos_evento_op):
+        raise ErrorApp("E-REGISTRO-05")
+    with db.get_session() as s:
+        ev = _ev_puerta_evento(s, evento_id)
+        op = db.fiesta_operador_por_usuario(s, ev.id, str(datos.get("usuario", "")))
+        # Con usuario inexistente se verifica igual contra un hash de relleno: el
+        # tiempo de respuesta no revela si el usuario existe.
+        hash_a_probar = op.clave_hash if op else _HASH_RELLENO_FIESTA
+        clave_ok = auth.verificar_clave(str(datos.get("clave", "")).strip(), hash_a_probar)
+        if not op or not op.activo or not clave_ok:
+            _login_fallo(request, _intentos_evento_op)
+            raise ErrorApp("E-FIESTA-10")
+        _login_ok(request, _intentos_evento_op)
+        resp = JSONResponse({"ok": True, "rol": op.rol, "nombre": op.nombre,
+                             "debe_cambiar_clave": op.debe_cambiar_clave})
+        set_cookie_segura(resp, COOKIE_FIESTA_OP,
+                          auth.crear_sesion("fiesta_op", op.id, ev.id, ident=op.usuario))
+    return resp
+
+
+@app.post(API_EVENTOS + "/{evento_id}/puerta/salir")
+def api_evento_puerta_salir(evento_id: int):
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(COOKIE_FIESTA_OP)
+    return resp
+
+
+@app.post(API_EVENTOS + "/{evento_id}/puerta/clave")
+def api_evento_puerta_clave(evento_id: int, request: Request, datos: dict = Body(...)):
+    """Cambio de clave propio (también el primer ingreso con la transitoria)."""
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _ev_puerta_evento(s, evento_id)
+        op = _ev_operador_de_sesion(request, s, ev, pendiente_ok=True)
+        return _ev_clave_propia(s, op, datos)
+
+
+@app.post(API_EVENTOS + "/{evento_id}/puerta/qr")
+def api_evento_puerta_qr(evento_id: int, request: Request, datos: dict = Body(...)):
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _ev_puerta_evento(s, evento_id)
+        op = _ev_operador_de_sesion(request, s, ev)
+        return _ev_ingreso_qr(s, ev, op.usuario, datos)
+
+
+@app.post(API_EVENTOS + "/{evento_id}/puerta/documento")
+def api_evento_puerta_documento(evento_id: int, request: Request, datos: dict = Body(...)):
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _ev_puerta_evento(s, evento_id)
+        op = _ev_operador_de_sesion(request, s, ev)
+        return _ev_ingreso_documento(s, ev, op.usuario, datos)
+
+
+@app.get(API_EVENTOS + "/{evento_id}/puerta/buscar")
+def api_evento_puerta_buscar(evento_id: int, request: Request, q: str = ""):
+    _fiesta_cookie(request, "fiesta_op")
+    with db.get_session() as s:
+        ev = _ev_puerta_evento(s, evento_id)
+        _ev_operador_de_sesion(request, s, ev)
+        return _ev_buscar(s, ev, q)
+
+
+# =====================================================================
+# Plataforma: las credenciales de MercadoPago de cada sindicato (E4, E11)
+# =====================================================================
+def _exigir_plataforma_nominal(request: Request):
+    """Usuario NOMINAL de plataforma: ni el pase de /entornos ni el genérico de
+    transición alcanzan para tocar credenciales de cobro."""
+    exigir_plataforma(request)
+    u = _usuario_plataforma_de_sesion(request)
+    if not u or not u.activo:
+        raise HTTPException(403, "Hace falta un usuario de plataforma con nombre propio.")
+    return u
+
+
+@app.get("/plataforma/sindicato/{sindicato_id}/mercadopago")
+def plataforma_sindicato_mp_estado(sindicato_id: int, request: Request):
+    """Si hay credenciales cargadas, quién las cargó y cuándo. NUNCA el valor."""
+    _exigir_plataforma_nominal(request)
+    _id_valido(sindicato_id, "No existe ese sindicato.")
+    with db.get_session() as s:
+        if not s.get(Sindicato, sindicato_id, options=db._sin_bytes(Sindicato)):
+            raise HTTPException(404, "No existe ese sindicato.")
+        return JSONResponse(db.eventos_mp_estado(s, sindicato_id), headers=_SIN_CACHE)
+
+
+@app.post("/plataforma/sindicato/{sindicato_id}/mercadopago")
+def plataforma_sindicato_mp_guardar(sindicato_id: int, request: Request, datos: dict = Body(...)):
+    """{access_token, webhook_secret} las guarda cifradas (un valor vacío no pisa
+    el que ya estaba); {quitar: true} las borra. Queda en la bitácora de
+    plataforma quién y cuándo, nunca el valor."""
+    usuario = _exigir_plataforma_nominal(request)
+    _id_valido(sindicato_id, "No existe ese sindicato.")
+    ip = _ip_de(request)
+    with db.get_session() as s:
+        if not s.get(Sindicato, sindicato_id, options=db._sin_bytes(Sindicato)):
+            raise HTTPException(404, "No existe ese sindicato.")
+        if datos.get("quitar") is True:
+            pendientes = db.eventos_pendientes_de_pago(s, sindicato_id)
+            if pendientes and datos.get("forzar") is not True:
+                hay = "Hay 1 reserva pendiente" if pendientes == 1 else f"Hay {pendientes} reservas pendientes"
+                raise HTTPException(409, f"{hay} de pago en los eventos de este "
+                                         "sindicato: sin las credenciales no se podría validar su pago. "
+                                         "Lo más seguro es esperar a que se paguen o venzan.")
+            db.eventos_quitar_mp(s, sindicato_id, usuario.usuario)
+            accion = "mp_quitar"
+        else:
+            token = str(datos.get("access_token") or "").strip()
+            secreto = str(datos.get("webhook_secret") or "").strip()
+            if not token and not secreto:
+                raise HTTPException(400, "Falta el access token o el secreto del webhook.")
+            if len(token) > 500 or len(secreto) > 500:
+                raise HTTPException(400, "Alguno de los valores es demasiado largo.")
+            previo = db.eventos_mp_estado(s, sindicato_id)
+            if (previo["token"] or previo["secreto"]) and not previo["legibles"] and not (token and secreto):
+                # Lo guardado no se puede descifrar: cargar una sola quedaría mezclado con algo ilegible.
+                raise HTTPException(400, "Las credenciales guardadas no se pueden leer: cargá las dos de nuevo.")
+            try:
+                db.eventos_guardar_mp(s, sindicato_id, token, secreto, usuario.usuario)
+            except secretos.ErrorSecretos:
+                raise ErrorApp("E-EVENTO-02")
+            accion = "mp_guardar"
+        estado = db.eventos_mp_estado(s, sindicato_id)
+    db.registrar_log_plataforma(accion, usuario.usuario, objetivo=f"sindicato:{sindicato_id}", ip=ip)
+    return JSONResponse({"ok": True, **estado}, headers=_SIN_CACHE)

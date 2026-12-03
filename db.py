@@ -297,6 +297,23 @@ class Sindicato(SQLModel, table=True):
     # convenio de `convenio_fichas` ("cct-18-75"); vacío = ninguno. Lo elige
     # plataforma; nunca se deduce del nombre del sindicato.
     convenio_grilla: str = Field(default="")
+    # Afiliación en línea por delegado (módulo `afiliacion_online`,
+    # PLAN_AFILIACION_ONLINE.md A10, A12, A17). Los edita solo el Super Admin
+    # desde `POST /admin/afiliaciones/configuracion`. Sin porcentaje (> 0) no
+    # se genera el QR: el texto del disclaimer no puede decir «X %».
+    afiliacion_cuota_pct: float = 0
+    afiliacion_disclaimer: str = ""           # vacío = el texto de muestra de afiliacion.py
+    afiliacion_meses_recibo: int = 6          # antigüedad máxima del recibo
+    afiliacion_tope_diario: int = 20          # verificaciones por delegado y por día
+    # ---- MercadoPago del módulo Eventos (PLAN_EVENTOS.md, E4 y E11) ----
+    # Las credenciales con las que el sindicato cobra sus entradas, CIFRADAS
+    # con SECRETOS_CLAVE (secretos.py). Las carga SOLO plataforma, nunca se
+    # devuelven por ninguna ruta y cada cambio queda en LogPlataforma (sin el
+    # valor). Vacío = sin credenciales: solo eventos gratuitos.
+    mp_token_cifrado: str = Field(default="")
+    mp_secreto_cifrado: str = Field(default="")
+    mp_cargado_por: str = Field(default="")
+    mp_cargado_en: str = Field(default="")    # "AAAA-MM-DD HH:MM:SS", hora de Buenos Aires
 
 
 class Seccional(SQLModel, table=True):
@@ -777,6 +794,11 @@ class Trabajador(SQLModel, table=True):
     # pantalla -- y lo que hace que la marca siga estando aunque mañana el
     # vínculo se rompa por una baja.
     es_empleado_sindicato: bool = False
+    # Delegado del sindicato (PLAN_AFILIACION_ONLINE.md, A8): con el módulo
+    # `afiliacion_online` prendido ve la pestaña «Afiliar» de su app y muestra
+    # el QR. Lo tildan el Super Admin y el Admin de Seccional (este, solo en su
+    # seccional) desde Trabajadores.
+    es_delegado: bool = False
     # CUIT del empleador (opcional, lo carga el admin en el alta/edición
     # manual -- NO está en el alta masiva, mismo criterio que seccional_id).
     # Permite dirigir una Notificacion "por empresa" (ver Notificacion).
@@ -859,7 +881,10 @@ NIVELES_FIABILIDAD = {1: "CUIL en el padrón", 2: "mail confirmado",
                       3: "recibo propio verificado", 4: "confirmado por el sindicato"}
 # Qué nivel acredita cada origen (columna `nivel_origen` de las cuentas).
 ORIGENES_NIVEL = {"cuil_padron": 1, "mail_padron": 2, "mail_declarado": 2,
-                  "recibo_propio": 3, "presencial": 4}
+                  "recibo_propio": 3, "presencial": 4,
+                  # Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md, A15):
+                  # identidad verificada y solicitud aceptada por el sindicato.
+                  "afiliacion_online": 4}
 
 
 class CodigoVerificacion(SQLModel, table=True):
@@ -3085,7 +3110,7 @@ _CUENTA_GOOGLE = {"trabajador": ("CuentaTrabajador", "cuil"),
 # Google con un mail de contacto) NO alcanza: el CUIL es público y, con el canal
 # de mail apagado, cualquiera se registra como afiliado con el CUIL de un operador
 # y le cuelga su Gmail. Si SDN decide aflojarlo, es esta tupla.
-SSO_ORIGENES_VALIDOS = ("mail_padron", "recibo_propio", "presencial")
+SSO_ORIGENES_VALIDOS = ("mail_padron", "recibo_propio", "presencial", "afiliacion_online")
 
 
 def _cuil_con_identidad_probada(c) -> bool:
@@ -3517,6 +3542,558 @@ def verificar_codigo(s, codigo_id: int, codigo: str) -> str:
     return "ok"
 
 
+# ---------- Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md) ----------
+# Un delegado muestra un QR, una persona NO afiliada completa el proceso desde su
+# teléfono y la solicitud llega a la bandeja «Afiliaciones» del panel. Las
+# funciones `afil_*` reciben la sesión y NO abren la suya (una sesión por
+# request); ninguna hace commit salvo que lo diga: lo hace quien las llama.
+# Las llamadas a Didit y a la IA se hacen FUERA de una sesión abierta.
+
+class SolicitudAfiliacion(SQLModel, table=True):
+    """Una solicitud de afiliación. Estados: `verificada` (pasó las
+    verificaciones y falta firmar: NO es una solicitud enviada, no se lista y se
+    descarta a las 24 h) → `pendiente` (la persona firmó: espera al sindicato) →
+    `aceptada` / `rechazada`.
+
+    **Antes de aceptarla NO existe ninguna cuenta ni empadronamiento** (A6): lo
+    único que hay es esta fila y sus imágenes. Los datos son los que la persona
+    DECLARÓ (la IA y Didit los controlaron, no los reemplazan). La firma, los
+    datos, lo leído del recibo y el resultado de cada fase quedan para siempre;
+    las imágenes (`SolicitudAfiliacionImagen`) solo mientras está pendiente (A5).
+    `delegado_id` es el id del `Trabajador` delegado, sin clave foránea: una
+    solicitud no tiene que impedir limpiar un padrón."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    sindicato_id: int = Field(foreign_key="sindicato.id", index=True)
+    # La seccional del delegado AL MOMENTO de la solicitud: el alcance del panel
+    # recorta por esto (A19). Quien acepta puede cambiarla (dentro de su alcance).
+    seccional_id: Optional[int] = Field(default=None, foreign_key="seccional.id", index=True)
+    delegado_id: int = Field(default=0, index=True)
+    delegado_cuil: str = ""
+    # Lo que la persona declaró
+    cuil: str = Field(default="", index=True)
+    dni: str = ""
+    nombre: str = ""
+    apellido: str = ""
+    nacimiento: str = ""                   # AAAA-MM-DD
+    genero: str = ""
+    mail: str = ""
+    mail_confirmado: bool = False          # con el canal de mail apagado queda False
+    telefono: str = ""
+    provincia: str = ""
+    localidad: str = ""
+    estado: str = Field(default="verificada", index=True)
+    resultado: str = ""                    # aprobable | revisar
+    fases: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
+    recibo: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    firma_png: Optional[bytes] = Field(default=None)
+    disclaimer_texto: str = ""             # el texto EXACTO que la persona aceptó
+    cuota_pct: float = 0
+    aceptado_en: str = ""                  # cuándo la persona firmó (AAAA-MM-DD HH:MM)
+    creada: str = ""                       # cuándo pasó las verificaciones
+    resuelta_en: str = ""
+    resuelta_por: str = ""
+    motivo: str = ""                       # del rechazo; INTERNO, no viaja a la persona
+    trabajador_id: Optional[int] = Field(default=None)   # el empadronamiento, al aceptar
+    vistas: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))   # A20
+
+
+class SolicitudAfiliacionImagen(SQLModel, table=True):
+    """DNI (frente y dorso), selfie y recibo de una solicitud PENDIENTE, para que
+    quien revisa pueda mirarlas. Se borran al aceptar, al rechazar y a los 30 días
+    (`afil_limpiar`). Pasaron por `imagenes.achicar`; un PDF queda como llegó."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    solicitud_id: int = Field(foreign_key="solicitudafiliacion.id", index=True)
+    tipo: str = ""                         # dni_frente | dni_dorso | selfie | recibo
+    datos: bytes = Field(default=b"")
+    mime: str = ""
+    creada: str = ""
+
+
+class AfiliacionIntento(SQLModel, table=True):
+    """Una verificación que se corrió (o se frenó) para un delegado: sin ningún
+    dato de la persona (A14). Es el contador del tope diario por delegado (A10) y
+    la base para decidir quién paga las verificaciones. `en_curso` cuenta como un
+    intento: se reserva ANTES de gastar."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    sindicato_id: int = Field(foreign_key="sindicato.id", index=True)
+    delegado_id: int = Field(default=0, index=True)
+    creado: str = Field(default="", index=True)
+    resultado: str = ""                    # en_curso | aprobable | revisar | rechazar | error
+    llamadas_pagas: int = 0
+
+
+def afil_ya_afiliado_o_pendiente(s, sindicato_id: int, cuil: str) -> str:
+    """A13: "afiliado" si el CUIL está ACTIVO en el padrón del sindicato,
+    "pendiente" si tiene una solicitud firmada esperando, "" si puede seguir.
+    Se mira ANTES de gastar nada."""
+    t = s.exec(select(Trabajador.id).where(
+        Trabajador.sindicato_id == sindicato_id, Trabajador.cuil == cuil,
+        Trabajador.activo == True)).first()                          # noqa: E712
+    if t:
+        return "afiliado"
+    p = s.exec(select(SolicitudAfiliacion.id).where(
+        SolicitudAfiliacion.sindicato_id == sindicato_id, SolicitudAfiliacion.cuil == cuil,
+        SolicitudAfiliacion.estado == "pendiente")).first()
+    return "pendiente" if p else ""
+
+
+def afil_es_delegado(cuil: str, sindicato_id: int) -> bool:
+    """¿Esta persona tiene el tilde de delegado en este sindicato? La regla con
+    que las pantallas deciden si dibujan la pestaña «Afiliar»; el servidor del
+    QR vuelve a mirar todo por su cuenta (activo, con cuenta y clave, módulo)."""
+    if not cuil or not sindicato_id:
+        return False
+    with get_session() as s:
+        return bool(s.exec(select(Trabajador.id).where(
+            Trabajador.sindicato_id == sindicato_id, Trabajador.cuil == cuil,
+            Trabajador.es_delegado == True)).first())                 # noqa: E712
+
+
+def afil_delegado_por_token(s, token: str):
+    """El `Trabajador` que tiene ese token de credencial, o None."""
+    if not token:
+        return None
+    return s.exec(select(Trabajador).where(Trabajador.token == token)).first()
+
+
+def afil_tiene_clave(s, cuil: str) -> bool:
+    """¿La persona tiene cuenta con clave en la app? Es lo que hace falta para
+    ser delegado. No usa `Trabajador.registrado`, que dice otra cosa («ya estaba
+    en este padrón cuando creó su cuenta», de lo que depende `padron_responde_por`)."""
+    clave = s.exec(select(CuentaTrabajador.clave_hash).where(CuentaTrabajador.cuil == cuil)).first()
+    return bool(clave)
+
+
+def afil_delegado_habilitado(s, delegado_id: int):
+    """El `Trabajador` delegado en condiciones de generar QR y de sostener un
+    pase (delegado, activo y registrado) con el módulo prendido en su sindicato;
+    None si no. La misma pregunta se hace al mostrar el QR, al escanearlo y en
+    cada paso de la persona: si al delegado lo dan de baja, el proceso se corta."""
+    t = s.get(Trabajador, delegado_id) if delegado_id else None
+    if not t or not t.es_delegado or not t.activo or not afil_tiene_clave(s, t.cuil):
+        return None
+    sind = s.get(Sindicato, t.sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind or not sind.activo or "afiliacion_online" not in (sind.modulos_habilitados or []):
+        return None
+    return t
+
+
+def afil_intentos_hoy(s, sindicato_id: int, delegado_id: int) -> int:
+    """Cuántos intentos del delegado cuentan contra el tope de HOY (día de
+    Buenos Aires): los que gastaron o están en curso. Un rechazo local (que no
+    gasta) no cuenta: si no, un pase falso agotaría el cupo de un delegado."""
+    hoy = fechas.hoy_texto()
+    filas = s.exec(select(AfiliacionIntento).where(
+        AfiliacionIntento.sindicato_id == sindicato_id,
+        AfiliacionIntento.delegado_id == delegado_id,
+        AfiliacionIntento.creado.startswith(hoy))).all()
+    return sum(1 for f in filas if f.llamadas_pagas > 0 or f.resultado == "en_curso")
+
+
+def afil_reservar_intento(s, delegado, tope: int) -> int:
+    """Cuenta un intento del delegado ANTES de gastar y devuelve su id; si ya
+    llegó al tope del día levanta E-AFIL-04 sin crear nada. Toma un candado sobre
+    la fila del delegado: dos verificaciones simultáneas no pasan las dos con el
+    último lugar. Hace commit (suelta el candado y deja el intento anotado)."""
+    s.exec(select(Trabajador.id).where(Trabajador.id == delegado.id).with_for_update()).first()
+    if afil_intentos_hoy(s, delegado.sindicato_id, delegado.id) >= tope:
+        s.commit()
+        raise errores.ErrorApp("E-AFIL-04")
+    fila = AfiliacionIntento(sindicato_id=delegado.sindicato_id, delegado_id=delegado.id,
+                             creado=fechas.ahora_texto(), resultado="en_curso")
+    s.add(fila)
+    s.commit()
+    s.refresh(fila)
+    return fila.id
+
+
+def afil_cerrar_intento(s, intento_id: int, resultado: str, llamadas: int) -> None:
+    """Deja el resultado y las llamadas pagas del intento (commit)."""
+    fila = s.get(AfiliacionIntento, intento_id)
+    if fila:
+        fila.resultado = resultado
+        fila.llamadas_pagas = max(0, int(llamadas))
+        s.add(fila)
+        s.commit()
+
+
+def afil_anotar_intento(s, delegado, resultado: str, llamadas: int = 0) -> None:
+    """Anota un intento que no gastó (rechazo local, falta algo): queda para
+    medir, no cuenta contra el tope (commit)."""
+    s.add(AfiliacionIntento(sindicato_id=delegado.sindicato_id, delegado_id=delegado.id,
+                            creado=fechas.ahora_texto(), resultado=resultado,
+                            llamadas_pagas=max(0, int(llamadas))))
+    s.commit()
+
+
+def afil_limpiar(s) -> int:
+    """Limpieza perezosa (al listar la bandeja y al crear una solicitud):
+    1. las imágenes de una solicitud pendiente con más de 30 días de firmada;
+    2. las solicitudes `verificada` con más de 24 h sin firmar, enteras.
+    Devuelve cuántas filas tocó. No hace commit."""
+    ahora = fechas.ahora()
+    corte_fotos = fechas.a_texto(ahora - timedelta(days=30))
+    corte_verificada = fechas.a_texto(ahora - timedelta(hours=24))
+    tocadas = 0
+    viejas = s.exec(select(SolicitudAfiliacion.id).where(
+        SolicitudAfiliacion.estado == "pendiente", SolicitudAfiliacion.aceptado_en != "",
+        SolicitudAfiliacion.aceptado_en < corte_fotos)).all()
+    for sid_ in viejas:
+        for im in s.exec(select(SolicitudAfiliacionImagen).where(
+                SolicitudAfiliacionImagen.solicitud_id == sid_)).all():
+            s.delete(im)
+            tocadas += 1
+    descartar = s.exec(select(SolicitudAfiliacion).where(
+        SolicitudAfiliacion.estado == "verificada", SolicitudAfiliacion.creada < corte_verificada)).all()
+    for sol in descartar:
+        for im in s.exec(select(SolicitudAfiliacionImagen).where(
+                SolicitudAfiliacionImagen.solicitud_id == sol.id)).all():
+            s.delete(im)
+        s.flush()
+        s.delete(sol)
+        tocadas += 1
+    return tocadas
+
+
+def afil_crear_verificada(s, delegado, datos: dict, resultado: str, fases: list, recibo: dict,
+                          imagenes: dict, disclaimer: str = "", cuota_pct: float = 0) -> "SolicitudAfiliacion":
+    """Guarda la solicitud que PASÓ las verificaciones (`aprobable` o `revisar`),
+    todavía sin firma. `imagenes`: {tipo: (bytes, mime)}. Reemplaza a cualquier
+    solicitud `verificada` anterior del mismo CUIL y sindicato (la persona volvió
+    a empezar). Hace limpieza perezosa. No hace commit.
+
+    `disclaimer` y `cuota_pct` son el texto y el porcentaje que la pantalla le va
+    a mostrar a la persona: se congelan ACÁ, no al firmar. Si el sindicato cambia
+    el texto entre que la persona lo lee y firma, queda guardado el que leyó."""
+    afil_limpiar(s)
+    previas = s.exec(select(SolicitudAfiliacion).where(
+        SolicitudAfiliacion.sindicato_id == delegado.sindicato_id,
+        SolicitudAfiliacion.cuil == datos["cuil"], SolicitudAfiliacion.estado == "verificada")).all()
+    for p in previas:
+        for im in s.exec(select(SolicitudAfiliacionImagen).where(
+                SolicitudAfiliacionImagen.solicitud_id == p.id)).all():
+            s.delete(im)
+        s.flush()
+        s.delete(p)
+    s.flush()
+    ahora = fechas.ahora_texto()
+    sol = SolicitudAfiliacion(
+        sindicato_id=delegado.sindicato_id, seccional_id=delegado.seccional_id,
+        delegado_id=delegado.id, delegado_cuil=delegado.cuil,
+        cuil=datos["cuil"], dni=datos["dni"], nombre=datos["nombre"], apellido=datos["apellido"],
+        nacimiento=datos["nacimiento"], genero=datos["genero"], mail=datos["mail"],
+        mail_confirmado=bool(datos.get("mail_confirmado")), telefono=datos.get("telefono", ""),
+        provincia=datos["provincia"], localidad=datos["localidad"],
+        estado="verificada", resultado=resultado, fases=fases, recibo=recibo, creada=ahora,
+        disclaimer_texto=disclaimer or "", cuota_pct=float(cuota_pct or 0))
+    s.add(sol)
+    s.flush()
+    for tipo, (contenido, mime) in imagenes.items():
+        s.add(SolicitudAfiliacionImagen(solicitud_id=sol.id, tipo=tipo, datos=contenido,
+                                        mime=mime, creada=ahora))
+    s.flush()
+    return sol
+
+
+def afil_solicitud_de(s, sindicato_id: int, solicitud_id: int, alcance="todo", bloquear: bool = False):
+    """La solicitud de ESTE sindicato (y dentro del alcance, si se lo pasa), o
+    None. Un id ajeno, inexistente o fuera de alcance es lo mismo: None (la ruta
+    contesta 404). `alcance="todo"` = sin recorte (los pasos de la persona);
+    `None`/set = el alcance de db.alcance_seccional. `verificada` no existe para
+    el panel: solo la ve quien pasa `alcance="todo"`."""
+    q = select(SolicitudAfiliacion).where(SolicitudAfiliacion.id == solicitud_id,
+                                          SolicitudAfiliacion.sindicato_id == sindicato_id)
+    if bloquear:
+        q = q.with_for_update().execution_options(populate_existing=True)
+    sol = s.exec(q).first()
+    if not sol:
+        return None
+    if alcance != "todo":
+        if sol.estado == "verificada" or not en_alcance(alcance, sol.seccional_id):
+            return None
+    return sol
+
+
+def afil_firmar(s, sindicato_id: int, solicitud_id: int, firma: bytes, texto: str = "", pct: float = 0):
+    """La persona firmó y aceptó el texto: `verificada` → `pendiente`, con el
+    texto exacto, el porcentaje y el momento. Toma la fila con candado: una
+    segunda firma (doble toque) no pasa. Levanta E-AFIL-06 si no existe, ya no
+    está en `verificada` o venció. No hace commit.
+
+    El texto que queda es el que se congeló al verificar (el que la persona
+    leyó). `texto` y `pct` solo se usan si la solicitud no lo traía."""
+    sol = afil_solicitud_de(s, sindicato_id, solicitud_id, bloquear=True)
+    ahora = fechas.ahora()
+    vencida = bool(sol) and sol.creada < fechas.a_texto(ahora - timedelta(hours=24))
+    if not sol or sol.estado != "verificada" or vencida:
+        raise errores.ErrorApp("E-AFIL-06")
+    sol.estado = "pendiente"
+    sol.firma_png = firma
+    if not sol.disclaimer_texto:
+        sol.disclaimer_texto = texto or ""
+        sol.cuota_pct = float(pct or 0)
+    if not sol.disclaimer_texto:
+        raise errores.ErrorApp("E-AFIL-12")
+    sol.aceptado_en = fechas.a_texto(ahora)
+    s.add(sol)
+    return sol
+
+
+def afil_lista(s, sindicato_id: int, alcance, estado: str = "", q: str = "",
+               pagina: int = 1, por_pagina: int = 25) -> dict:
+    """La bandeja: de más nueva a más vieja, paginada, con el recorte por
+    seccional EN LA CONSULTA (`alcance`: None = todas, set = esas, vacío =
+    ninguna). Nunca incluye las `verificada`. `q`: nombre, apellido, CUIL o DNI.
+    Hace la limpieza perezosa (sin commit: lo hace la ruta)."""
+    from sqlalchemy import func as f
+    afil_limpiar(s)
+    cond = [SolicitudAfiliacion.sindicato_id == sindicato_id, SolicitudAfiliacion.estado != "verificada"]
+    if alcance is not None:
+        if not alcance:
+            return {"filas": [], "total": 0, "pagina": 1, "paginas": 1, "por_pagina": por_pagina,
+                    "conteos": {e: 0 for e in ("pendiente", "aceptada", "rechazada")}}
+        cond.append(SolicitudAfiliacion.seccional_id.in_(list(alcance)))
+    conteos = {e: 0 for e in ("pendiente", "aceptada", "rechazada")}
+    for est, n in s.exec(select(SolicitudAfiliacion.estado, f.count()).where(*cond)
+                         .group_by(SolicitudAfiliacion.estado)).all():
+        conteos[est] = n
+    if estado in ("pendiente", "aceptada", "rechazada"):
+        cond.append(SolicitudAfiliacion.estado == estado)
+    import afiliacion
+    texto = afiliacion.sin_control(q, 60)
+    if texto:
+        patron = "%" + texto.replace("\\", "").replace("%", "").replace("_", "") + "%"
+        cond.append(or_(SolicitudAfiliacion.nombre.ilike(patron), SolicitudAfiliacion.apellido.ilike(patron),
+                        SolicitudAfiliacion.cuil.startswith(texto), SolicitudAfiliacion.dni.startswith(texto)))
+    total = s.exec(select(f.count()).select_from(SolicitudAfiliacion).where(*cond)).one()
+    por_pagina = max(1, min(int(por_pagina), 100))
+    paginas = max(1, -(-total // por_pagina))
+    pagina = max(1, min(int(pagina), paginas))
+    filas = s.exec(select(SolicitudAfiliacion).options(*_sin_bytes(SolicitudAfiliacion)).where(*cond)
+                   .order_by(SolicitudAfiliacion.id.desc())
+                   .offset((pagina - 1) * por_pagina).limit(por_pagina)).all()
+    secc = {x.id: x.nombre for x in s.exec(select(Seccional).where(Seccional.sindicato_id == sindicato_id)).all()}
+    return {"filas": [{
+        "id": r.id, "nombre": ("%s %s" % (r.nombre, r.apellido)).strip(), "cuil": r.cuil,
+        "estado": r.estado, "resultado": r.resultado, "creada": r.creada, "enviada": r.aceptado_en,
+        "resuelta_en": r.resuelta_en, "seccional": secc.get(r.seccional_id, ""),
+        "seccional_id": r.seccional_id, "mail_confirmado": r.mail_confirmado,
+    } for r in filas], "total": total, "pagina": pagina, "paginas": paginas,
+        "por_pagina": por_pagina, "conteos": conteos}
+
+
+def afil_detalle(s, sol, alcance) -> dict:
+    """El detalle de una solicitud ya traída con `afil_solicitud_de`: datos
+    declarados, resultado paso a paso, lo leído del recibo, el texto aceptado,
+    quién la vio y qué imágenes siguen disponibles. Sin bytes."""
+    from sqlalchemy import func as f
+    imgs = s.exec(select(SolicitudAfiliacionImagen.tipo, SolicitudAfiliacionImagen.mime,
+                         f.octet_length(SolicitudAfiliacionImagen.datos))
+                  .where(SolicitudAfiliacionImagen.solicitud_id == sol.id)).all()
+    firma = s.exec(select(f.coalesce(f.octet_length(SolicitudAfiliacion.firma_png), 0))
+                   .where(SolicitudAfiliacion.id == sol.id)).one()
+    sec = s.get(Seccional, sol.seccional_id) if sol.seccional_id else None
+    delegado = s.get(Trabajador, sol.delegado_id) if sol.delegado_id else None
+    cuenta = (s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == sol.delegado_cuil)).first()
+              if sol.delegado_cuil else None)
+    return {
+        "id": sol.id, "estado": sol.estado, "resultado": sol.resultado,
+        "datos": {"cuil": sol.cuil, "dni": sol.dni, "nombre": sol.nombre, "apellido": sol.apellido,
+                  "nacimiento": sol.nacimiento, "genero": sol.genero, "mail": sol.mail,
+                  "mail_confirmado": sol.mail_confirmado, "telefono": sol.telefono,
+                  "provincia": sol.provincia, "localidad": sol.localidad},
+        "fases": sol.fases or [], "recibo": sol.recibo or {},
+        "disclaimer_texto": sol.disclaimer_texto, "cuota_pct": sol.cuota_pct,
+        "enviada": sol.aceptado_en, "creada": sol.creada, "resuelta_en": sol.resuelta_en,
+        "resuelta_por": sol.resuelta_por, "motivo": sol.motivo,
+        "seccional_id": sol.seccional_id, "seccional": sec.nombre if sec else "",
+        "delegado": {"id": sol.delegado_id, "cuil": sol.delegado_cuil,
+                     "nombre": (cuenta.nombre if cuenta else "") or ""},
+        "delegado_activo": bool(delegado and delegado.activo and delegado.es_delegado),
+        "trabajador_id": sol.trabajador_id, "tiene_firma": bool(firma),
+        "imagenes": [{"tipo": t, "mime": m, "bytes": n} for t, m, n in imgs],
+        "vistas": sol.vistas or [],
+    }
+
+
+def afil_imagen(s, sol, tipo: str, quien: str):
+    """(bytes, mime) de una imagen de una solicitud PENDIENTE, y deja asentado
+    quién la abrió y cuándo (A20). None si no es pendiente o no hay imagen. No
+    hace commit."""
+    if sol.estado != "pendiente" or tipo not in ("dni_frente", "dni_dorso", "selfie", "recibo"):
+        return None
+    im = s.exec(select(SolicitudAfiliacionImagen).where(
+        SolicitudAfiliacionImagen.solicitud_id == sol.id, SolicitudAfiliacionImagen.tipo == tipo)).first()
+    if not im:
+        return None
+    sol.vistas = list(sol.vistas or []) + [{"quien": quien, "cuando": fechas.ahora_texto(), "tipo": tipo}]
+    s.add(sol)
+    return im.datos, im.mime
+
+
+def afil_firma(s, sol):
+    """Los bytes PNG de la firma de una solicitud no verificada, o None."""
+    return sol.firma_png if sol.firma_png and sol.estado != "verificada" else None
+
+
+def _afil_borrar_imagenes(s, solicitud_id: int) -> None:
+    for im in s.exec(select(SolicitudAfiliacionImagen).where(
+            SolicitudAfiliacionImagen.solicitud_id == solicitud_id)).all():
+        s.delete(im)
+
+
+def _afil_seccional_valida(valor) -> int:
+    """El id de seccional que mandó quien acepta: un entero positivo de 32 bits
+    (o su texto en dígitos). Cualquier otra cosa es E-AFIL-10."""
+    if isinstance(valor, bool):
+        raise errores.ErrorApp("E-AFIL-10")
+    if isinstance(valor, float) and valor.is_integer():
+        valor = int(valor)
+    if isinstance(valor, str) and valor.strip().isascii() and valor.strip().isdigit():
+        valor = int(valor.strip())
+    if not isinstance(valor, int) or not 0 < valor <= 2147483647:
+        raise errores.ErrorApp("E-AFIL-10")
+    return valor
+
+
+def afil_aceptar(s, sindicato_id: int, solicitud_id: int, alcance, quien: str,
+                 seccional_id=None) -> dict:
+    """Acepta una solicitud PENDIENTE en una sola transacción (A15): crea o
+    reactiva el empadronamiento con la seccional elegida (la del delegado si no
+    se cambia, dentro del alcance de quien acepta) y `fecha_afiliacion` = hoy;
+    crea la cuenta de la persona con sus datos SOLO si todavía no tenía clave
+    (una cuenta que ya existe no se toca); borra las imágenes. Devuelve
+    {sol, cuenta_existente, trabajador_id}. No hace commit. Levanta
+    E-AFIL-09 si ya no está pendiente."""
+    sol = afil_solicitud_de(s, sindicato_id, solicitud_id, alcance, bloquear=True)
+    if not sol:
+        return {}
+    if sol.estado != "pendiente":
+        raise errores.ErrorApp("E-AFIL-09")
+    if seccional_id is None or seccional_id == "" or seccional_id == 0 and not isinstance(seccional_id, bool):
+        destino = sol.seccional_id
+    else:
+        destino = _afil_seccional_valida(seccional_id)
+    if destino:
+        sec = s.get(Seccional, destino)
+        if not sec or sec.sindicato_id != sindicato_id:
+            raise errores.ErrorApp("E-AFIL-10")
+    if destino != sol.seccional_id and not en_alcance(alcance, destino):
+        raise errores.ErrorApp("E-AFIL-10")
+    hoy = fechas.hoy_texto()
+    t = s.exec(select(Trabajador).where(Trabajador.sindicato_id == sindicato_id,
+                                        Trabajador.cuil == sol.cuil)).first()
+    if t:
+        t.activo = True
+        t.seccional_id = destino or t.seccional_id
+        t.fecha_afiliacion = hoy
+    else:
+        t = Trabajador(sindicato_id=sindicato_id, cuil=sol.cuil, activo=True, registrado=False,
+                       seccional_id=destino or None, fecha_afiliacion=hoy)
+    s.add(t)
+    s.flush()
+    cuenta = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == sol.cuil)).first()
+    existente = bool(cuenta and cuenta.clave_hash)
+    if not existente:
+        domicilio = geo.campos_para_guardar({"provincia": sol.provincia, "localidad": sol.localidad},
+                                            precision="sin_geo")
+        guardar_datos_personales(
+            s, sol.cuil, nombre=("%s %s" % (sol.nombre, sol.apellido)).strip(),
+            domicilio=domicilio, telefono=sol.telefono or None,
+            fecha_nacimiento=sol.nacimiento or None,
+            mail_padron=(sol.mail if sol.mail_confirmado else None),
+            mail=(None if sol.mail_confirmado else (sol.mail or None)), cuenta=cuenta)
+    sol.estado = "aceptada"
+    sol.resuelta_en = fechas.ahora_texto()
+    sol.resuelta_por = quien[:120]
+    sol.trabajador_id = t.id
+    s.add(sol)
+    _afil_borrar_imagenes(s, sol.id)
+    return {"sol": sol, "cuenta_existente": existente, "trabajador_id": t.id}
+
+
+def afil_rechazar(s, sindicato_id: int, solicitud_id: int, alcance, quien: str, motivo: str):
+    """Rechaza una solicitud PENDIENTE: motivo interno, imágenes borradas. None
+    si no existe o está fuera del alcance. E-AFIL-09 si ya no está pendiente.
+    No hace commit."""
+    sol = afil_solicitud_de(s, sindicato_id, solicitud_id, alcance, bloquear=True)
+    if not sol:
+        return None
+    if sol.estado != "pendiente":
+        raise errores.ErrorApp("E-AFIL-09")
+    sol.estado = "rechazada"
+    sol.resuelta_en = fechas.ahora_texto()
+    sol.resuelta_por = quien[:120]
+    sol.motivo = (motivo or "").strip()[:500]
+    s.add(sol)
+    _afil_borrar_imagenes(s, sol.id)
+    return sol
+
+
+def afil_de_delegado(s, delegado) -> list:
+    """A18: lo que el delegado ve de las solicitudes que originó: primer nombre,
+    inicial del apellido, fecha y estado. Sin CUIL, DNI ni mail. Las
+    `verificada` no se muestran (todavía no se enviaron)."""
+    import afiliacion
+    filas = s.exec(select(SolicitudAfiliacion).options(*_sin_bytes(SolicitudAfiliacion)).where(
+        SolicitudAfiliacion.sindicato_id == delegado.sindicato_id,
+        SolicitudAfiliacion.delegado_id == delegado.id,
+        SolicitudAfiliacion.estado != "verificada").order_by(SolicitudAfiliacion.id.desc()).limit(100)).all()
+    return [{"nombre": afiliacion.nombre_corto(r.nombre, r.apellido),
+             "fecha": (r.aceptado_en or r.creada)[:10],
+             "estado": afiliacion.ESTADO_PARA_DELEGADO.get(r.estado, r.estado)} for r in filas]
+
+
+def afil_fijar_clave(s, sindicato_id: int, solicitud_id: int, clave_hash: str):
+    """La persona aceptada elige su clave por el enlace del mail: tiene que ser
+    una solicitud ACEPTADA de ese sindicato cuya cuenta todavía no tiene clave.
+    Fija la clave, marca registrados sus empadronamientos, sube la cuenta a
+    nivel 4 (origen `afiliacion_online`). Devuelve la cuenta, o None si el enlace ya
+    no sirve (reusado, solicitud ajena o sin aceptar). Con candado sobre la
+    cuenta. No hace commit."""
+    sol = s.exec(select(SolicitudAfiliacion).where(
+        SolicitudAfiliacion.id == solicitud_id, SolicitudAfiliacion.sindicato_id == sindicato_id,
+        SolicitudAfiliacion.estado == "aceptada")).first()
+    if not sol:
+        return None
+    cuenta = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == sol.cuil)
+                    .with_for_update().execution_options(populate_existing=True)).first()
+    if not cuenta or cuenta.clave_hash:
+        return None
+    cuenta.clave_hash = clave_hash
+    cuenta.clave_temporal = False
+    subir_nivel(s, cuenta, "afiliacion_online")
+    s.add(cuenta)
+    for t in s.exec(select(Trabajador).where(Trabajador.cuil == sol.cuil)).all():
+        t.registrado = True
+        s.add(t)
+    return cuenta
+
+
+def afil_clave_pendiente(s, sindicato_id: int, solicitud_id: int) -> str:
+    """El nombre del sindicato si el enlace de elegir clave todavía sirve (la
+    solicitud está ACEPTADA y la cuenta de esa persona no tiene clave); "" si
+    no. Solo lee."""
+    sol = s.exec(select(SolicitudAfiliacion).options(*_sin_bytes(SolicitudAfiliacion)).where(
+        SolicitudAfiliacion.id == solicitud_id, SolicitudAfiliacion.sindicato_id == sindicato_id,
+        SolicitudAfiliacion.estado == "aceptada")).first()
+    if not sol:
+        return ""
+    cuenta = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == sol.cuil)).first()
+    if not cuenta or cuenta.clave_hash:
+        return ""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    return sind.nombre if sind else ""
+
+
+def afil_configuracion(s, sindicato_id: int) -> dict:
+    """La configuración del módulo de un sindicato (A17, A12, A10)."""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return {}
+    return {"cuota_pct": sind.afiliacion_cuota_pct or 0, "disclaimer": sind.afiliacion_disclaimer or "",
+            "meses_recibo": sind.afiliacion_meses_recibo or 6,
+            "tope_diario": sind.afiliacion_tope_diario or 20, "nombre": sind.nombre}
 def perfil_empleador(cuit: str, sindicato_id: int) -> Optional[dict]:
     """Datos propios de la empresa para mostrarle su perfil -- mismo criterio
     que perfil_trabajador. Editable desde /api/empresa/perfil (ver
@@ -4577,6 +5154,9 @@ def _fila_padron(t: "Trabajador", c: Optional["CuentaTrabajador"]) -> dict:
         "fecha_afiliacion": t.fecha_afiliacion,
         "seccional_id": t.seccional_id,
         "es_empleado_sindicato": t.es_empleado_sindicato,
+        # El tilde «Delegado» (PLAN_AFILIACION_ONLINE.md A8): puede mostrar el QR
+        # de la afiliación en línea. Se dibuja solo con el módulo prendido.
+        "es_delegado": bool(t.es_delegado),
         "cuit_empleador": t.cuit_empleador,
         # Nivel de fiabilidad de la cuenta (PLAN_REGISTRO.md): solo tiene
         # sentido si la persona ya eligió clave.
@@ -5601,6 +6181,16 @@ def usuarios_del_sindicato(sindicato_id: int, alcance=None) -> list:
                 "efectivos": sorted(permisos_efectivos(u.id)),
             })
         return salida
+
+
+def empadronamiento_activo(cuil: str, sindicato_id: int):
+    """(activo, seccional_id) del empadronamiento de ese CUIL en ESE sindicato.
+    (False, None) si no está empadronado: lo usan las rutas de Eventos, que no
+    atienden a quien el sindicato dio de baja."""
+    with Session(engine) as s:
+        t = s.exec(select(Trabajador).where(
+            Trabajador.cuil == cuil, Trabajador.sindicato_id == sindicato_id)).first()
+        return (bool(t.activo), t.seccional_id) if t else (False, None)
 
 
 def seccional_de_trabajador(cuil: str, sindicato_id: int) -> Optional[int]:
@@ -10063,6 +10653,9 @@ def quien_es_usuario_sindicato(usuario_id: int) -> str:
 # acceso a datos. Toda función RECIBE la sesión: una sesión por request.
 from fastapi import HTTPException
 import fiesta
+import mercadopago
+import secretos
+import ticket_modelos
 
 class FiestaEvento(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -10081,6 +10674,19 @@ class FiestaEvento(SQLModel, table=True):
     creado: str = Field(default_factory=fechas.ahora_con_segundos)
     foto_datos: Optional[bytes] = Field(default=None, sa_column=Column(_LargeBinary, nullable=True))
     foto_mime: str = ""
+    # ---- Módulo Eventos (PLAN_EVENTOS.md, E6): la misma tabla, generalizada.
+    # `sindicato_id` NULL = el evento de la herramienta de /entornos (la Fiesta
+    # SUPARA de siempre, que no cambia). Con valor, es de ese sindicato.
+    sindicato_id: Optional[int] = Field(default=None, foreign_key="sindicato.id", index=True)
+    seccional_id: Optional[int] = Field(default=None, index=True)   # NULL = todo el sindicato (E8)
+    estado: str = Field(default="publicado")  # borrador | publicado | finalizado (E7)
+    acceso: str = Field(default="padron")        # app | padron (E2)
+    filigrana_texto: str = ""             # semilla de la filigrana del ticket (E9)
+    descriptor_cobro: str = ""            # rótulo del resumen de la tarjeta, hasta 22 (E9)
+    descripcion: str = ""
+    creado_por: str = ""
+    modelo_ticket: str = ""               # ticket_modelos; vacío = Gala (E17)
+    ticket_con_foto: bool = True          # E18
 
 
 class FiestaPadron(SQLModel, table=True):
@@ -10120,6 +10726,10 @@ class FiestaReserva(SQLModel, table=True):
     nota: str = ""
     leyenda: str = ""                     # la de la cortesía
     emitida_por: str = ""
+    # Reserva por la app del afiliado (PLAN_EVENTOS.md, E13): la identidad es el
+    # CUIL de la sesión y el tope por afiliado se cuenta por CUIL.
+    cuil: str = Field(default="", index=True)
+    trabajador_id: Optional[int] = None
 
 
 class FiestaIngreso(SQLModel, table=True):
@@ -10159,10 +10769,13 @@ class FiestaAvisoPago(SQLModel, table=True):
 
 
 def fiesta_evento_activo(s: Session) -> Optional[FiestaEvento]:
-    """El evento que muestran las dos apps (la tabla admite varios; se ve el
-    activo más nuevo). Sin los bytes de la foto."""
+    """El evento que muestran las dos apps de la herramienta de /entornos (la
+    tabla admite varios; se ve el activo más nuevo). Sin los bytes de la foto.
+    Solo mira los eventos SIN sindicato: los del módulo Eventos (PLAN_EVENTOS.md)
+    son de cada sindicato y se piden por su id."""
     return s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
-                  .where(FiestaEvento.activo == True)       # noqa: E712
+                  .where(FiestaEvento.activo == True,       # noqa: E712
+                         FiestaEvento.sindicato_id == None)  # noqa: E711
                   .order_by(FiestaEvento.id.desc())).first()
 
 
@@ -10175,13 +10788,23 @@ def fiesta_tiene_foto(s: Session, evento_id: int) -> bool:
 
 def fiesta_evento_dict(s: Session, e: FiestaEvento) -> dict:
     return {"id": e.id, "nombre": e.nombre, "fecha_hora": e.fecha_hora,
-            "fecha_texto": fiesta.fecha_texto(e.fecha_hora), "lugar": e.lugar,
+            "fecha_texto": fiesta.fecha_texto(e.fecha_hora, con_anio=e.sindicato_id is not None), "lugar": e.lugar,
             "direccion": e.direccion or "", "url_mapa": fiesta.url_mapa(e.lugar, e.direccion),
             "leyenda_ticket": e.leyenda_ticket, "precio": e.precio,
             "tope_por_afiliado": e.tope_por_afiliado, "tope_general": e.tope_general,
             "horas_antes": e.horas_antes, "minutos_vencimiento": e.minutos_vencimiento,
             "leyenda_cortesia": e.leyenda_cortesia,
-            "foto": fiesta_tiene_foto(s, e.id)}
+            "foto": fiesta_tiene_foto(s, e.id),
+            # Módulo Eventos (PLAN_EVENTOS.md). Los de la herramienta vieja salen
+            # con sindicato_id None, publicado y acceso por padrón.
+            "sindicato_id": e.sindicato_id, "seccional_id": e.seccional_id,
+            "estado": e.estado, "acceso": e.acceso, "descripcion": e.descripcion or "",
+            "filigrana_texto": e.filigrana_texto or "", "descriptor_cobro": e.descriptor_cobro or "",
+            "gratuito": e.precio <= 0,
+            # El módulo no admite reservar en un evento cuyo día ya pasó (E-EVENTO-01).
+            "pasado": e.sindicato_id is not None and fiesta.dia_pasado(e.fecha_hora),
+            "modelo_ticket": ticket_modelos.normalizar(e.modelo_ticket),
+            "ticket_con_foto": bool(e.ticket_con_foto)}
 
 
 def fiesta_vencer_pendientes(s: Session, evento_id: int, commit: bool = True) -> int:
@@ -10197,53 +10820,97 @@ def fiesta_vencer_pendientes(s: Session, evento_id: int, commit: bool = True) ->
     return r.rowcount or 0
 
 
-def _fiesta_activas(s: Session, evento_id: int, padron_id: int = None) -> list:
+def _fiesta_activas(s: Session, evento_id: int, padron_id: int = None, cuil: str = None) -> list:
     q = select(FiestaReserva.cantidad, FiestaReserva.estado, FiestaReserva.vence).where(
         FiestaReserva.evento_id == evento_id,
         FiestaReserva.estado.in_(("pendiente", "pagada")))
     if padron_id is not None:
         q = q.where(FiestaReserva.padron_id == padron_id)
+    if cuil is not None:
+        q = q.where(FiestaReserva.cuil == cuil)
     return [{"cantidad": c, "estado": est, "vence": v} for c, est, v in s.exec(q).all()]
 
 
-def fiesta_disponibles(s: Session, evento: FiestaEvento, padron_id: int = None) -> int:
+def fiesta_disponibles(s: Session, evento: FiestaEvento, padron_id: int = None,
+                       cuil: str = None) -> int:
     """Lo que queda del tope general (o del tope del afiliado si se pasa su
-    padron_id). Vence primero lo que haya que vencer."""
+    padron_id, o su CUIL en la reserva por la app). Vence primero lo que haya
+    que vencer."""
     fiesta_vencer_pendientes(s, evento.id)
-    if padron_id is None:
+    if padron_id is None and cuil is None:
         return fiesta.disponibles(evento.tope_general, _fiesta_activas(s, evento.id))
-    return fiesta.disponibles_afiliado(evento.tope_por_afiliado, _fiesta_activas(s, evento.id, padron_id))
+    return fiesta.disponibles_afiliado(evento.tope_por_afiliado,
+                                       _fiesta_activas(s, evento.id, padron_id, cuil))
 
 
-def fiesta_crear_reserva(s: Session, evento: FiestaEvento, padron: FiestaPadron,
-                         cantidad: int) -> FiestaReserva:
-    """Cuenta y descuenta en LA MISMA transacción, con el evento bloqueado
+def _fiesta_reservar(s: Session, evento_id: int, precio: int, minutos: int, cantidad,
+                     padron_id: Optional[int], cuil: Optional[str], datos: dict) -> FiestaReserva:
+    """El núcleo de toda reserva de afiliado, por el padrón del evento o por la
+    app. Cuenta y descuenta en LA MISMA transacción, con el evento bloqueado
     (SELECT ... FOR UPDATE): dos personas reservando las últimas entradas a la
-    vez no pueden pasarse del tope. Lanza E-FIESTA-02 (sin cupo general) o
-    E-FIESTA-03 (pasa el tope del afiliado)."""
+    vez no pueden pasarse del tope. El estado del evento se mira ADENTRO del
+    lock (E7). Con precio 0 la reserva nace pagada y sin vencimiento (E5), y
+    sigue sujeta al cupo y al tope. Lanza E-FIESTA-02 / E-FIESTA-03 /
+    E-EVENTO-01."""
     n = fiesta.cantidad_valida(cantidad)
     if not n:
         raise HTTPException(400, "Elegí cuántas entradas querés reservar.")
-    evento_id, precio, minutos = evento.id, evento.precio, evento.minutos_vencimiento
-    padron_id, legajo, dni, nombre = padron.id, padron.legajo, padron.dni, padron.nombre
     s.commit()                            # cierra lo anterior: el lock arranca limpio
     bloqueado = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
                        .where(FiestaEvento.id == evento_id).with_for_update()).one()
+    if bloqueado.estado != "publicado" or (bloqueado.sindicato_id is not None
+                                           and fiesta.dia_pasado(bloqueado.fecha_hora)):
+        s.rollback()
+        raise errores.ErrorApp("E-EVENTO-01")
     fiesta_vencer_pendientes(s, evento_id, commit=False)
     if n > fiesta.disponibles_afiliado(bloqueado.tope_por_afiliado,
-                                       _fiesta_activas(s, evento_id, padron_id)):
+                                       _fiesta_activas(s, evento_id, padron_id, cuil)):
         s.rollback()
         raise errores.ErrorApp("E-FIESTA-03")
     if n > fiesta.disponibles(bloqueado.tope_general, _fiesta_activas(s, evento_id)):
         s.rollback()
         raise errores.ErrorApp("E-FIESTA-02")
-    r = FiestaReserva(evento_id=evento_id, padron_id=padron_id, tipo="afiliado",
-                      legajo=legajo, dni=dni, nombre=nombre,
-                      cantidad=n, importe=precio * n, estado="pendiente",
-                      vence=fiesta.vence_en(minutos), token=fiesta.nuevo_token())
+    precio = bloqueado.precio if bloqueado.precio is not None else precio
+    if precio <= 0:
+        r = FiestaReserva(evento_id=evento_id, padron_id=padron_id, cuil=cuil or "", tipo="afiliado",
+                          cantidad=n, importe=0, estado="pagada", pagada_en=fiesta.sello(),
+                          vence="", token=fiesta.nuevo_token(), **datos)
+    else:
+        if precio * n > fiesta.IMPORTE_MAX:
+            s.rollback()
+            raise HTTPException(400, "El importe de esa reserva es demasiado grande: reservá menos entradas.")
+        r = FiestaReserva(evento_id=evento_id, padron_id=padron_id, cuil=cuil or "", tipo="afiliado",
+                          cantidad=n, importe=precio * n, estado="pendiente",
+                          vence=fiesta.vence_en(bloqueado.minutos_vencimiento or minutos),
+                          token=fiesta.nuevo_token(), **datos)
     s.add(r)
     s.commit()
     s.refresh(r)
+    return r
+
+
+def fiesta_crear_reserva(s: Session, evento: FiestaEvento, padron: FiestaPadron,
+                         cantidad: int) -> FiestaReserva:
+    """Reserva por el padrón del evento (legajo + DNI). Lanza E-FIESTA-02 (sin
+    cupo general) o E-FIESTA-03 (pasa el tope del afiliado)."""
+    evento_id, precio, minutos = evento.id, evento.precio, evento.minutos_vencimiento
+    datos = {"legajo": padron.legajo, "dni": padron.dni, "nombre": padron.nombre}
+    return _fiesta_reservar(s, evento_id, precio, minutos, cantidad, padron.id, None, datos)
+
+
+def fiesta_crear_reserva_app(s: Session, evento: FiestaEvento, cuil: str, nombre: str,
+                             trabajador_id: Optional[int], cantidad: int) -> FiestaReserva:
+    """Reserva por la app del afiliado (E13): la identidad es el CUIL de la
+    sesión, el tope por afiliado se cuenta por CUIL y el nombre es el de la
+    cuenta. Sin legajo ni DNI."""
+    evento_id, precio, minutos = evento.id, evento.precio, evento.minutos_vencimiento
+    r = _fiesta_reservar(s, evento_id, precio, minutos, cantidad, None, cuil,
+                         {"legajo": "", "dni": "", "nombre": nombre or ""})
+    if trabajador_id:
+        r.trabajador_id = trabajador_id
+        s.add(r)
+        s.commit()
+        s.refresh(r)
     return r
 
 
@@ -10258,6 +10925,10 @@ def fiesta_crear_cortesia(s: Session, evento: FiestaEvento, nombre: str, dni: st
     s.commit()
     bloqueado = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
                        .where(FiestaEvento.id == evento_id).with_for_update()).one()
+    if bloqueado.estado != "publicado" or (bloqueado.sindicato_id is not None
+                                           and fiesta.dia_pasado(bloqueado.fecha_hora)):
+        s.rollback()
+        raise errores.ErrorApp("E-EVENTO-01")
     fiesta_vencer_pendientes(s, evento_id, commit=False)
     if n > fiesta.disponibles(bloqueado.tope_general, _fiesta_activas(s, evento_id)):
         s.rollback()
@@ -10405,6 +11076,12 @@ def fiesta_reservas_del_padron(s: Session, evento_id: int, padron_id: int) -> li
         .order_by(FiestaReserva.id.desc())).all())
 
 
+def fiesta_reservas_del_cuil(s: Session, evento_id: int, cuil: str) -> list:
+    return list(s.exec(select(FiestaReserva).where(
+        FiestaReserva.evento_id == evento_id, FiestaReserva.cuil == cuil)
+        .order_by(FiestaReserva.id.desc())).all())
+
+
 def fiesta_listar_reservas(s: Session, evento_id: int, estado: str = "", tipo: str = "",
                            q: str = "", ingreso: str = "todas") -> list:
     fiesta_vencer_pendientes(s, evento_id)
@@ -10417,7 +11094,7 @@ def fiesta_listar_reservas(s: Session, evento_id: int, estado: str = "", tipo: s
         cond.append(FiestaReserva.ingresados > 0)
     elif ingreso == "no":
         cond.append(FiestaReserva.ingresados == 0)
-    q = (q or "").strip()
+    q = fiesta.sin_control(q, 100)
     if q:
         patron = f"%{q}%"
         cond.append(or_(FiestaReserva.nombre.ilike(patron), FiestaReserva.legajo.ilike(patron),
@@ -10427,7 +11104,7 @@ def fiesta_listar_reservas(s: Session, evento_id: int, estado: str = "", tipo: s
 
 def fiesta_buscar_para_puerta(s: Session, evento_id: int, q: str) -> list:
     """Reservas pagadas y cortesías por DNI, legajo o nombre (D8)."""
-    q = (q or "").strip()
+    q = fiesta.sin_control(q, 100)
     if len(q) < 3:
         return []
     patron = f"%{q}%"
@@ -10529,6 +11206,172 @@ def fiesta_hay_admin(s: Session, evento_id: int) -> bool:
     return s.exec(select(FiestaOperador.id).where(
         FiestaOperador.evento_id == evento_id, FiestaOperador.rol == "admin",
         FiestaOperador.activo == True)).first() is not None                             # noqa: E712
+
+
+# ---------------------------------------------------------------------
+# Módulo Eventos (PLAN_EVENTOS.md): la Fiesta generalizada por sindicato
+# ---------------------------------------------------------------------
+# Mismas tablas y mismo motor que la herramienta de /entornos: lo que cambia es
+# que cada evento es de un sindicato (`FiestaEvento.sindicato_id`) y puede ser
+# de una seccional. Toda función recibe la sesión (una por request).
+
+def eventos_mp_credenciales(s: Session, sindicato_id: int) -> dict:
+    """{"token", "secreto"} DESCIFRADOS del sindicato, para uso interno del
+    servidor (crear la preferencia, validar el aviso). Vacíos si no hay o si
+    SECRETOS_CLAVE no sirve. NUNCA sale de una ruta."""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return {"token": "", "secreto": ""}
+    return {"token": secretos.descifrar(sind.mp_token_cifrado),
+            "secreto": secretos.descifrar(sind.mp_secreto_cifrado)}
+
+
+def eventos_mp_modo(s: Session, sindicato_id: int) -> str:
+    """"mock" (MP_MOCK=1, cualquier sindicato, E12), "real" (el sindicato tiene
+    token Y secreto del webhook descifrables) o "apagado". Sin las dos cosas el
+    pago no se podría confirmar, así que no se cobra."""
+    c = eventos_mp_credenciales(s, sindicato_id)
+    return mercadopago.modo(c["token"] if c["secreto"] else "")
+
+
+def eventos_mp_estado(s: Session, sindicato_id: int) -> dict:
+    """Lo único que se puede MOSTRAR de las credenciales: si están, quién las
+    cargó y cuándo. Nunca el valor."""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return {"cargadas": False, "token": False, "secreto": False, "legibles": False, "cargado_por": "",
+                "cargado_en": "", "cifrado_disponible": secretos.disponible(), "modo": "apagado"}
+    tiene_token, tiene_secreto = bool(sind.mp_token_cifrado), bool(sind.mp_secreto_cifrado)
+    # `legibles`: lo guardado se puede descifrar con la SECRETOS_CLAVE de hoy. Falso
+    # con credenciales cargadas es «volvé a cargarlas»: el cobro está apagado.
+    claro = eventos_mp_credenciales(s, sindicato_id)
+    legibles = (tiene_token or tiene_secreto) and (not tiene_token or bool(claro["token"])) \
+        and (not tiene_secreto or bool(claro["secreto"]))
+    return {"cargadas": tiene_token and tiene_secreto, "token": tiene_token, "secreto": tiene_secreto,
+            "legibles": legibles,
+            "cargado_por": sind.mp_cargado_por or "", "cargado_en": sind.mp_cargado_en or "",
+            "cifrado_disponible": secretos.disponible(),
+            "modo": eventos_mp_modo(s, sindicato_id)}
+
+
+def eventos_guardar_mp(s: Session, sindicato_id: int, token: str, secreto: str, quien: str) -> bool:
+    """Guarda (cifradas) las credenciales de MercadoPago del sindicato. Un valor
+    vacío no pisa el que ya estaba. Lanza `secretos.ErrorSecretos` si no hay
+    SECRETOS_CLAVE (falla cerrado: nada queda en claro). False si el sindicato
+    no existe."""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return False
+    token, secreto = (token or "").strip(), (secreto or "").strip()
+    cifrado_token = secretos.cifrar(token) if token else sind.mp_token_cifrado
+    cifrado_secreto = secretos.cifrar(secreto) if secreto else sind.mp_secreto_cifrado
+    sind.mp_token_cifrado, sind.mp_secreto_cifrado = cifrado_token, cifrado_secreto
+    sind.mp_cargado_por, sind.mp_cargado_en = quien, fechas.ahora_con_segundos()
+    s.add(sind)
+    s.commit()
+    return True
+
+
+def eventos_pendientes_de_pago(s: Session, sindicato_id: int) -> int:
+    """Reservas pendientes de pago y todavía vigentes (no vencidas) en los eventos
+    del sindicato: sin las credenciales no se podría validar el aviso de su pago."""
+    from sqlalchemy import func
+    ahora = fiesta.sello()
+    return s.exec(select(func.count()).select_from(FiestaReserva).join(
+        FiestaEvento, FiestaEvento.id == FiestaReserva.evento_id).where(
+        FiestaEvento.sindicato_id == sindicato_id, FiestaReserva.estado == "pendiente",
+        or_(FiestaReserva.vence == "", FiestaReserva.vence >= ahora))).one()
+
+
+def eventos_quitar_mp(s: Session, sindicato_id: int, quien: str) -> bool:
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return False
+    sind.mp_token_cifrado = sind.mp_secreto_cifrado = ""
+    sind.mp_cargado_por, sind.mp_cargado_en = quien, fechas.ahora_con_segundos()
+    s.add(sind)
+    s.commit()
+    return True
+
+
+def evento_de_sindicato(s: Session, sindicato_id: int, evento_id: int, alcance=None):
+    """(evento, propio) o None. None si no existe, es de OTRO sindicato o queda
+    fuera del alcance de quien pide (la ruta contesta 404, nunca 403). Un evento
+    general (sin seccional) lo ve un usuario acotado pero no es suyo para
+    editar (`propio` False, E8). Sin los bytes de la foto."""
+    e = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento)).where(
+        FiestaEvento.id == evento_id, FiestaEvento.sindicato_id == sindicato_id)).first()
+    if not e:
+        return None
+    if alcance is not None and not (e.seccional_id is None or e.seccional_id in alcance):
+        return None
+    return e, (alcance is None or e.seccional_id in alcance)
+
+
+def eventos_del_sindicato(s: Session, sindicato_id: int, alcance=None) -> list:
+    """Los eventos del sindicato, el más nuevo primero, con el recorte de
+    seccional EN LA CONSULTA y la marca `propio` (la ruta no deja editar un
+    general a quien está acotado). `alcance` None = todas; set() = ninguna,
+    pero los generales igual se ven (lectura)."""
+    q = select(FiestaEvento).options(*_sin_bytes(FiestaEvento)).where(
+        FiestaEvento.sindicato_id == sindicato_id)
+    if alcance is not None:
+        q = q.where((FiestaEvento.seccional_id == None) |            # noqa: E711
+                    (FiestaEvento.seccional_id.in_(list(alcance) or [0])))
+    filas = s.exec(q.order_by(FiestaEvento.id.desc())).all()
+    secs = {x.id: x.nombre for x in s.exec(select(Seccional).where(
+        Seccional.sindicato_id == sindicato_id)).all()}
+    salida = []
+    for e in filas:
+        d = fiesta_evento_dict(s, e)
+        d["propio"] = alcance is None or e.seccional_id in alcance
+        d["seccional"] = secs.get(e.seccional_id, "") if e.seccional_id else ""
+        d["contadores"] = fiesta_contadores(s, e)
+        salida.append(d)
+    return salida
+
+
+def _eventos_de_afiliado_q(sindicato_id: int, seccional_id: Optional[int],
+                           con_finalizados: bool = False):
+    estados = ("publicado", "finalizado") if con_finalizados else ("publicado",)
+    q = select(FiestaEvento).options(*_sin_bytes(FiestaEvento)).where(
+        FiestaEvento.sindicato_id == sindicato_id, FiestaEvento.estado.in_(estados),
+        FiestaEvento.acceso == "app")
+    if seccional_id:
+        return q.where((FiestaEvento.seccional_id == None) |         # noqa: E711
+                       (FiestaEvento.seccional_id == seccional_id))
+    # Un afiliado sin seccional ve solo los generales.
+    return q.where(FiestaEvento.seccional_id == None)                # noqa: E711
+
+
+def eventos_para_afiliado(s: Session, sindicato_id: int, seccional_id: Optional[int]) -> list:
+    """Los eventos que un afiliado ve en la app: publicados, de su sindicato, con
+    acceso «por la app» y de su seccional o generales (E8)."""
+    return list(s.exec(_eventos_de_afiliado_q(sindicato_id, seccional_id)
+                       .order_by(FiestaEvento.fecha_hora, FiestaEvento.id)).all())
+
+
+def evento_para_afiliado(s: Session, sindicato_id: int, seccional_id: Optional[int],
+                         evento_id: int, con_finalizados: bool = False) -> Optional[FiestaEvento]:
+    """Con `con_finalizados` también el evento terminado: se sigue viendo (con sus
+    entradas), pero no se ofrece en la lista ni admite reservas."""
+    return s.exec(_eventos_de_afiliado_q(sindicato_id, seccional_id, con_finalizados)
+                  .where(FiestaEvento.id == evento_id)).first()
+
+
+def eventos_borrar_del_sindicato(s: Session, sindicato_id: int) -> None:
+    """Borra los eventos del sindicato y todo lo que cuelga de ellos (padrón,
+    reservas, ingresos, operadores, avisos de pago). Sin commit: lo cierra
+    quien llama, en la misma transacción que borra el sindicato."""
+    ids = list(s.exec(select(FiestaEvento.id).where(FiestaEvento.sindicato_id == sindicato_id)).all())
+    if not ids:
+        return
+    rids = list(s.exec(select(FiestaReserva.id).where(FiestaReserva.evento_id.in_(ids))).all())
+    if rids:
+        s.exec(text("DELETE FROM fiestaingreso WHERE reserva_id = ANY(:r)").bindparams(r=rids))
+    for modelo in (FiestaReserva, FiestaPadron, FiestaOperador, FiestaAvisoPago):
+        s.exec(text(f"DELETE FROM {modelo.__tablename__} WHERE evento_id = ANY(:e)").bindparams(e=ids))
+    s.exec(text("DELETE FROM fiestaevento WHERE id = ANY(:e)").bindparams(e=ids))
 
 
 # =====================================================================

@@ -1,0 +1,91 @@
+/* Ticket 114 · Aluminio (XSD: aluminio). Audio danés de lujo: negro anodizado, una placa de aluminio
+   cepillado con brillo donde va el código, tipografía finísima (Hanken Grotesk 300) y un champaña
+   #d6be94 que es la única luz. Con foto, va en blanco y negro a sangre con velo negro (el texto es
+   siempre claro sobre negro). */
+@font-face { font-family: "Hanken Grotesk"; src: url("/static/fonts/hanken-grotesk.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+[data-ticket="aluminio"] {
+  --f-noche: #0c0c0d; --f-texto: #f2f2f0; --f-texto-suave: #aeb0b4;
+  --f-oro: #d6be94; --f-oro-claro: #d6be94; --f-oro-oscuro: #d6be94; --f-tinta: #0c0c0d;
+  --f-vidrio: #161618; --f-filo: #2b2c2f; --f-linea: #2b2c2f;
+  --f-display: "Hanken Grotesk", system-ui, sans-serif; --f-texto-fuente: "Hanken Grotesk", system-ui, sans-serif; --f-mono: "Hanken Grotesk", system-ui, sans-serif;
+  --f-radio: 22px; --f-radio-chico: 999px; --f-sombra: none;
+}
+[data-ticket="aluminio"] .f-fondo { background: radial-gradient(70% 38% at 50% 0, #1c1c1f, #0c0c0d 70%); }
+[data-ticket="aluminio"] .f-bokeh, [data-ticket="aluminio"] .f-grano { display: none; }
+[data-ticket="aluminio"] .te-volver { color: #aeb0b4; }
+[data-ticket="aluminio"] .te-volver:hover { color: #d6be94; }
+[data-ticket="aluminio"] .f-tarjeta { background: #161618; border: 1px solid #2b2c2f; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-ticket="aluminio"] .f-tarjeta.f-oro { border-color: #d6be94; box-shadow: none; }
+[data-ticket="aluminio"] .f-tarjeta h2 { color: #d6be94; font-weight: 500; letter-spacing: .18em; }
+[data-ticket="aluminio"] .f-titulo { font: 300 clamp(26px, 7vw, 34px)/1.1 "Hanken Grotesk", sans-serif; letter-spacing: -.01em; color: #f2f2f0; }
+[data-ticket="aluminio"] .f-sub { font: 300 15.5px/1.5 "Hanken Grotesk", sans-serif; color: #aeb0b4; }
+[data-ticket="aluminio"] .f-btn { background: #d6be94; color: #0c0c0d; border: 0; font: 500 14px/1 "Hanken Grotesk", sans-serif; letter-spacing: .04em; box-shadow: none; }
+[data-ticket="aluminio"] .f-btn.f-sec { background: transparent; color: #f2f2f0; box-shadow: inset 0 0 0 1px #4a4b50; }
+[data-ticket="aluminio"] .f-aviso { background: #161618; color: #f2f2f0; border: 1px solid #2b2c2f; }
+
+[data-ticket="aluminio"] .te-sombra { filter: drop-shadow(0 20px 26px rgba(0, 0, 0, .7)); }
+[data-ticket="aluminio"] .te-ticket {
+  --te-radio: 26px; --ojal: 0px;
+  --te-tinta: #f2f2f0; --te-suave: #c4c6ca; --te-rotulo: #aeb0b4; --te-acento: #d6be94; --te-ok: #d6be94; --te-perf: #4a4b50;
+  --te-f-tit: "Hanken Grotesk", system-ui, sans-serif; --te-f-txt: "Hanken Grotesk", system-ui, sans-serif;
+  --te-f-ser: "Hanken Grotesk", system-ui, sans-serif; --te-f-mono: "Hanken Grotesk", system-ui, sans-serif;
+  background: #0c0c0d; border: 1px solid #2b2c2f; -webkit-mask: none; mask: none;
+}
+[data-ticket="aluminio"] .te-ticket::before { content: none; }
+[data-ticket="aluminio"] .te-ticket::after { content: ""; inset: 0; z-index: 4; pointer-events: none; background: linear-gradient(105deg, transparent 40%, rgba(214, 190, 148, .16) 50%, transparent 60%); translate: -120% 0; animation: te-brillo 2200ms var(--ease-mueve) 600ms forwards; }
+[data-ticket="aluminio"] .te-fondo { display: none; }
+
+[data-ticket="aluminio"] .te-cuerpo { background: radial-gradient(90% 60% at 20% 0, #1d1d20, #0c0c0d 75%); padding: 24px 26px 26px; }
+[data-ticket="aluminio"][data-foto="si"] .te-cuerpo { background: none; }
+[data-ticket="aluminio"][data-foto="si"] .te-foto { display: block; background: #0c0c0d; }
+[data-ticket="aluminio"] .te-foto img { filter: grayscale(1) contrast(1.1) brightness(.78); }
+[data-ticket="aluminio"] .te-foto::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(12, 12, 13, .8), rgba(12, 12, 13, .66) 40%, rgba(12, 12, 13, .92)); }
+/* la perilla torneada: un anillo champaña con la marca de nivel */
+[data-ticket="aluminio"] .te-deco { display: block; position: absolute; z-index: 1; right: calc(var(--stub) + 22px); top: 70px; width: 64px; height: 64px; pointer-events: none; }
+[data-ticket="aluminio"] .te-deco i { position: absolute; display: block; }
+[data-ticket="aluminio"] .te-deco i:nth-child(1) { inset: 0; border-radius: 50%; background: conic-gradient(from 25deg, #3a3a3d, #8a8c90 22%, #2c2c2f 47%, #7d7f83 73%, #3a3a3d); box-shadow: 0 0 0 1px #4a4b50; opacity: .8; }
+[data-ticket="aluminio"] .te-deco i:nth-child(2) { inset: 8px; border-radius: 50%; background: #0c0c0d; }
+[data-ticket="aluminio"] .te-deco i:nth-child(3) { left: 30px; top: 5px; width: 4px; height: 18px; border-radius: 2px; background: #d6be94; transform-origin: 2px 27px; rotate: 35deg; }
+
+[data-ticket="aluminio"] .te-logo { padding: 6px 12px; border-radius: 999px; background: #77797f; box-shadow: 0 0 0 1px #d6be94; }
+[data-ticket="aluminio"] .te-logo img { height: 32px; opacity: 1; }
+[data-ticket="aluminio"] .te-num { font: 400 11.5px/1 "Hanken Grotesk", sans-serif; letter-spacing: .24em; color: #d6be94; }
+[data-ticket="aluminio"] .te-evento { margin: 44px 0 12px; max-width: 80%; font: 300 clamp(30px, 8.2vw, 40px)/1.08 "Hanken Grotesk", sans-serif; letter-spacing: -.01em; color: #f2f2f0; }
+[data-ticket="aluminio"] .te-cuando { font: 300 15px/1.45 "Hanken Grotesk", sans-serif; font-style: normal; color: #c4c6ca; }
+[data-ticket="aluminio"] .te-cuando b { font-weight: 500; color: #d6be94; letter-spacing: .02em; }
+[data-ticket="aluminio"] .te-dir { font: 300 13px/1.35 "Hanken Grotesk", sans-serif; font-style: normal; color: #c4c6ca; }
+[data-ticket="aluminio"] .te-dir .f-pin { color: #d6be94; }
+[data-ticket="aluminio"] .te-hilo { background: linear-gradient(90deg, #d6be94, rgba(214, 190, 148, 0) 80%); height: 1px; margin: 20px 0 16px; }
+[data-ticket="aluminio"] .te-nombre-r { font: 400 10.5px/1 "Hanken Grotesk", sans-serif; letter-spacing: .24em; color: #aeb0b4; }
+[data-ticket="aluminio"] .te-nombre { font: 400 clamp(20px, 5.2vw, 25px)/1.2 "Hanken Grotesk", sans-serif; color: #f2f2f0; margin-bottom: 16px; }
+[data-ticket="aluminio"] .te-admite { margin-top: auto; align-self: flex-start; padding: 8px 16px; border-radius: 999px; border: 1px solid #d6be94; color: #d6be94; font: 500 12px/1 "Hanken Grotesk", sans-serif; letter-spacing: .22em; }
+[data-ticket="aluminio"] .te-banda { margin: 12px 0 0; padding: 10px 14px; border-radius: 999px; background: #d6be94; color: #0c0c0d; font: 600 12px/1.2 "Hanken Grotesk", sans-serif; letter-spacing: .24em; }
+
+/* la placa de aluminio cepillado */
+[data-ticket="aluminio"] .te-talon { margin: 10px 10px 10px 0; border-radius: 18px; border: 0; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .22) 0 1px, rgba(0, 0, 0, .035) 1px 2px), linear-gradient(135deg, #f3f3f3, #b9bbbe 30%, #ececec 55%, #aeb0b3 80%, #f3f3f3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 -1px 0 rgba(0, 0, 0, .25); color: #141415; }
+[data-ticket="aluminio"] .te-qr { border-radius: 10px; box-shadow: 0 0 0 1px #141415; }
+[data-ticket="aluminio"] .te-aro { font: 500 11.5px/1 "Hanken Grotesk", sans-serif; letter-spacing: .02em; color: #141415; }
+[data-ticket="aluminio"] .te-aro .pista { stroke: rgba(20, 20, 21, .22); stroke-width: 2; }
+[data-ticket="aluminio"] .te-aro .avance { stroke: #72562a; stroke-width: 2.4; }
+[data-ticket="aluminio"] .te-aviso-qr { color: #2e2f33; }
+[data-ticket="aluminio"] .te-lacre svg { color: #72562a; }
+[data-ticket="aluminio"] .te-lacre b { font: 500 16px/1.2 "Hanken Grotesk", sans-serif; letter-spacing: .02em; color: #141415; }
+[data-ticket="aluminio"] .te-lacre span { color: #2e2f33; }
+[data-ticket="aluminio"] .te-sello { border: 1px solid #d6be94; border-radius: 14px; background: rgba(12, 12, 13, .9); color: #d6be94; rotate: -6deg; }
+[data-ticket="aluminio"] .te-sello b { font: 300 clamp(28px, 7vw, 38px)/1 "Hanken Grotesk", sans-serif; letter-spacing: .14em; }
+[data-ticket="aluminio"] .te-sello span { font: 400 12px/1.3 "Hanken Grotesk", sans-serif; }
+
+@container te (max-width: 720px) {
+  [data-ticket="aluminio"] .te-talon { margin: 0 10px 10px 10px; }
+  [data-ticket="aluminio"] .te-deco { right: 22px; top: 56px; }
+  [data-ticket="aluminio"] .te-evento { max-width: 70%; }
+}
+@keyframes te-alu-gira { from { rotate: -40deg; } }
+@keyframes te-alu-sube { from { opacity: 0; translate: 0 12px; } }
+[data-ticket="aluminio"] .te-deco i:nth-child(3) { animation: te-alu-gira var(--mov-lento) var(--ease-entrada) 300ms backwards; }
+[data-ticket="aluminio"] .te-evento { animation: te-alu-sube var(--mov-lento) var(--ease-entrada) 120ms backwards; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ticket="aluminio"] .te-deco i:nth-child(3), [data-ticket="aluminio"] .te-evento, [data-ticket="aluminio"] .te-ticket::after { animation: none; }
+}

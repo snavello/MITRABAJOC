@@ -698,6 +698,8 @@ PUERTAS = {
     "admin_empleador_alta", "plataforma_alta_sindicato", "plataforma_editar_sindicato",
     "plataforma_alta_usuario", "plataforma_completar_guardar", "trabajador_registro",
     "empresa_registro", "trabajador_registro_iniciar", "empresa_registro_iniciar",
+    # Afiliación en línea por delegado: el CUIL nace en la solicitud.
+    "api_afiliarme_verificar", "api_afiliarme_datos",
 }
 # Rutas que REFERENCIAN un número que ya existe: se busca tal cual, SIN verificador.
 REFERENCIAS = {
@@ -718,7 +720,8 @@ REFERENCIAS = {
 # de plataforma ("jperez").
 NO_ES_NUMERO = {"plataforma_usuarios_crear"}
 
-LLAMAN_AL_VERIFICADOR = {"_cuil_mal", "_cuit_mal", "_cuit_empresa_mal"}
+# `_afil_validar_declaracion` es el paso común de la afiliación en línea (datos y verificar): llama a `_cuil_mal`.
+LLAMAN_AL_VERIFICADOR = {"_cuil_mal", "_cuit_mal", "_cuit_empresa_mal", "_afil_validar_declaracion"}
 
 
 def _rutas_post_de_main():
@@ -831,9 +834,11 @@ def test_toda_plantilla_con_data_cuit_carga_cuit_js_con_sello():
             con_marca.append(p.name)
             assert re.search(r"""<script src="/static/cuit\.js\?v=\{\{ sello_static\('cuit\.js'\) \}\}"></script>""",
                              texto), f"{p.name} marca inputs con data-cuit y no carga cuit.js con sello"
-    # las pantallas de las puertas de alta
+    # las pantallas de las puertas de alta (`afiliarme.html` es la de la
+    # afiliación en línea: ahí también nace un CUIL)
     assert set(con_marca) == {"admin.html", "plataforma.html", "plataforma_completar.html",
-                              "trabajador_login.html", "empresa_login.html"}, con_marca
+                              "trabajador_login.html", "empresa_login.html",
+                              "afiliarme.html"}, con_marca
     print("OK  test_toda_plantilla_con_data_cuit_carga_cuit_js_con_sello")
 
 
@@ -1058,6 +1063,7 @@ ESCRITURAS_DE_IDENTIDAD = {
     "db.asegurar_cuenta": "derivado: la persona de un empadronamiento o de un registro ya validados",
     "db._mover_clave_a_la_cuenta": "derivado: el CUIL del usuario del panel que se está dando de alta, validado en su puerta",
     "db.guardar_suscripcion_push": "derivado: el CUIL de la sesión firmada",
+    "db.afil_aceptar": "derivado: el CUIL de una solicitud que ya pasó el verificador en api_afiliarme_verificar",
 }
 _MODELOS_DE_IDENTIDAD = {"Trabajador", "CuentaTrabajador", "UsuarioSindicato", "UsuarioPlataforma",
                          "Empleador", "CuentaEmpleador", "Sindicato", "Concepto"}

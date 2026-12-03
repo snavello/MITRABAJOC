@@ -1,0 +1,31 @@
+/* ============================================================
+   Modelo NOTICIERO — Afiliar (pestaña de /app, solo delegados)
+   ------------------------------------------------------------
+   La estructura está en static/afiliar_app.css; acá van la paleta, las
+   letras y las formas del modelo: un diario. Papel marfil, tinta índigo y un
+   coral que es relleno o filete, nunca texto. Los colores salen de las
+   variables --nt-* de noticiero-app.css: no se define ningún color nuevo
+   (los tres de estado son fijos y vienen de la hoja común). Esta hoja se
+   carga DESPUÉS de noticiero-app.css. Todo selector empieza con
+   html[data-tema="noticiero"].
+   ============================================================ */
+
+html[data-tema="noticiero"] #tp-afiliar {
+  --af-fuente: var(--nt-f-txt); --af-titulo: var(--nt-f-tit);
+  --af-radio: 2px; --af-radio-ctl: 2px;
+  --af-sup: var(--nt-carta); --af-tinta: var(--nt-tinta); --af-mute: var(--nt-tinta-2);
+  --af-linea: var(--nt-linea);
+  --af-suave: var(--nt-hoja); --af-nota: var(--nt-hoja);
+  --af-sel: var(--nt-coral);
+}
+/* tarjetas: papel con filete de tinta arriba, como las de /app */
+html[data-tema="noticiero"] #tp-afiliar .af-tarjeta { border-top: 3px solid var(--nt-indigo); box-shadow: inset 0 0 0 1px var(--nt-linea); }
+html[data-tema="noticiero"] #tp-afiliar .af-kicker { font-family: var(--nt-f-cond); font-size: 13px; font-weight: 700; letter-spacing: 1.2px; color: var(--nt-tinta-2); }
+/* el QR va sobre blanco puro aunque el papel sea marfil: es lo que lee la cámara */
+html[data-tema="noticiero"] #tp-afiliar .af-qr { background: #fff; box-shadow: inset 0 0 0 1.5px var(--nt-linea-2); }
+html[data-tema="noticiero"] #tp-afiliar .af-barra { border-radius: 2px; background: var(--nt-hoja); box-shadow: inset 0 0 0 1px var(--nt-linea-2); }
+html[data-tema="noticiero"] #tp-afiliar .af-barra > span { border-radius: 0; }
+html[data-tema="noticiero"] #tp-afiliar .af-chip { border-radius: 2px; font-family: var(--nt-f-txt); font-stretch: 108%; text-transform: uppercase; letter-spacing: .9px; font-size: 11px; }
+html[data-tema="noticiero"] #tp-afiliar .af-fila-nom { font-family: var(--nt-f-cond); font-size: 17px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
+html[data-tema="noticiero"] #tp-afiliar .af-vence,
+html[data-tema="noticiero"] #tp-afiliar .af-fila-fec { font-feature-settings: "tnum" 1; }

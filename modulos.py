@@ -42,6 +42,13 @@ MODULOS = {
     # (PLAN_CONVENIO_ESCALAS.md, D42). Opt-in, fuera de MODULOS_INICIALES; el
     # convenio que ve cada sindicato lo asigna plataforma (Sindicato.convenio_grilla).
     "grilla_convenio": "Grilla salarial y convenio",
+    # Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md, A1). Opt-in,
+    # fuera de MODULOS_INICIALES: el delegado muestra un QR, la persona completa
+    # el proceso y la solicitud llega a la bandeja «Afiliaciones» del panel.
+    "afiliacion_online": "Afiliación en línea",
+    # Eventos (PLAN_EVENTOS.md, E1): entradas con QR, cobro por MercadoPago o
+    # gratuitas, y control de acceso. Opt-in, fuera de MODULOS_INICIALES.
+    "eventos": "Eventos",
 }
 
 # Lo que existe HOY, para dar de alta un sindicato nuevo con todo tildado

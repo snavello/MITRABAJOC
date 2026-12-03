@@ -8,6 +8,23 @@
   var ROL = body.dataset.rol || '';
   var MP_MODO = body.dataset.mpModo || 'apagado';
   var $ = function (id) { return document.getElementById(id); };
+  // Eventos (módulo): las mismas pantallas leen sus rutas del prefijo de ESE evento
+  // (`data-api`). Sin `data-modulo` es la herramienta vieja y todo sigue como siempre.
+  var MODULO = body.dataset.modulo === '1';
+  var PANEL = body.dataset.panel === '1';      // dentro de /admin: sin ingreso propio
+  var M = body.dataset.api || '';
+  var PUEDE_EDITAR = true;                      // un evento general, para un admin local, es de solo lectura
+  // El código sigue escribiendo las rutas de la herramienta vieja (prefijo B); en el módulo
+  // se reescriben: la puerta cuelga de /puerta/ y lo demás, del prefijo del evento.
+  function rutaDe(url) {
+    if (!MODULO || url.indexOf(B) !== 0) return url;
+    var p = url.slice(B.length);
+    if (/^ingreso\/qr/.test(p)) return M + '/puerta/qr';
+    if (/^ingreso\/documento/.test(p)) return M + '/puerta/documento';
+    if (/^buscar/.test(p)) return M + '/puerta/' + p;
+    if (!PANEL && /^(entrar|salir|clave)$/.test(p)) return M + '/puerta/' + p;
+    return M + '/' + p;
+  }
 
   // ---------- utilidades ----------
   function miles(n) { return window.NumAR && NumAR.miles ? NumAR.miles(n) : String(n); }
@@ -52,7 +69,7 @@
     else if (opc.form) { init.method = 'POST'; init.body = opc.form; }
     else if (init.method === 'POST') { init.headers['Content-Type'] = 'application/json'; init.body = '{}'; }
     var r;
-    try { r = await fetch(url, init); } catch (_) { throw errorServidor(0); }
+    try { r = await fetch(rutaDe(url), init); } catch (_) { throw errorServidor(0); }
     var data = null, hayJson = true;
     try { data = await r.json(); } catch (_) { hayJson = false; }
     if (r.status === 401 && !opc.sin401) { location.reload(); throw errorServidor(401); }
@@ -140,13 +157,30 @@
   };
   function activar(nombre) {
     if (!document.querySelector('.fs-tab[data-tab="' + nombre + '"]')) nombre = tabs[0].dataset.tab;
-    tabs.forEach(function (t) { t.setAttribute('aria-selected', t.dataset.tab === nombre ? 'true' : 'false'); });
+    tabs.forEach(function (t) {
+      var sel = t.dataset.tab === nombre;
+      t.setAttribute('aria-selected', sel ? 'true' : 'false');
+      t.setAttribute('tabindex', sel ? '0' : '-1');      // tabindex itinerante: flechas, Inicio y Fin
+    });
     document.querySelectorAll('.fs-panel').forEach(function (p) { p.hidden = p.dataset.panel !== nombre; });
     if (nombre !== 'puerta') detenerCamara();
     try { history.replaceState(null, '', '#' + nombre); } catch (_) {}
     (cargadores[nombre] || function () {})();
   }
   tabs.forEach(function (t) { t.addEventListener('click', function () { activar(t.dataset.tab); }); });
+  $('tabs').addEventListener('keydown', function (ev) {
+    var i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    var n = tabs.length, j = -1;
+    if (ev.key === 'ArrowRight') j = (i + 1) % n;
+    else if (ev.key === 'ArrowLeft') j = (i - 1 + n) % n;
+    else if (ev.key === 'Home') j = 0;
+    else if (ev.key === 'End') j = n - 1;
+    if (j < 0) return;
+    ev.preventDefault();
+    activar(tabs[j].dataset.tab);
+    tabs[j].focus();
+  });
   // La pestaña inicial se activa al final del script (necesita todo ya definido).
   setTimeout(function () { activar(location.hash.slice(1) || tabs[0].dataset.tab); }, 0);
   document.addEventListener('visibilitychange', function () {
@@ -166,6 +200,8 @@
         ['Ya ingresaron', c.ingresadas], ['Recaudado', pesos(c.recaudado)],
         ['Cortesías', c.cortesias], ['Vencidas', c.vencidas]
       ];
+      // Un evento por la app no tiene padrón propio: esa ficha no dice nada.
+      if (MODULO && document.body.dataset.acceso !== 'padron') fichas.shift();
       vaciar(caja);
       fichas.forEach(function (f) {
         var v = typeof f[1] === 'string' ? f[1] : miles(f[1] || 0);
@@ -187,7 +223,7 @@
   async function cargarReservas() {
     if (!filtros) return;
     var qs = consultaFiltros();
-    $('btn-csv').setAttribute('href', '/fiesta/sindicato/reservas.csv' + (qs ? '?' + qs : ''));
+    $('btn-csv').setAttribute('href', (MODULO ? M + '/reservas.csv' : '/fiesta/sindicato/reservas.csv') + (qs ? '?' + qs : ''));
     var tb = document.querySelector('#tabla-reservas tbody');
     try {
       var d = await pedirJson(B + 'reservas' + (qs ? '?' + qs : ''));
@@ -224,9 +260,9 @@
     var acc = el('td', { class: 'acc' });
     var url = r.url_entrada || ('/fiesta/entrada/' + r.id + (r.token && r.tipo === 'cortesia' ? '?t=' + encodeURIComponent(r.token) : ''));
     if (r.estado === 'pagada') acc.appendChild(el('a', { class: 'fs-btn fs-btn-mini', href: url, target: '_blank', rel: 'noopener', text: 'Ver entrada' }));
-    acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini', text: 'Nota', on: { click: function () { editarNota(r); } } }));
+    acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini fs-escribe', text: 'Nota', on: { click: function () { editarNota(r); } } }));
     if (r.estado === 'pendiente' || (r.tipo === 'cortesia' && r.estado === 'pagada')) {
-      acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini peligro', text: 'Anular', on: { click: function () { anularReserva(r); } } }));
+      acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini peligro fs-escribe', text: 'Anular', on: { click: function () { anularReserva(r); } } }));
     }
     tr.appendChild(acc);
     return tr;
@@ -322,11 +358,11 @@
     var token = '', k = '';
     try {
       var u = new URL(texto, location.origin);
-      var m = u.pathname.match(/\/fiesta\/e\/([^/?#]+)/);
+      var m = u.pathname.match(/\/(?:fiesta|eventos)\/e\/([^/?#]+)/);
       if (m) { token = decodeURIComponent(m[1]); k = u.searchParams.get('k') || ''; }
     } catch (_) {}
     if (!token) {
-      var m2 = texto.match(/\/fiesta\/e\/([A-Za-z0-9_-]+)/), k2 = texto.match(/[?&]k=([^&#\s]+)/);
+      var m2 = texto.match(/\/(?:fiesta|eventos)\/e\/([A-Za-z0-9_-]+)/), k2 = texto.match(/[?&]k=([^&#\s]+)/);
       if (m2) { token = m2[1]; k = k2 ? decodeURIComponent(k2[1]) : ''; }
     }
     return token && k ? { token: token, k: k } : null;
@@ -338,7 +374,7 @@
     memoria = { texto: texto, t: ahora };
     ocupado = true;
     var qr = parsearQr(texto);
-    if (!qr) return resultado('mal', 'No es una entrada', '', 'Ese código no es de esta fiesta.');
+    if (!qr) return resultado('mal', 'No es una entrada', '', MODULO ? 'Ese código no es de este evento.' : 'Ese código no es de esta fiesta.');
     if ($('chk-elegir').checked) return preguntarCantidad(qr);
     await enviarQr(qr, undefined);
   }
@@ -356,6 +392,8 @@
       return resultado('mal', 'Ya ingresó todo', nom, det);
     }
     if (cod === 'E-FIESTA-07') return resultado('mal', 'Código vencido', '', 'Que la persona renueve la pantalla de su entrada.');
+    if (cod === 'E-EVENTO-04') return resultado('mal', 'Entrada anulada', '', 'Esta entrada fue anulada y no permite el ingreso.');
+    if (cod === 'E-EVENTO-05') return resultado('mal', 'Reserva vencida', '', 'Esta reserva venció sin pagarse y no permite el ingreso.');
     if (cod === 'E-FIESTA-09') return resultado('mal', 'Reserva sin pagar', '', 'Esta entrada todavía no está paga.');
     if (e.status === 404) return resultado('mal', 'No existe', '', 'Ese código no corresponde a ninguna entrada.');
     resultado('mal', 'No se pudo registrar', '', textoError(e));
@@ -430,6 +468,12 @@
     $('res-menos').hidden = false; $('cant-valor').textContent = String(cant);
     $('res-cerrar').textContent = 'Cancelar';
   }
+  // Al destildar «Elegir cuántas pasan» se olvida la cantidad: cada escaneo nuevo vuelve a
+  // registrar a todas las que faltan.
+  $('chk-elegir').addEventListener('change', function () {
+    cant = 1; pendienteQr = null;
+    if (!this.checked && $('res').classList.contains('pregunta')) cerrarResultado();
+  });
   $('cant-menos').addEventListener('click', function () { cant = Math.max(1, cant - 1); $('cant-valor').textContent = cant; });
   $('cant-mas').addEventListener('click', function () { cant = Math.min(maxCant, cant + 1); $('cant-valor').textContent = cant; });
   $('btn-registrar-menos').addEventListener('click', async function () {
@@ -521,7 +565,7 @@
         tr.appendChild(celda('Mail', p.mail || '—'));
         tr.appendChild(celda('Estado', pildora(p.activo ? 'activo' : 'inactivo', p.activo ? 'ok' : '')));
         var acc = el('td', { class: 'acc' });
-        acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini', text: p.activo ? 'Desactivar' : 'Activar', on: { click: async function () {
+        acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini fs-escribe', text: p.activo ? 'Desactivar' : 'Activar', on: { click: async function () {
           try { await pedirJson(B + 'padron/' + p.id + '/activo', { json: { activo: !p.activo } }); cargarPadron(); }
           catch (e) { toast(textoError(e)); }
         } } }));
@@ -632,23 +676,30 @@
       });
       pintarFoto(!!ev.foto);
       if (d.mp_modo) { MP_MODO = d.mp_modo; MP_FALTAN = d.mp_faltantes || []; pintarMp(); }
+      if (MODULO) cfgModulo(d, ev);
     } catch (e) { mostrar($('config-msg'), textoError(e), true); }
   }
   $('form-config').addEventListener('submit', async function (ev) {
     ev.preventDefault();
     var f = ev.target, b = f.querySelector('button'), d = formDatos(f);
     ['precio', 'tope_por_afiliado', 'tope_general', 'horas_antes', 'minutos_vencimiento'].forEach(function (k) { d[k] = Number(d[k]); });
+    if (MODULO && !puedeGeneral) delete d.seccional_id;   // solo el administrador general mueve un evento de seccional
     enviando(b, true);
-    try { await pedirJson(B + 'configuracion', { json: d }); mostrar($('config-msg'), 'Guardado.', false); }
+    try {
+      var r = await pedirJson(B + 'configuracion', { json: d });
+      mostrar($('config-msg'), 'Guardado.', false);
+      if (MODULO && r && r.evento) { cfgActual = r.evento; selectorActualizar(r.evento); cargarBarra(); }
+    }
     catch (e) { mostrar($('config-msg'), textoError(e), true); }
     enviando(b, false);
   });
   function pintarFoto(hay) {
     var v = $('foto-vista');
-    v.style.backgroundImage = hay && eventoId ? 'url("/fiesta/foto/' + eventoId + '?v=' + Date.now() + '")' : '';
+    v.style.backgroundImage = hay && eventoId ? 'url("' + (MODULO ? '/eventos/foto/' : '/fiesta/foto/') + eventoId + '?v=' + Date.now() + '")' : '';
     v.classList.toggle('con-foto', !!hay);
     $('foto-vacia').hidden = !!hay;
     $('btn-foto-quitar').hidden = !hay;
+    if (MODULO && selector) selector.actualizar({ hayFoto: !!hay });
   }
   $('foto-archivo').addEventListener('change', async function () {
     var a = this.files[0]; if (!a) return;
@@ -667,6 +718,15 @@
     var m = MP_MODO, p = $('mp-pildora'), t = $('mp-texto');
     p.className = 'fs-pildora ' + (m === 'real' ? 'ok' : (m === 'mock' ? 'aviso' : 'mal'));
     p.textContent = m === 'real' ? 'Cobro real activo' : (m === 'mock' ? 'Modo simulado' : 'Cobro apagado');
+    if (MODULO) {
+      // Sin variables de entorno a la vista: las credenciales las carga Colm3na, por sindicato.
+      t.textContent = m === 'real'
+        ? 'MercadoPago está configurado: los pagos van directo a la cuenta del sindicato. El sindicato no maneja la plata.'
+        : (m === 'mock'
+          ? 'Cobro simulado, para probar: los pagos se aprueban a mano en una página de prueba y no se cobra nada.'
+          : 'El sindicato todavía no tiene cargadas sus credenciales de MercadoPago (las carga Colm3na). Mientras tanto se pueden publicar eventos gratuitos, pero no con precio.');
+      return;
+    }
     t.textContent = m === 'real'
       ? 'MercadoPago está configurado: los pagos van directo a la cuenta del sindicato. El sindicato no maneja la plata.'
       : (m === 'mock'
@@ -687,11 +747,11 @@
         tr.appendChild(celda('Rol', o.rol === 'admin' ? 'Administración' : 'Puerta'));
         tr.appendChild(celda('Estado', pildora(o.activo ? 'activo' : 'inactivo', o.activo ? 'ok' : '')));
         var acc = el('td', { class: 'acc' });
-        acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini', text: o.activo ? 'Desactivar' : 'Activar', on: { click: async function () {
+        acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini fs-escribe', text: o.activo ? 'Desactivar' : 'Activar', on: { click: async function () {
           try { await pedirJson(B + 'operador/' + o.id + '/activo', { json: { activo: !o.activo } }); cargarOperadores(); }
           catch (e) { mostrar($('op-msg'), textoError(e), true); }
         } } }));
-        acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini', text: 'Restablecer clave', on: { click: async function () {
+        acc.appendChild(el('button', { type: 'button', class: 'fs-btn fs-btn-mini fs-escribe', text: 'Restablecer clave', on: { click: async function () {
           if (!confirm('¿Restablecer la clave de ' + o.nombre + '? Se muestra una sola vez.')) return;
           try {
             var r = await pedirJson(B + 'operador/' + o.id + '/restablecer', { method: 'POST' });
@@ -711,4 +771,133 @@
     catch (e) { mostrar($('op-msg'), textoError(e), true); }
     enviando(b, false);
   });
+
+  // =====================================================================
+  // Eventos (módulo): lo que suma a esta pantalla. Nada de esto corre en la
+  // herramienta vieja (/fiesta/sindicato).
+  // =====================================================================
+  var selector = null, cfgActual = null, puedeGeneral = false;
+  var NUMEROS_CFG = ['precio', 'tope_por_afiliado', 'tope_general', 'horas_antes', 'minutos_vencimiento'];
+  var CAMPOS_MOD = ['descripcion', 'acceso', 'descriptor_cobro', 'filigrana_texto'];
+
+  function payloadDe(ev) {
+    var d = {};
+    CAMPOS_CFG.concat(CAMPOS_MOD).forEach(function (c) { d[c] = ev[c] == null ? '' : ev[c]; });
+    d.fecha_hora = String(d.fecha_hora).slice(0, 16);
+    NUMEROS_CFG.forEach(function (k) { d[k] = Number(d[k]); });
+    if (puedeGeneral) d.seccional_id = ev.seccional_id == null ? '' : ev.seccional_id;
+    return d;
+  }
+  function opcionesSelector(d, ev) {
+    var marca = body.dataset.marcaNombre || '';
+    return {
+      modelos: d.modelos_ticket || [], modelo: d.modelo_ticket || 'gala', conFoto: !!d.ticket_con_foto,
+      hayFoto: !!ev.foto, fotoUrl: '/eventos/foto/' + ev.id + '?v=' + Date.now(),
+      logoUrl: body.dataset.marcaLogo || '', logoAlt: marca,
+      evento: { nombre: ev.nombre, fecha_texto: ev.fecha_texto, lugar: ev.lugar, direccion: ev.direccion },
+      filigranaTexto: ev.filigrana_texto || marca.toUpperCase()
+    };
+  }
+  function selectorActualizar(ev) {
+    if (!selector) return;
+    var marca = body.dataset.marcaNombre || '';
+    selector.actualizar({ evento: { nombre: ev.nombre, fecha_texto: ev.fecha_texto, lugar: ev.lugar, direccion: ev.direccion },
+                          filigranaTexto: ev.filigrana_texto || marca.toUpperCase() });
+  }
+  async function cfgModulo(d, ev) {
+    cfgActual = ev;
+    var f = $('form-config');
+    CAMPOS_MOD.forEach(function (c) { if (f[c]) f[c].value = ev[c] == null ? '' : ev[c]; });
+    if (PANEL) {                                         // las seccionales a las que puede mover el evento
+      try {
+        var l = await pedirJson('/admin/eventos/lista');
+        puedeGeneral = !!l.puede_general;
+        var sel = $('cfg-seccional');
+        while (sel.options.length > 1) sel.remove(1);
+        (l.seccionales || []).forEach(function (s) { sel.appendChild(el('option', { value: String(s.id), text: s.nombre })); });
+        sel.value = ev.seccional_id == null ? '' : String(ev.seccional_id);
+        sel.closest('label').hidden = !puedeGeneral;
+      } catch (_) { /* queda como está */ }
+    }
+    var hay = $('bloque-ticket') && window.TicketSelector;
+    if (hay) {
+      var op = opcionesSelector(d, ev);
+      if (!selector) {
+        selector = TicketSelector.montar($('bloque-ticket').querySelector('[data-ts]'), op);
+      } else selector.actualizar(op);
+    }
+  }
+  var bt = $('btn-ticket-guardar');
+  if (bt) bt.addEventListener('click', async function () {
+    if (!selector || !cfgActual) return;
+    var v = selector.valor(), d = payloadDe(cfgActual);
+    d.modelo_ticket = v.modelo; d.ticket_con_foto = !!v.conFoto;
+    enviando(bt, true); mostrar($('ticket-msg'), '');
+    try {
+      var r = await pedirJson(B + 'configuracion', { json: d });
+      if (r && r.evento) cfgActual = r.evento;
+      mostrar($('ticket-msg'), 'Modelo guardado: es el que van a ver quienes saquen su entrada.', false);
+    } catch (e) { mostrar($('ticket-msg'), textoError(e), true); }
+    enviando(bt, false);
+  });
+
+  // --- estado del evento: publicar, volver a borrador, finalizar ---
+  var ESTADOS = { borrador: ['Borrador', 'aviso'], publicado: ['Publicado', 'ok'], finalizado: ['Finalizado', ''] };
+  var COBROS = { real: ['Cobro real activo', 'ok'], mock: ['Cobro simulado (prueba)', 'aviso'], apagado: ['Cobro apagado', 'mal'] };
+  var PASOS = {
+    borrador: [['Publicar', 'publicado', 'fs-btn-oro', 'Publicar el evento: desde ese momento se puede reservar.'],],
+    publicado: [['Volver a borrador', 'borrador', 'fs-btn-sec', 'El evento deja de verse y de recibir reservas. Solo se puede si no tiene reservas pendientes ni pagadas.'],
+                ['Finalizar', 'finalizado', 'fs-btn-sec', 'Finalizar el evento: se sigue viendo pero ya no recibe reservas ni cortesías. No se puede deshacer.']],
+    finalizado: []
+  };
+  function leyendaEstado(ev, modo) {
+    if (ev.estado === 'borrador') {
+      return (Number(ev.precio) > 0 && modo === 'apagado')
+        ? 'Solo lo ves vos. Tiene precio y el cobro está apagado: no se puede publicar hasta que Colm3na cargue las credenciales de MercadoPago.'
+        : 'Solo lo ves vos. Publicalo cuando esté listo y se puede reservar.';
+    }
+    if (ev.estado === 'publicado') return Number(ev.precio) > 0 ? 'Se puede reservar y pagar.' : 'Es gratuito: la reserva queda confirmada al instante.';
+    return 'Terminó: se sigue viendo, pero ya no recibe reservas ni cortesías.';
+  }
+  async function cargarBarra() {
+    var barra = $('barra-estado'); if (!MODULO || !barra) return;
+    try {
+      var d = await pedirJson(B + 'resumen'), ev = d.evento || {};
+      PUEDE_EDITAR = d.puede_editar !== false;
+      if (d.mp_modo) MP_MODO = d.mp_modo;
+      body.dataset.estado = ev.estado || '';
+      body.classList.toggle('fs-lectura', !PUEDE_EDITAR);
+      document.querySelectorAll('[data-escritura]').forEach(function (n) {
+        n.querySelectorAll('input, select, textarea, button').forEach(function (c) { c.disabled = !PUEDE_EDITAR; });
+        if (n.matches('input, button')) n.disabled = !PUEDE_EDITAR;
+      });
+      var pe = ESTADOS[ev.estado] || [ev.estado, ''];
+      var p = $('estado-pildora'); p.className = 'fs-pildora ' + pe[1]; p.textContent = pe[0];
+      var pc = COBROS[MP_MODO] || COBROS.apagado, c = $('cobro-pildora'); c.className = 'fs-pildora ' + pc[1]; c.textContent = pc[0];
+      $('estado-texto').textContent = leyendaEstado(ev, MP_MODO);
+      $('solo-lectura').hidden = PUEDE_EDITAR;
+      var acc = $('estado-acciones'); vaciar(acc);
+      if (PUEDE_EDITAR) (PASOS[ev.estado] || []).forEach(function (paso) {
+        acc.appendChild(el('button', { type: 'button', class: 'fs-btn ' + paso[2], text: paso[0], on: { click: function () { cambiarEstado(paso); } } }));
+      });
+      var enl = $('enlace-evento'), usa = ev.acceso === 'padron' && ev.estado !== 'borrador';
+      enl.hidden = !usa;
+      if (usa) $('enlace-url').value = location.origin + '/eventos/' + ev.id;
+      pintarMp();
+    } catch (e) { mostrar($('estado-error'), textoError(e), true); }
+  }
+  async function cambiarEstado(paso) {
+    if (!confirm(paso[3] + '\n\n¿Seguimos?')) return;
+    mostrar($('estado-error'), '');
+    try { await pedirJson(M + '/estado', { json: { estado: paso[1] } }); toast('Estado: ' + (ESTADOS[paso[1]] || [paso[1]])[0]); }
+    catch (e) { mostrar($('estado-error'), textoError(e), true); }
+    cargarBarra();
+  }
+  var bce = $('btn-copiar-evento');
+  if (bce) bce.addEventListener('click', async function () {
+    var u = $('enlace-url').value;
+    try { await navigator.clipboard.writeText(u); toast('Enlace copiado'); }
+    catch (_) { $('enlace-url').select(); toast('Seleccionado: copialo con el menú'); }
+  });
+  if (MODULO) cargarBarra();
 })();

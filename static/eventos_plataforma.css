@@ -1,0 +1,13 @@
+/* Bloque «MercadoPago de Eventos» de la ficha del sindicato. */
+.evmp { margin-top: 18px; }
+.evmp[hidden], .evmp [hidden] { display: none !important; }
+.evmp-modo, .evmp-estado { margin: 0 0 12px; font-size: 14px; line-height: 1.45; }
+.evmp-estado { padding: 10px 12px; border-radius: 8px; background: #f1f1ee; }
+.evmp-estado.si { background: #e6f2ea; color: #1d5a35; }
+.evmp-estado.no { background: #fbf2e3; color: #6a3f06; }
+.evmp-copiar { display: flex; gap: 8px; align-items: center; }
+.evmp-copiar input { flex: 1; min-width: 0; font-size: 13px; }
+.evmp-error { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: #fbeceb; color: #8a1f17; font-size: 14px; }
+.evmp-acc { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.evmp-ok { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: #e7f4ec; color: #1b6a3d; font-size: 14px; }
+.evmp-ok[hidden] { display: none; }

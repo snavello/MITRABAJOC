@@ -12053,3 +12053,172 @@ tolera el lector de PDF); cualquier otra cosa levanta `FormatoNoAdmitido`.
   como foto. `test_formato_lectura_qa.py` (revisión independiente) cruza unos 45 archivos de
   otros tipos con tres tipos declarados y los tres modos, por cada ruta de lectura, y exige
   que lo que recibe un modelo sea siempre JPG, PNG o WEBP con su tipo real.
+
+## Afiliación en línea por delegado (2026-12-03, Trabajador 0.65.01, Admin 0.82.01, Plataforma 0.93.01)
+
+Pedido de SDN: llevar a la app lo que la herramienta «Afiliación en línea, prueba» de
+`/entornos` simulaba. Plan en `PLAN_AFILIACION_ONLINE.md` (A1 a A22), contrato en
+`docs/afiliacion/API.md`. Módulo opt-in `afiliacion_online`, apagado por defecto. La
+herramienta de prueba queda como estaba y sigue sin guardar nada.
+
+**Tres actores, tres pantallas.**
+
+- **El sindicato marca delegados** en Trabajadores (`Trabajador.es_delegado`, menú «Más» de
+  la fila, `POST /admin/trabajador/delegado`). El Admin de Seccional, solo en la suya. Para
+  que la marca sirva el delegado tiene que estar activo y tener cuenta con clave
+  (`db.afil_es_delegado`).
+- **El delegado** ve en `/app` la pestaña «Afiliar» y su acceso en la portada
+  (`static/afiliar_app.js`, una hoja por modelo en `static/temas/<modelo>-afiliar.css`). Ahí
+  genera un **QR que vence a los 10 minutos** (`GET /api/app/afiliar/qr`): el contenido es
+  `/afiliarme/{token}?k=<código efímero>`, con `qr.codigo_efimero` sobre `"afiliar:" + token`,
+  así el QR de la credencial no sirve para afiliar ni el de afiliar para la credencial. Ve su
+  tope del día y la lista de lo que inició, con el primer nombre y la inicial, sin CUIL.
+- **Quien quiere afiliarse** escanea el QR. `GET /afiliarme/{token}` valida el código, deja
+  un pase firmado de 60 minutos (`auth.firmar_paso`) y redirige a `/afiliarme`: el enlace del
+  QR no queda en la barra. Todo el recorrido es esa página (`templates/afiliarme.html`,
+  `static/afiliarme.js`): datos, mail con código de 6 dígitos si hay canal, DNI frente y
+  dorso, selfie, recibo, verificación, el texto de aceptación con la cuota del sindicato y la
+  firma con el dedo.
+- **El sindicato acepta**: la solicitud llega a la pestaña «Afiliaciones» del panel (sección
+  de permiso `afiliaciones`, grupo Padrón; `templates/_admin_afiliaciones.html`,
+  `static/afiliaciones_admin.js`). Aceptar empadrona, crea la cuenta y manda el mail con el
+  enlace para elegir la clave (`/afiliarme/clave`, 7 días, se puede reenviar). La cuenta nace
+  nivel 4, origen `afiliacion_online`: la aceptó el sindicato con la identidad verificada.
+
+**La verificación va de lo barato a lo caro y corta apenas algo rechaza** (`POST
+/api/afiliarme/verificar`): datos locales (CUIL con módulo 11, DNI contenido en el CUIL) →
+recibo con el mismo extractor y el mismo enmascarado de `/api/leer` (CUIL del recibo igual al
+declarado, antigüedad dentro del tope) → los cuatro pasos de `identidad.py` (documento,
+prueba de vida, cara contra el retrato, RENAPER). Las reglas puras viven en `afiliacion.py`.
+Las llamadas a la IA y a Didit se hacen sin una conexión de la base tomada.
+
+**Qué se guarda y hasta cuándo.** `SolicitudAfiliacion` guarda los datos, el resultado de la
+verificación, las fotos y la firma, y **el texto exacto que la persona aceptó** (con la cuota
+de ese día). Las fotos viven hasta que el sindicato resuelve o 30 días, lo que pase primero
+(la limpieza corre al arrancar y al abrir la pestaña del delegado). De un rechazo automático
+no se guarda nada de la persona: solo `AfiliacionIntento`, que es además el contador del
+tope diario del delegado. Cada apertura de una foto desde el panel queda registrada.
+Migración `c1d3e5f7a9b2`, idempotente como todas las posteriores a la Mesa (Pruebas puede
+recibir un clonado con la marca de Alembic más vieja y volver a correrlas). Errores
+`E-AFIL-01` a `E-AFIL-15`.
+
+**Lo que encontró el QA independiente de servidor y se corrigió antes de fusionar.** Los
+topes (por delegado y día, por CUIL y hora, por IP) se anotaban después de gastar, así que
+varios pedidos en paralelo pasaban todos: ahora se anotan antes. Un texto con caracteres de
+control o invisibles llegaba hasta la base: todo lo que entra se sanea (`fiesta.limpiar`,
+que `afiliacion.py` reexporta). Un archivo se tomaba por el tipo que declaraba el navegador:
+ahora se reconoce por su contenido antes de cualquier verificación. Sin cuota cargada se
+podía llegar a la firma con un texto sin número: ahora no hay QR ni firma (`E-AFIL-12`).
+«Ya tiene cuenta» pasó a significar «con clave»: una fila de persona creada por el padrón
+de otro sindicato, sin clave, no frena la afiliación ni conserva datos viejos. Un delegado
+dado de baja o sin clave dejó de poder generar el QR. Borrar una seccional deja sus
+solicitudes sin seccional en vez de fallar. Tests: `test_afiliacion_online.py`, `_rutas`,
+`_qa` y `_pantallas`.
+
+**Lo que encontró el QA independiente de pantallas y se corrigió.** Aceptar una afiliación
+era un solo clic: ahora pide un segundo paso dentro del modal, que dice qué va a pasar y que
+no se puede deshacer, y después avisa a qué mail salió el enlace. El modal no manejaba el
+foco: entra al abrir, Tab no sale y al cerrar vuelve al botón que lo abrió. Los datos del
+primer paso se validaban recién al final, con las fotos ya sacadas: hay una ruta nueva,
+`POST /api/afiliarme/datos`, que valida sin gastar ni guardar nada con la misma función que
+`/verificar` (`main._afil_validar_declaracion`), incluido «ya estás afiliado»; pide el pase y
+cuenta para el freno por IP. Se podía guardar un texto de aceptación sin el marcador
+`{porcentaje}`: ahora se rechaza. Nombre, apellido, teléfono y mail tienen tope de largo y lo
+que se pasa se rechaza en vez de truncarse. **Edad mínima de 16 años** (`afiliacion.EDAD_MINIMA`,
+la que fija el art. 13 de la Ley 23.551; a confirmar por Legales junto con el texto): menos
+que eso se rechaza en los chequeos locales, antes de cualquier gasto. Atrás del navegador
+vuelve al paso anterior en vez de sacar de la página, salir con datos cargados avisa, y
+recargar después de enviar muestra la pantalla final. `/afiliarme/clave` da sus propios
+mensajes en castellano. Los porcentajes van en formato argentino («1,5 %»). Tests:
+`test_afiliacion_online_pantallas_qa.py`.
+
+**Lo que queda.** El texto de aceptación es de muestra: lo revisa Legales. Falta probar con
+la clave real de Didit y con la cámara de un teléfono, y decidir quién paga las
+verificaciones. Las pantallas del panel usan las variables del modelo y no tienen hoja
+propia; la página pública va con la marca del sindicato y no cambia con el modelo.
+
+## Módulo Eventos (2026-12-03, Trabajador 0.65.01, Admin 0.82.01, Plataforma 0.93.01)
+
+Pedido de SDN: llevar a la app del sindicato lo hecho para la Fiesta SUPARA
+(configuración, emisión y control de acceso con QR dinámico), y que lo propio de SUPARA sea
+configurable. Plan en `PLAN_EVENTOS.md` (E1 a E22), contrato en `docs/eventos/API.md`.
+Módulo opt-in `eventos`, apagado por defecto.
+
+**Se generalizó lo que había.** No hay tablas nuevas de eventos: las `Fiesta*` ganaron
+`sindicato_id` (NULL = el evento de la herramienta de `/entornos`, que sigue andando igual)
+y lo que estaba fijo pasó a ser dato del evento: nombre, fecha, lugar, foto, precio, tope
+general, tope por persona, vencimiento de la reserva, horas antes en que se habilita la
+entrada, de quién es (todo el sindicato o una seccional), quién saca entradas y qué modelo
+de ticket usa. El motor es el mismo `fiesta.py` y el cobro el mismo `mercadopago.py`.
+Migración `d2e4f6a8b0c3`. Las rutas `/fiesta*` solo ven eventos sin sindicato, y las del
+módulo solo los del sindicato de la sesión.
+
+**Las pantallas.**
+
+- **Panel**: pestaña «Eventos» (lista y alta) y, por evento, `/admin/eventos/{id}` con
+  reservas, cortesías, padrón propio por CSV con ensayo, configuración, operadores y Puerta.
+  Estados `borrador` / `publicado` / `finalizado`. Dos secciones de permiso: `eventos`
+  (gestionar) y `eventos_puerta` (solo escanear).
+- **Quién saca entradas se elige por evento**: los afiliados desde la app (pestaña «Eventos»
+  de `/app`, `static/eventos_app.js`, una hoja por modelo; la identidad es el CUIL de la
+  sesión y solo reserva un afiliado activo) o un padrón propio del evento (página pública
+  `/eventos/{id}`, legajo + DNI, como en SUPARA).
+- **La puerta** (`/eventos/{id}/puerta`): usuarios del panel con `eventos_puerta` y
+  operadores temporales del evento, que solo escanean. Mismo escáner, mismo ingreso parcial
+  y mismo ingreso con documento que la herramienta.
+- **El ticket se elige entre 14 modelos** (`ticket_modelos.py`): Gala, el original, más
+  trece estilos del catálogo XSD pedidos por SDN (162, 147, 116, 21, 102, 114, 7, 97, 158,
+  26, 23, 111 y 101), cada uno con o sin la foto del evento según lo admita. Una hoja por
+  modelo en `static/fiesta/tickets/`, tipografías vendoreadas con su licencia, y el QR
+  siempre oscuro sobre blanco para que lo lea cualquier cámara. El modelo viste la página
+  entera de la entrada; el selector lo muestra en miniatura con los datos del evento.
+
+**MercadoPago es por sindicato y lo carga solo plataforma** (E4, respuesta de SDN: opción A,
+«pero también puede haber eventos gratuitos que no pasan al pago»). Un usuario nominal de
+plataforma carga el token y el secreto del webhook en la ficha del sindicato
+(`/plataforma/sindicato/{id}/mercadopago`, `static/eventos_plataforma.js`); se guardan
+cifrados con Fernet (`secretos.py`, variable `SECRETOS_CLAVE`, que no se deriva de
+`SESSION_SECRET`) y **no vuelven por ninguna ruta**: la pantalla sabe si están cargadas,
+quién las cargó, cuándo, y si la clave de hoy las puede leer (`legibles`). Cada cambio queda
+en `LogPlataforma` sin el valor. El webhook es `/api/eventos/mp/webhook/{sindicato_id}` y
+valida la firma con el secreto de ese sindicato. **Precio $ 0 = evento gratuito**: la
+reserva queda confirmada sin pasar por el pago, y un sindicato sin credenciales solo puede
+publicar gratuitos.
+
+**Lo que encontró el QA independiente de servidor y se corrigió antes de fusionar.** Un id
+que no entra en un entero de la base daba 500 en cualquier ruta: hay un manejador global
+(`numero_fuera_de_rango`) que lo contesta como 404, en toda la app. `precio × tope por
+afiliado` podía no entrar en la columna del importe: se rechaza al configurar el evento,
+con un mensaje. Las rutas `/fiesta/foto`, `/fiesta/e` y la entrada de la herramienta
+servían eventos de un sindicato: ahora solo los que no tienen sindicato. Reservar y emitir
+una cortesía llamaban a MercadoPago y al correo con la conexión de la base tomada: se
+cierra antes y lo que hay que guardar con la respuesta va en otra sesión. Un afiliado dado
+de baja seguía pudiendo reservar. `MP_MOCK=1` valía en cualquier entorno: ya no con
+`ENTORNO=prod`. Quitar las credenciales con reservas pendientes de pago las dejaba sin
+forma de cobrarse: ahora avisa y pide una segunda confirmación. Borrar una seccional con
+eventos fallaba: sus eventos pasan a ser de todo el sindicato. Y los textos con caracteres
+de control o invisibles se sanean en la puerta (`fiesta.limpiar`). Tests:
+`test_eventos.py`, `_rutas`, `_qa`, `_pantallas`, `test_secretos.py`,
+`test_ticket_modelos.py`.
+
+**Lo que encontró el QA independiente de pantallas y se corrigió.** El ticket de un sindicato
+sin logo cargado salía con el logo de SUPARA, en los 14 modelos: ahora lleva el nombre del
+sindicato en texto, y el logo de SUPARA queda solo en la herramienta. Un pago rechazado
+dejaba al afiliado en «Confirmando el pago…»: ahora lo dice y ofrece volver a pagar. Se podía
+publicar un evento con la fecha pasada y reservarlo: publicar da 400 y, pasado el día del
+evento, no se reserva ni se emiten cortesías (`fiesta.evento_pasado`, `fiesta.dia_pasado`).
+Las fechas del módulo llevan el año. Un nombre largo sin espacios rompía la tabla del panel.
+El sello «INGRESÓ» tapaba datos del ticket con un título largo: el título se limita a tres
+líneas y el sello va sobre el talón. En la puerta, una entrada anulada y una reserva vencida
+tienen cada una su texto (`E-EVENTO-04`, `E-EVENTO-05`) en vez de «sin pagar». Precio y topes
+con decimales, un tope por afiliado mayor que el general y una cortesía de cero entradas se
+rechazan en vez de corregirse en silencio. La ficha de plataforma, con el usuario genérico,
+explica de entrada que hace falta un usuario con nombre propio; y si lo guardado no se puede
+leer, exige cargar las dos credenciales. Un evento finalizado se sigue viendo, con las
+entradas de la persona, y no admite reservas. Las pestañas de la gestión se recorren con las
+flechas. Tests: `test_eventos_pantallas_qa.py`.
+
+**Lo que queda.** Generar `SECRETOS_CLAVE` y cargarla en cada entorno, crear la aplicación
+de MercadoPago del primer sindicato y probar la cámara de la puerta en un teléfono. Las
+pantallas de gestión de un evento conservan el aspecto «de gala» de la herramienta:
+llevarlas a Laguna y Noticiero es una segunda vuelta (E10).

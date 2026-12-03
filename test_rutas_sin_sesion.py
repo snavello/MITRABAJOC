@@ -106,6 +106,30 @@ PUBLICAS = {
     ("GET", "/ingresar-empresa/google"): "ingreso de la empresa con Google (redirección a Google)",
     ("GET", "/ingresar-empresa/cambiar-clave"): "cambio de la clave temporal de la empresa",
     ("POST", "/ingresar-empresa/cambiar-clave"): "cambio de la clave temporal de la empresa",
+    # Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md): la entrada es el
+    # QR efímero del delegado y la clave, el enlace firmado del mail; sin código
+    # o token vigente redirigen o dan 410 y no entregan datos de nadie.
+    ("GET", "/afiliarme"): "la página de quien se afilia: sin pase muestra «pedile el QR a tu delegado» y ningún formulario",
+    ("GET", "/afiliarme/clave"): "pantalla de elegir la clave: sin enlace firmado vigente dice que no sirve y no muestra el formulario",
+    ("GET", "/afiliarme/{token:tokenafil}"): "entrada por el QR del delegado: sin código vigente redirige con ?e=qr",
+    ("POST", "/api/afiliarme/datos"): "valida los datos del paso 1: pide el pase de 60 minutos (403 sin él), no gasta ni guarda nada",
+    ("GET", "/api/afiliarme/clave"): "¿sirve el enlace del mail? solo dice sí o no",
+    ("POST", "/afiliarme/clave"): "elegir la clave con el enlace firmado del mail (410 si no sirve)",
+    # Eventos (PLAN_EVENTOS.md): la Fiesta generalizada por sindicato. Mismas
+    # puertas públicas que /fiesta*, por evento; todas dan 404 si el evento no
+    # existe, es un borrador o el sindicato no tiene el módulo.
+    ("GET", "/eventos/{evento_id}"): "página del evento por padrón (login con legajo + DNI)",
+    ("POST", "/api/eventos/{evento_id}/entrar"): "login por legajo + DNI contra el padrón del evento, con freno por IP",
+    ("POST", "/api/eventos/{evento_id}/salir"): "cierra la sesión",
+    ("GET", "/api/eventos/entrada/{reserva_id}/qr"): "renovación del QR: sesión o token de la reserva; sin ninguno 404",
+    ("GET", "/eventos/e/{token}"): "verificación pública del QR; sin código vigente no muestra de quién es la entrada",
+    ("GET", "/eventos/foto/{evento_id}"): "foto del evento publicado (decorado, como el logo); un borrador solo la ve su sindicato",
+    ("GET", "/eventos/pago/vuelta"): "back_url de MercadoPago: solo redirige",
+    ("GET", "/eventos/mp-simulado/{reserva_id}"): "checkout simulado (solo MP_MOCK=1): sesión o token de la reserva; sin ninguno 404",
+    ("POST", "/api/eventos/mp-simulado/{reserva_id}"): "resultado del checkout simulado (solo MP_MOCK=1), mismo camino que el webhook",
+    ("GET", "/eventos/{evento_id}/puerta"): "página de la puerta (login del operador + escáner)",
+    ("POST", "/api/eventos/{evento_id}/puerta/entrar"): "login del operador de puerta, con freno por IP",
+    ("POST", "/api/eventos/{evento_id}/puerta/salir"): "cierra la sesión",
 }
 
 # Pantallas con sesión que, sin ella, responden 200 con el FORMULARIO de

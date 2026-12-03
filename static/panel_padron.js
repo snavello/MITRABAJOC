@@ -79,7 +79,19 @@
     cargar(1);
   }
 
-  window.Padron = { cargar: cargar, buscarPronto: buscarPronto, limpiar: limpiar };
+  // El tilde «Delegado» de la afiliación en línea: lo manda al servidor (que
+  // recorta por seccional y rechaza lo ajeno con 404) y vuelve a dibujar la página.
+  function delegado(id, valor) {
+    var fd = new FormData();
+    fd.append('trabajador_id', id);
+    fd.append('es_delegado', valor ? '1' : '');
+    fetch('/admin/trabajador/delegado', { method: 'POST', body: fd })
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(function () { cargar(estado.pagina); })
+      .catch(function () { window.alert('No se pudo cambiar la marca de delegado. Probá de nuevo.'); });
+  }
+
+  window.Padron = { cargar: cargar, buscarPronto: buscarPronto, limpiar: limpiar, delegado: delegado };
 
   // ---------- Menú «Más» de cada fila ----------
   // La lista se ubica con position: fixed junto al botón: así ninguna tabla

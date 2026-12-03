@@ -1,0 +1,83 @@
+/* Afiliaciones — pestaña de /admin. Todo bajo #panel-afiliaciones para ganarle
+   a los estilos generales de botones y tablas del panel. Los colores salen de
+   las variables del panel (--marca-*, --linea, --gris); los de estado son fijos. */
+#panel-afiliaciones .afa-subtab { padding: 6px 14px; border-radius: 20px; font-size: 13px; border: 1px solid var(--linea); background: #fff;
+  color: var(--gris); cursor: pointer; font-family: var(--fuente-display); font-weight: 700; letter-spacing: .8px; text-transform: uppercase; }
+#panel-afiliaciones .afa-subtab.activa { background: var(--marca-secundario); color: #fff; border-color: var(--marca-secundario); }
+#panel-afiliaciones .afa-subpanel { display: none; }
+#panel-afiliaciones .afa-subpanel.activo { display: block; }
+#panel-afiliaciones [hidden] { display: none !important; }
+
+#panel-afiliaciones .afa-pastillas { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 14px; }
+#panel-afiliaciones button.afa-pastilla { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--linea);
+  background: #fff; color: var(--tinta); font: 600 13.5px system-ui, sans-serif; letter-spacing: 0; text-transform: none; cursor: pointer; }
+#panel-afiliaciones button.afa-pastilla b { font-variant-numeric: tabular-nums; background: #eef1f5; border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+#panel-afiliaciones button.afa-pastilla.activa { background: var(--marca-secundario); border-color: var(--marca-secundario); color: #fff; }
+#panel-afiliaciones button.afa-pastilla.activa b { background: rgba(255,255,255,.22); color: #fff; }
+
+#panel-afiliaciones .afa-fila { cursor: pointer; }
+#panel-afiliaciones .afa-fila:hover td, #panel-afiliaciones .afa-fila:focus-visible td { background: #f6f4ee; }
+#panel-afiliaciones .afa-cuil { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panel-afiliaciones .afa-chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+#panel-afiliaciones .afa-chip.pendiente { background: #fbf2e3; color: #6a3f06; }
+#panel-afiliaciones .afa-chip.aceptada { background: #e3f3ec; color: #1d6b52; }
+#panel-afiliaciones .afa-chip.rechazada { background: #fbe9e6; color: #8f2418; }
+#panel-afiliaciones .afa-chip.res-aprobable { background: #e3f3ec; color: #1d6b52; }
+#panel-afiliaciones .afa-chip.res-revisar { background: #fff0cc; color: #7a4f00; }
+#panel-afiliaciones .afa-chip.nd { background: #eef1f5; color: var(--gris); }
+#panel-afiliaciones .afa-pager { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px; color: var(--gris); }
+#panel-afiliaciones .afa-msg { margin: 10px 0; }
+
+/* configuración */
+#panel-afiliaciones .afa-transitorio { background: #fff3d6; color: #6a4300; border-radius: 9px; padding: 10px 14px; font-size: 13.5px; margin: 0 0 12px; }
+#panel-afiliaciones .afa-cfg-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0 14px; }
+#panel-afiliaciones .afa-form textarea { width: 100%; font: 14px/1.5 system-ui, sans-serif; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; resize: vertical; }
+#panel-afiliaciones .afa-sub { font-size: 14px; margin: 16px 0 6px; }
+#panel-afiliaciones .afa-previa { background: #faf9f6; border: 1px solid var(--linea); border-radius: 10px; padding: 14px 16px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* detalle */
+#afa-overlay .afa-estado { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+#afa-overlay .afa-sec { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid #e8e5dc; }
+#afa-overlay .afa-sec h4 { margin: 0 0 8px; font-size: 12.5px; letter-spacing: 1px; text-transform: uppercase; color: #6b6a62; }
+#afa-overlay .afa-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 16px; margin: 0; }
+#afa-overlay .afa-par dt { font-size: 11.5px; color: #6b6a62; }
+#afa-overlay .afa-par dd { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+#afa-overlay .afa-fases { display: grid; gap: 8px; margin-bottom: 8px; }
+#afa-overlay .afa-fase { border: 1px solid #e0ddd2; border-radius: 9px; padding: 8px 12px; background: #fff; }
+#afa-overlay .afa-fase-cab { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+#afa-overlay .afa-fase-est { margin-left: auto; font-size: 12px; color: #6b6a62; }
+#afa-overlay .afa-fase-marca { font-weight: 800; width: 16px; text-align: center; }
+#afa-overlay .afa-fase.aprobado .afa-fase-marca { color: #1d6b52; }
+#afa-overlay .afa-fase.rechazado .afa-fase-marca, #afa-overlay .afa-fase.error .afa-fase-marca { color: #b52a26; }
+#afa-overlay .afa-fase.revisar .afa-fase-marca { color: #b07a00; }
+#afa-overlay .afa-chequeos { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; line-height: 1.5; }
+#afa-overlay .afa-chequeos li.ok::before { content: '✓ '; color: #1d6b52; } #afa-overlay .afa-chequeos li.mal::before { content: '✗ '; color: #b52a26; } #afa-overlay .afa-chequeos li.nd::before { content: '– '; color: #6b6a62; }
+#afa-overlay .afa-aviso-fotos { background: #eef4fb; color: #1d3a5f; border-radius: 9px; padding: 9px 12px; font-size: 13px; margin: 0 0 10px; }
+#afa-overlay .afa-imgs { display: flex; gap: 8px; flex-wrap: wrap; }
+#afa-overlay .afa-img-enlace { display: inline-block; padding: 8px 12px; border: 1px solid var(--linea, #ddd); border-radius: 8px; background: #fff; color: var(--marca-secundario, #1a4b8c); font-size: 13.5px; font-weight: 600; text-decoration: none; }
+#afa-overlay .afa-img-enlace:hover { background: #f1f6fb; }
+#afa-overlay .afa-sub-mini { margin: 10px 0 4px; font-size: 12.5px; font-weight: 600; }
+#afa-overlay .afa-vistas { margin: 0; padding-left: 18px; font-size: 13px; }
+#afa-overlay .afa-firma { max-width: 100%; width: 320px; background: #fff; border: 1px solid #ddd; border-radius: 8px; display: block; }
+#afa-overlay .afa-texto { background: #fff; border: 1px solid #e0ddd2; border-radius: 9px; padding: 12px 14px; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
+#afa-overlay .afa-acciones { margin-top: 18px; padding-top: 14px; border-top: 2px solid #e0ddd2; }
+#afa-overlay .afa-dest label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+#afa-overlay .afa-dest select { padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 14px; }
+#afa-overlay .afa-botones { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+#afa-overlay .afa-motivo { display: block; font-size: 13.5px; }
+#afa-overlay .afa-motivo textarea { width: 100%; margin-top: 6px; padding: 10px; border: 1px solid #ccc; border-radius: 8px; font: 14px system-ui, sans-serif; }
+#afa-overlay .afa-motivo-visto { background: #fbe9e6; color: #8f2418; border-radius: 9px; padding: 9px 12px; font-size: 13.5px; }
+#afa-overlay [hidden] { display: none !important; }
+#afa-overlay .afa-msg { margin: 10px 0; }
+
+@media (max-width: 760px) {
+  #panel-afiliaciones #afa-tabla thead { display: none; }
+  #panel-afiliaciones #afa-tabla tr.afa-fila { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 4px; border-bottom: 1px solid #eee; }
+  #panel-afiliaciones #afa-tabla tr.afa-fila td { border: 0; padding: 1px 4px; background: transparent; }
+}
+
+/* Segundo paso de «Aceptar» y errores junto a cada campo de la configuración */
+#afa-overlay .afa-confirma { padding: 12px 14px; border: 1px solid var(--linea); border-left: 4px solid var(--marca-acento, #c58a00); border-radius: 8px; background: #fff8e6; margin: 8px 0; }
+#afa-overlay .afa-confirma p { margin: 0; }
+#panel-afiliaciones small.afa-msg { display: block; margin-top: 4px; font-size: 12px; }
+#panel-afiliaciones input.malo, #panel-afiliaciones textarea.malo { border-color: #b3261e; }

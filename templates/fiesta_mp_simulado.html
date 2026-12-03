@@ -37,7 +37,8 @@
 </style>
 </head>
 <body class="f-body">
-<main class="sim" id="sim" data-reserva="{{ reserva.id }}" data-mov-vista>
+<main class="sim" id="sim" data-reserva="{{ reserva.id }}" data-mov-vista
+      data-modulo="{{ 1 if modulo|default(false) else 0 }}" data-api="{{ api_simulado|default('') }}" data-web="{{ web|default('') }}">
   <div class="sim-franja"></div>
   <div class="sim-marca"><b>mercado pago</b><span class="sim-chapa">PAGO SIMULADO · MP_MOCK</span></div>
   <div class="sim-caja">
@@ -71,7 +72,7 @@
       err.classList.add('f-oculto');
       botones.forEach(function (x) { x.disabled = true; });
       try {
-        var r = await fetch('/api/fiesta/mp-simulado/' + id, {
+        var r = await fetch(raiz.dataset.modulo === '1' ? raiz.dataset.api : '/api/fiesta/mp-simulado/' + id, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify({ resultado: res }) });
         if (!r.ok) {
@@ -79,7 +80,7 @@
           try { var j = await r.json(); if (typeof j.detail === 'string') msg = j.detail; } catch (_) { /* HTML de un 5xx */ }
           throw new Error(msg);
         }
-        location.href = '/fiesta/pago/vuelta?reserva=' + encodeURIComponent(id) + '&estado=' + encodeURIComponent(res);
+        location.href = (raiz.dataset.modulo === '1' ? raiz.dataset.web + '/pago/vuelta?reserva=' : '/fiesta/pago/vuelta?reserva=') + encodeURIComponent(id) + '&estado=' + encodeURIComponent(res);
       } catch (e) {
         err.textContent = e.message;
         err.classList.remove('f-oculto');
