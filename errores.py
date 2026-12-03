@@ -136,6 +136,14 @@ MENSAJES = {
     "E-FIESTA-10": (401, "Usuario o clave incorrectos."),
     "E-FIESTA-11": (422, "Hay una fila del padrón con datos inválidos."),
 
+    # --- Eventos: el módulo que generaliza la Fiesta (PLAN_EVENTOS.md) -------
+    # El cobro apagado, el legajo/DNI y el cupo reusan los E-FIESTA-*: el texto
+    # ya sirve tal cual. Estos son los que el módulo suma.
+    "E-EVENTO-01": (409, "Este evento no está abierto a reservas."),
+    "E-EVENTO-02": (503, "No se pueden guardar credenciales de cobro en este entorno: falta la "
+                         "clave de cifrado del servidor. Los eventos gratuitos funcionan igual."),
+    "E-EVENTO-03": (400, "Ese cambio de estado no se puede hacer."),
+
     # --- Red de seguridad --------------------------------------------------
     "E-INTERNO-00": (500, "Se produjo un error inesperado y no pudimos completar la "
                           "operación. Probá de nuevo en un momento; si vuelve a "

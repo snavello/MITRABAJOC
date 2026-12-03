@@ -198,6 +198,8 @@ INVENTARIO = (
        nota="lo carga la persona en su primer ingreso"),
     _c("reciboverificado", "cuil", PERSONA, TEXTO, ALTA,
        nota="el de la SESIÓN (cuil_sesion), no el que leyó la IA"),
+    _c("fiestareserva", "cuil", PERSONA, TEXTO, ALTA,
+       nota="módulo Eventos: el CUIL de la sesión del afiliado que reservó por la app"),
     _c("enviosindicato", "cuil", PERSONA, TEXTO, COPIA,
        nota="resultado.cuil del CUERPO del pedido: /api/enviar-sindicato lo toma del payload y no de la "
             "sesión (XSK H-0021, abierto), así que no se asume que coincida con el de la sesión; es "
