@@ -11,6 +11,19 @@ la foto y las páginas. Un error con código lleva `{"detail", "codigo"}`; los d
   del alcance) o inexistente. La única excepción es **escribir sobre un evento
   general siendo un usuario acotado: 403** (`sinpermiso`; el general se ve en solo
   lectura, E8).
+- **Ids imposibles = 404**: un id en la URL o en el cuerpo que no sea un entero
+  positivo de hasta 2.147.483.647 (incluido el `sindicato_id` del webhook y de las
+  credenciales) da 404, nunca 500.
+- **Textos sin caracteres de control**: nombre, lugar, dirección, leyendas,
+  descripción, filigrana, nombre y leyenda de una cortesía, legajo y nombre del
+  padrón (a mano y por CSV), nombre del operador, nota, motivo y las búsquedas `q`
+  se limpian antes de usarse (la descripción conserva los saltos de línea). Un
+  obligatorio que queda vacío da 400 (en el alta del padrón, 422 `E-FIESTA-11`).
+- **Números hostiles** (`Infinity`, `NaN`, `1e999`, texto, listas) en precio, topes,
+  horas y minutos: 400. Un `seccional_id` que no es un id posible: 422.
+- **El importe siempre entra en la base**: `precio × tope_por_afiliado` no puede pasar
+  de 2.147.483.647 (400 al guardar la configuración); una reserva cuyo importe no
+  entre da 400 antes de insertar.
 - **Módulo `eventos` apagado**: panel y app dan **403**; las rutas públicas
   (`/eventos/*`, `/api/eventos/*`) dan **404**.
 - **Estados** (`estado`): `borrador` (solo el panel lo ve), `publicado`, `finalizado`
@@ -82,7 +95,8 @@ evento general. El nombre que queda en el ingreso es `panel: <nombre del usuario
 
 Guardián: sesión firmada (401) → sindicato activo (403 «Elegí tu sindicato») → módulo
 (403) → evento `publicado`, `acceso = app`, de su sindicato y de su seccional o general
-(404 si no). El tope por afiliado se cuenta por CUIL.
+(404 si no). Un afiliado con `Trabajador.activo = false` en ese sindicato: 403 en toda
+la app de Eventos. El tope por afiliado se cuenta por CUIL.
 
 | Ruta | Salida |
 |---|---|
@@ -120,7 +134,7 @@ Solo para eventos `acceso = padron`, no borrador, con módulo (todo lo demás, 4
 | `GET /eventos/foto/{evento_id}` | Pública si está publicado o finalizado; un borrador, solo con sesión del panel de ese sindicato; si no, 404 |
 | `GET /eventos/pago/vuelta?reserva=&estado=` | 303 a `/eventos/ver/{eid}#reserva-{id}` (app) o `/eventos/{eid}#reserva-{id}` (padrón); `/` si no la encuentra |
 | `POST /api/eventos/mp/webhook/{sindicato_id}` | Firma `x-signature` con el secreto **de ese sindicato** (401 si no hay o no coincide); el pago se consulta con el token de ese sindicato; una reserva de otro ámbito es «reserva inexistente» |
-| `GET /eventos/mp-simulado/{reserva_id}` · `POST /api/eventos/mp-simulado/{reserva_id}` `{resultado: aprobar\|rechazar\|pendiente}` | Solo con `MP_MOCK=1` (si no, 404); dueño de la reserva; mismo camino que el webhook; `{ok, estado, resultado, vuelta}` |
+| `GET /eventos/mp-simulado/{reserva_id}` · `POST /api/eventos/mp-simulado/{reserva_id}` `{resultado: aprobar\|rechazar\|pendiente}` | Solo con `MP_MOCK=1` y nunca en `ENTORNO=prod` (si no, 404); dueño de la reserva; mismo camino que el webhook; `{ok, estado, resultado, vuelta}` |
 
 ## Puerta de operadores (cookie `sesion_fiesta_op`, freno por IP)
 
@@ -136,8 +150,8 @@ que en el panel), `GET …/buscar?q=`.
 
 | Ruta | Notas |
 |---|---|
-| `GET /plataforma/sindicato/{sindicato_id}/mercadopago` | `{cargadas, token, secreto, cargado_por, cargado_en, cifrado_disponible, modo}`. Nunca el valor |
-| `POST /plataforma/sindicato/{sindicato_id}/mercadopago` | `{access_token, webhook_secret}` (un vacío no pisa el anterior; ≤ 500 caracteres) o `{quitar:true}` → igual que el GET con `ok`. Sin `SECRETOS_CLAVE`: **503 `E-EVENTO-02`** y no se guarda nada. Queda en `LogPlataforma` (`mp_guardar` / `mp_quitar`, quién y cuándo, **nunca el valor**) |
+| `GET /plataforma/sindicato/{sindicato_id}/mercadopago` | `{cargadas, token, secreto, legibles, cargado_por, cargado_en, cifrado_disponible, modo}`. `legibles` es falso si hay credenciales guardadas que no se pueden descifrar con la `SECRETOS_CLAVE` de hoy (hay que volver a cargarlas). Nunca el valor |
+| `POST /plataforma/sindicato/{sindicato_id}/mercadopago` | `{access_token, webhook_secret}` (un vacío no pisa el anterior; ≤ 500 caracteres) o `{quitar:true}` (con reservas pendientes de pago vigentes en eventos del sindicato: **409** con la cantidad, salvo `{quitar:true, forzar:true}`) → igual que el GET con `ok`. Sin `SECRETOS_CLAVE`: **503 `E-EVENTO-02`** y no se guarda nada. Queda en `LogPlataforma` (`mp_guardar` / `mp_quitar`, quién y cuándo, **nunca el valor**) |
 
 ## Páginas: variables de contexto
 
