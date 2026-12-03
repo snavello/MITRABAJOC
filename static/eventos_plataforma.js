@@ -27,9 +27,12 @@
     var d = null, hayJson = true;
     try { d = await r.json(); } catch (_) { hayJson = false; }
     if (!r.ok) {
-      if (hayJson && d && typeof d.detail === 'string') throw new Error(d.detail);
-      if (hayJson && d && typeof d.mensaje === 'string') throw new Error(d.mensaje);
-      throw new Error('El servidor no respondió (código HTTP ' + r.status + ').');
+      var msg = 'El servidor no respondió (código HTTP ' + r.status + ').';
+      if (hayJson && d && typeof d.detail === 'string') msg = d.detail;
+      else if (hayJson && d && typeof d.mensaje === 'string') msg = d.mensaje;
+      var err = new Error(msg);
+      err.status = r.status;
+      throw err;
     }
     if (!hayJson) throw new Error('El servidor no respondió. Probá de nuevo.');
     return d;
@@ -50,7 +53,12 @@
     $('evmp-modo').textContent = MODOS[d.modo] || MODOS.apagado;
     var est = $('evmp-estado');
     var partes = [];
-    if (d.cargadas) {
+    if (d.cargadas && d.legibles === false) {
+      // Están guardadas pero cifradas con otra clave: para cobrar es como si no estuvieran.
+      est.className = 'evmp-estado no';
+      partes.push('Hay credenciales guardadas, pero este entorno no las puede leer (cambió la clave de cifrado): el sindicato no puede cobrar entradas. Volvé a cargar las dos.');
+      if (d.cargado_por) partes.push('Las había cargado ' + d.cargado_por + (d.cargado_en ? ' el ' + fechaLarga(d.cargado_en) : '') + '.');
+    } else if (d.cargadas) {
       est.className = 'evmp-estado si';
       partes.push('Credenciales cargadas.');
       partes.push('Access Token: ' + (d.token ? 'cargado' : 'falta') + '. Secreto del webhook: ' + (d.secreto ? 'cargado' : 'falta') + '.');
@@ -108,9 +116,17 @@
 
   $('evmp-quitar').addEventListener('click', async function () {
     if (!window.confirm('Se borran las credenciales de MercadoPago de este sindicato. Sus eventos con precio dejan de poder cobrar. ¿Seguro?')) return;
-    var b = this; b.disabled = true; error('');
-    try { pintar(await pedir('/plataforma/sindicato/' + encodeURIComponent(idActual) + '/mercadopago', { quitar: true })); }
-    catch (e) { error(e.message); }
+    var b = this, url = '/plataforma/sindicato/' + encodeURIComponent(idActual) + '/mercadopago';
+    b.disabled = true; error('');
+    try { pintar(await pedir(url, { quitar: true })); }
+    catch (e) {
+      // Hay reservas esperando el pago: sin credenciales no se podría validar. El servidor
+      // dice cuántas; quitarlas igual es una segunda decisión, a conciencia.
+      if (e.status === 409 && window.confirm(e.message + '\n\n¿Quitar las credenciales de todos modos?')) {
+        try { pintar(await pedir(url, { quitar: true, forzar: true })); }
+        catch (e2) { error(e2.message); }
+      } else { error(e.message); }
+    }
     b.disabled = false;
   });
 

@@ -3640,7 +3640,7 @@ def afil_ya_afiliado_o_pendiente(s, sindicato_id: int, cuil: str) -> str:
 def afil_es_delegado(cuil: str, sindicato_id: int) -> bool:
     """¿Esta persona tiene el tilde de delegado en este sindicato? La regla con
     que las pantallas deciden si dibujan la pestaña «Afiliar»; el servidor del
-    QR vuelve a mirar todo por su cuenta (activo, registrado, módulo)."""
+    QR vuelve a mirar todo por su cuenta (activo, con cuenta y clave, módulo)."""
     if not cuil or not sindicato_id:
         return False
     with get_session() as s:

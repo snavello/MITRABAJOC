@@ -18657,7 +18657,7 @@ def plataforma_sindicato_mp_guardar(sindicato_id: int, request: Request, datos: 
             if pendientes and datos.get("forzar") is not True:
                 raise HTTPException(409, f"Hay {pendientes} reserva(s) pendiente(s) de pago en los eventos de este "
                                          "sindicato: sin las credenciales no se podría validar su pago. "
-                                         "Esperá a que se resuelvan o quitalas igual con «forzar».")
+                                         "Lo más seguro es esperar a que se paguen o venzan.")
             db.eventos_quitar_mp(s, sindicato_id, usuario.usuario)
             accion = "mp_quitar"
         else:
