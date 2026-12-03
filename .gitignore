@@ -80,3 +80,7 @@ carga/log/lote_bancaria/*/
 !carga/log/lote_bancaria/sonnet-5-5-nocache-40/
 !carga/log/lote_bancaria/sonnet-5-5-fix-40/
 !carga/log/lote_bancaria/sonnet-5-5-fix-cache-40/
+
+# Copias de trabajo aisladas de los agentes de Claude Code (una por agente,
+# temporales): son el repositorio entero duplicado, nunca se versionan.
+.claude/worktrees/

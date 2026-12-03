@@ -198,19 +198,44 @@ def ventana_entrada(fecha_hora: str, horas_antes: int, ahora: datetime = None) -
     return (ahora or fechas.ahora()) >= desde, desde.strftime("%Y-%m-%dT%H:%M")
 
 
-def contenido_qr(base: str, token: str, codigo: str) -> str:
-    """Lo que va adentro del QR: la app del sindicato saca `token` y `k`."""
-    return f"{base.rstrip('/')}/fiesta/e/{token}?k={codigo}"
+def contenido_qr(base: str, token: str, codigo: str, prefijo: str = "/fiesta") -> str:
+    """Lo que va adentro del QR: la app del sindicato saca `token` y `k`.
+    `prefijo` es la ruta de la verificación: la herramienta de Fiesta usa
+    `/fiesta`, el módulo Eventos `/eventos`."""
+    return f"{base.rstrip('/')}{prefijo}/e/{token}?k={codigo}"
 
 
 def leer_qr(texto: str) -> tuple:
     """(token, k) de lo que escaneó la puerta. Acepta la URL entera o
     "token?k=codigo" suelto. ("", "") si no se entiende."""
     txt = (texto or "").strip()
-    m = re.search(r"/fiesta/e/([A-Za-z0-9_\-]+)\?(?:[^#]*&)?k=([0-9A-Za-z.]+)", txt)
+    m = re.search(r"/(?:fiesta|eventos)/e/([A-Za-z0-9_\-]+)\?(?:[^#]*&)?k=([0-9A-Za-z.]+)", txt)
     if not m:
         m = re.match(r"^([A-Za-z0-9_\-]+)\?k=([0-9A-Za-z.]+)$", txt)
     return (m.group(1), m.group(2)) if m else ("", "")
+
+
+# ---------- Marca del evento (PLAN_EVENTOS.md, E9) ----------
+DESCRIPTOR_LARGO = 22
+ESTADOS_EVENTO = ("borrador", "publicado", "finalizado")
+ACCESOS = ("app", "padron")
+
+
+def descriptor_por_defecto(nombre_sindicato: str) -> str:
+    """El rótulo que aparece en el resumen de la tarjeta, a partir del nombre
+    del sindicato: mayúsculas, solo letras, números y espacios, hasta 22
+    caracteres. Sin nombre, "ENTRADAS"."""
+    import unicodedata
+    base = unicodedata.normalize("NFKD", str(nombre_sindicato or "")).encode("ascii", "ignore").decode("ascii")
+    limpio = " ".join("".join(c for c in base.upper() if c.isalnum() or c == " ").split())
+    return limpio[:DESCRIPTOR_LARGO].strip() or "ENTRADAS"
+
+
+def filigrana_por_defecto(nombre_sindicato: str) -> str:
+    """El texto de la filigrana del ticket: el nombre del sindicato en
+    mayúsculas, acotado. Sin nombre, "ENTRADA"."""
+    limpio = " ".join(str(nombre_sindicato or "").upper().split())
+    return limpio[:24].strip() or "ENTRADA"
 
 
 def leyenda_entrada(tipo: str, leyenda_cortesia: str = "") -> str:

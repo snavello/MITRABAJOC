@@ -114,6 +114,21 @@ PUBLICAS = {
     ("GET", "/afiliarme/{token:tokenafil}"): "entrada por el QR del delegado: sin código vigente redirige con ?e=qr",
     ("GET", "/api/afiliarme/clave"): "¿sirve el enlace del mail? solo dice sí o no",
     ("POST", "/afiliarme/clave"): "elegir la clave con el enlace firmado del mail (410 si no sirve)",
+    # Eventos (PLAN_EVENTOS.md): la Fiesta generalizada por sindicato. Mismas
+    # puertas públicas que /fiesta*, por evento; todas dan 404 si el evento no
+    # existe, es un borrador o el sindicato no tiene el módulo.
+    ("GET", "/eventos/{evento_id}"): "página del evento por padrón (login con legajo + DNI)",
+    ("POST", "/api/eventos/{evento_id}/entrar"): "login por legajo + DNI contra el padrón del evento, con freno por IP",
+    ("POST", "/api/eventos/{evento_id}/salir"): "cierra la sesión",
+    ("GET", "/api/eventos/entrada/{reserva_id}/qr"): "renovación del QR: sesión o token de la reserva; sin ninguno 404",
+    ("GET", "/eventos/e/{token}"): "verificación pública del QR; sin código vigente no muestra de quién es la entrada",
+    ("GET", "/eventos/foto/{evento_id}"): "foto del evento publicado (decorado, como el logo); un borrador solo la ve su sindicato",
+    ("GET", "/eventos/pago/vuelta"): "back_url de MercadoPago: solo redirige",
+    ("GET", "/eventos/mp-simulado/{reserva_id}"): "checkout simulado (solo MP_MOCK=1): sesión o token de la reserva; sin ninguno 404",
+    ("POST", "/api/eventos/mp-simulado/{reserva_id}"): "resultado del checkout simulado (solo MP_MOCK=1), mismo camino que el webhook",
+    ("GET", "/eventos/{evento_id}/puerta"): "página de la puerta (login del operador + escáner)",
+    ("POST", "/api/eventos/{evento_id}/puerta/entrar"): "login del operador de puerta, con freno por IP",
+    ("POST", "/api/eventos/{evento_id}/puerta/salir"): "cierra la sesión",
 }
 
 # Pantallas con sesión que, sin ella, responden 200 con el FORMULARIO de

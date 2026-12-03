@@ -29,7 +29,7 @@ lo prende plataforma por sindicato.
   pasar por el pago. Un sindicato sin credenciales cargadas solo puede hacer
   eventos gratuitos.
 
-## Decisiones que definió Code (a confirmar por SDN)
+## Decisiones que definió Code (confirmadas por SDN el 2026-12-03: «ok con tu propuesta»)
 
 - **E6. Se generaliza lo que existe, no se duplica**: mismas tablas `Fiesta*`
   (suman `sindicato_id`), mismo motor `fiesta.py`, mismas funciones
@@ -202,3 +202,32 @@ módulo `eventos` del sindicato dueño del evento. El contenido del QR pasa a
    pantallas de gala parametrizadas (marca, rutas), puerta de operadores y el
    bloque de MercadoPago en la ficha del sindicato de `/plataforma`.
 3. QA independiente (servidor y pantalla) y correcciones.
+
+## Agregado de SDN (2026-12-03, mismo día): modelos de ticket
+
+- **E17. El ticket se elige entre modelos preconfigurados**, por evento, en la
+  configuración. Son estilos del catálogo XSD llevados a la forma de un
+  ticket, en este orden: 162 Eléctrico laguna, 147 Noticiero índigo claro,
+  116 Oro sueco, 21 Pop, 102 Precisión, 114 Aluminio, 7 Tapa, 97 Impulso,
+  158 Eléctrico sobrio con un flúor, 26 Cine, 23 Estadio, 111 Esfera y
+  101 Hipercoche. Más «Gala», el de siempre, que queda por defecto. El
+  catálogo es `ticket_modelos.py` (puro); la hoja de cada uno,
+  `static/fiesta/tickets/<clave>.css`. `FiestaEvento.modelo_ticket` (vacío =
+  Gala); un valor fuera del catálogo no se guarda.
+- **E18. Con o sin foto**: cada modelo tiene su versión con la foto del evento
+  y su versión sin ella. Se elige por evento (`FiestaEvento.ticket_con_foto`)
+  y solo se dibuja con foto si además hay una subida.
+
+Definido por Code, a confirmar:
+
+- **E19. El modelo viste la página entera de la entrada** (fondo, ticket,
+  botones), no solo el recuadro: un ticket claro sobre el fondo de noche de
+  Gala quedaría fuera de lugar. No cambia la reserva, la puerta ni el panel.
+- **E20. El QR va siempre oscuro sobre blanco pleno**, con su margen, en todos
+  los modelos: lo primero es que la puerta lo lea.
+- **E21. Las tipografías de cada modelo van vendoreadas** en `static/fonts/`
+  con su licencia (la app no carga nada de afuera). Solo baja la del modelo
+  elegido.
+- **E22. El selector muestra cada modelo como un ticket en miniatura** con los
+  datos del evento, dibujado con la misma hoja que el ticket real, y deja
+  verlo en grande antes de guardar.

@@ -1,0 +1,95 @@
+/* Ticket 23 · Estadio (XSD: estadio-led). De noche en la cancha: dos haces de luz con los colores del
+   gremio barren el cielo y las cifras son una pantalla LED de puntos (máscara radial de 4px con brillo).
+   Big Shoulders Display en mayúsculas. Con foto, queda oscura con un velo de noche (el texto es claro).
+   Colores: noche #091224, acento #e8b84b, LED ok #48d8a3. */
+@font-face { font-family: "Big Shoulders Display"; src: url("/static/fonts/big-shoulders-display.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Hanken Grotesk"; src: url("/static/fonts/hanken-grotesk.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+[data-ticket="estadio-led"] {
+  --f-noche: #091224; --f-texto: #f3f5f9; --f-texto-suave: #c9d0de;
+  --f-oro: #e8b84b; --f-oro-claro: #e8b84b; --f-oro-oscuro: #e8b84b; --f-tinta: #091224;
+  --f-vidrio: #0d1a2e; --f-filo: rgba(255, 255, 255, .14); --f-linea: rgba(255, 255, 255, .11);
+  --f-display: "Big Shoulders Display", "Barlow Condensed", sans-serif; --f-texto-fuente: "Hanken Grotesk", system-ui, sans-serif; --f-mono: "Big Shoulders Display", sans-serif;
+  --f-radio: 12px; --f-radio-chico: 999px; --f-sombra: none;
+}
+[data-ticket="estadio-led"] .f-fondo { background: #091224; }
+[data-ticket="estadio-led"] .f-fondo::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 420px;
+  background: linear-gradient(115deg, transparent 8%, rgba(232, 184, 75, .16) 22%, transparent 36%), linear-gradient(245deg, transparent 8%, rgba(72, 216, 163, .14) 22%, transparent 36%); }
+[data-ticket="estadio-led"] .f-bokeh, [data-ticket="estadio-led"] .f-grano { display: none; }
+[data-ticket="estadio-led"] .te-volver { color: #c9d0de; font: 700 14px/1 "Big Shoulders Display", sans-serif; letter-spacing: .14em; text-transform: uppercase; }
+[data-ticket="estadio-led"] .te-volver:hover { color: #e8b84b; }
+[data-ticket="estadio-led"] .f-tarjeta { background: #0d1a2e; color: #f3f5f9; border: 1px solid rgba(255, 255, 255, .14); border-top: 3px solid #e8b84b; border-radius: 12px; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-ticket="estadio-led"] .f-tarjeta.f-oro { border-color: rgba(255, 255, 255, .14); border-top-color: #e8b84b; }
+[data-ticket="estadio-led"] .f-tarjeta h2 { font: 800 15px/1 "Big Shoulders Display", sans-serif; letter-spacing: .2em; text-transform: uppercase; color: #e8b84b; }
+[data-ticket="estadio-led"] .f-titulo { font: 900 clamp(34px, 9.4vw, 46px)/.98 "Big Shoulders Display", sans-serif; text-transform: uppercase; letter-spacing: .01em; color: #f3f5f9; }
+[data-ticket="estadio-led"] .f-sub { font: 400 15.5px/1.5 "Hanken Grotesk", sans-serif; color: #c9d0de; }
+[data-ticket="estadio-led"] .f-btn { background: #e8b84b; color: #091224; border: 0; box-shadow: none; font: 800 16px/1 "Big Shoulders Display", sans-serif; letter-spacing: .14em; text-transform: uppercase; }
+[data-ticket="estadio-led"] .f-btn.f-sec { background: transparent; color: #f3f5f9; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+[data-ticket="estadio-led"] .f-aviso { background: #0d1a2e; color: #f3f5f9; border: 1px solid rgba(255, 255, 255, .14); border-left: 3px solid #48d8a3; border-radius: 10px; }
+
+[data-ticket="estadio-led"] .te-sombra { filter: drop-shadow(0 20px 28px rgba(0, 0, 0, .7)); }
+[data-ticket="estadio-led"] .te-ticket {
+  --te-radio: 16px; --ojal: 13px;
+  --te-tinta: #f3f5f9; --te-suave: #dbe0ea; --te-rotulo: #c9d0de; --te-acento: #e8b84b; --te-ok: #48d8a3; --te-perf: rgba(255, 255, 255, .4);
+  --te-f-tit: "Big Shoulders Display", "Barlow Condensed", sans-serif; --te-f-txt: "Hanken Grotesk", system-ui, sans-serif;
+  --te-f-ser: "Big Shoulders Display", sans-serif; --te-f-mono: "Big Shoulders Display", sans-serif;
+  background: #091224;
+}
+[data-ticket="estadio-led"] .te-ticket::before { content: none; }
+[data-ticket="estadio-led"] .te-ticket::after { content: none; }
+[data-ticket="estadio-led"] .te-fondo { display: none; }
+
+[data-ticket="estadio-led"] .te-cuerpo { background: linear-gradient(180deg, #091224, #0d1a2e 70%, #0a1426); overflow: hidden; padding: 22px 24px 26px; }
+[data-ticket="estadio-led"][data-foto="si"] .te-cuerpo { background: none; overflow: visible; }
+[data-ticket="estadio-led"][data-foto="si"] .te-foto { display: block; background: #091224; }
+[data-ticket="estadio-led"] .te-foto img { filter: grayscale(.6) contrast(1.1) brightness(.8) saturate(1.2); }
+[data-ticket="estadio-led"] .te-foto::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(9, 18, 36, .82), rgba(9, 18, 36, .6) 38%, rgba(9, 18, 36, .86) 70%, #091224); }
+/* los dos haces de los reflectores */
+[data-ticket="estadio-led"] .te-deco { display: block; position: absolute; z-index: 2; inset: 0 var(--stub) 0 0; overflow: hidden; pointer-events: none; }
+[data-ticket="estadio-led"] .te-deco i { position: absolute; display: block; top: -10px; height: 210px; width: 150px; transform-origin: 50% 0; filter: blur(6px); }
+[data-ticket="estadio-led"] .te-deco i:nth-child(1) { left: -20px; rotate: -24deg; background: linear-gradient(180deg, rgba(232, 184, 75, .42), transparent); clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); }
+[data-ticket="estadio-led"] .te-deco i:nth-child(2) { right: -20px; rotate: 24deg; background: linear-gradient(180deg, rgba(72, 216, 163, .38), transparent); clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); }
+[data-ticket="estadio-led"] .te-deco i:nth-child(3) { display: none; }
+
+[data-ticket="estadio-led"] .te-marca { position: relative; z-index: 3; }
+[data-ticket="estadio-led"] .te-logo { padding: 6px 12px; border-radius: 999px; background: #77797f; box-shadow: 0 0 0 1px rgba(255, 255, 255, .5); }
+[data-ticket="estadio-led"] .te-logo img { height: 32px; opacity: 1; }
+[data-ticket="estadio-led"] .te-num { font: 800 15px/1 "Big Shoulders Display", sans-serif; letter-spacing: .14em; color: #e8b84b; }
+[data-ticket="estadio-led"] .te-evento { position: relative; z-index: 3; margin: 36px 0 12px; font: 900 clamp(40px, 12vw, 56px)/.94 "Big Shoulders Display", sans-serif; text-transform: uppercase; letter-spacing: .01em; color: #f3f5f9; text-shadow: 0 0 22px rgba(232, 184, 75, .35); }
+[data-ticket="estadio-led"] .te-cuando { position: relative; z-index: 3; font: 400 15px/1.4 "Hanken Grotesk", sans-serif; font-style: normal; color: #dbe0ea; }
+[data-ticket="estadio-led"] .te-cuando b { font: 800 18px/1.2 "Big Shoulders Display", sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #e8b84b; }
+[data-ticket="estadio-led"] .te-dir { position: relative; z-index: 3; font: 400 13px/1.35 "Hanken Grotesk", sans-serif; font-style: normal; color: #dbe0ea; }
+[data-ticket="estadio-led"] .te-dir .f-pin { color: #48d8a3; }
+[data-ticket="estadio-led"] .te-hilo { position: relative; z-index: 3; height: 2px; background: linear-gradient(90deg, #e8b84b, #48d8a3, transparent); margin: 18px 0 14px; }
+[data-ticket="estadio-led"] .te-nombre-r { position: relative; z-index: 3; font: 800 13px/1 "Big Shoulders Display", sans-serif; letter-spacing: .24em; color: #48d8a3; }
+[data-ticket="estadio-led"] .te-nombre { position: relative; z-index: 3; font: 800 clamp(24px, 6.4vw, 32px)/1.08 "Big Shoulders Display", sans-serif; text-transform: uppercase; letter-spacing: .02em; color: #fff; margin-bottom: 16px; }
+/* el cartel LED: puntos de 4px con el brillo del color */
+[data-ticket="estadio-led"] .te-admite { position: relative; z-index: 3; margin-top: auto; align-self: flex-start; padding: 8px 14px; border: 1px solid rgba(232, 184, 75, .6); border-radius: 4px; background: #060c16; color: #ffd36b; font: 900 clamp(20px, 5.4vw, 26px)/1 "Big Shoulders Display", sans-serif; letter-spacing: .1em;
+  text-shadow: 0 0 10px rgba(232, 184, 75, .8); }
+[data-ticket="estadio-led"] .te-banda { position: relative; z-index: 3; margin: 12px 0 0; padding: 10px 14px; border-radius: 4px; background: #060c16; color: #48d8a3; border: 1px solid #48d8a3; font: 800 16px/1.2 "Big Shoulders Display", sans-serif; letter-spacing: .3em; text-shadow: 0 0 10px rgba(72, 216, 163, .7); }
+
+[data-ticket="estadio-led"] .te-talon { background: #060c16; border-left: 2px dashed rgba(255, 255, 255, .3); border-top: 0; color: #f3f5f9; }
+[data-ticket="estadio-led"] .te-qr { border-radius: 8px; box-shadow: 0 0 0 2px #48d8a3, 0 0 24px rgba(72, 216, 163, .45); }
+[data-ticket="estadio-led"] .te-aro { font: 800 14px/1 "Big Shoulders Display", sans-serif; letter-spacing: .12em; color: #f3f5f9; text-transform: uppercase; }
+[data-ticket="estadio-led"] .te-aro .pista { stroke: rgba(255, 255, 255, .22); stroke-width: 2.4; }
+[data-ticket="estadio-led"] .te-aro .avance { stroke: #48d8a3; stroke-width: 2.4; }
+[data-ticket="estadio-led"] .te-aviso-qr { color: #c9d0de; }
+[data-ticket="estadio-led"] .te-lacre svg { color: #e8b84b; }
+[data-ticket="estadio-led"] .te-lacre b { font: 900 22px/1.1 "Big Shoulders Display", sans-serif; text-transform: uppercase; letter-spacing: .08em; color: #ffd36b; text-shadow: 0 0 10px rgba(232, 184, 75, .6); }
+[data-ticket="estadio-led"] .te-lacre span { color: #c9d0de; }
+[data-ticket="estadio-led"] .te-sello { border: 3px solid #48d8a3; border-radius: 6px; background: rgba(6, 12, 22, .94); color: #48d8a3; rotate: -7deg; text-shadow: 0 0 12px rgba(72, 216, 163, .7); }
+[data-ticket="estadio-led"] .te-sello b { font: 900 clamp(32px, 8vw, 46px)/1 "Big Shoulders Display", sans-serif; letter-spacing: .12em; }
+[data-ticket="estadio-led"] .te-sello span { font: 800 14px/1.3 "Big Shoulders Display", sans-serif; letter-spacing: .12em; color: #f3f5f9; text-shadow: none; }
+
+@container te (max-width: 720px) {
+  [data-ticket="estadio-led"] .te-talon { border-left: 0; border-top: 2px dashed rgba(255, 255, 255, .3); }
+  [data-ticket="estadio-led"] .te-deco { inset: 0 0 var(--stub) 0; }
+}
+@keyframes te-est-prende { 0% { opacity: 0; } 30% { opacity: .9; } 42% { opacity: .25; } 60%, 100% { opacity: 1; } }
+@keyframes te-est-sube { from { opacity: 0; translate: 0 14px; } }
+[data-ticket="estadio-led"] .te-deco i { animation: te-est-prende 900ms ease-out backwards; }
+[data-ticket="estadio-led"] .te-deco i:nth-child(2) { animation-delay: 160ms; }
+[data-ticket="estadio-led"] .te-evento { animation: te-est-sube var(--mov-lento) var(--ease-entrada) 200ms backwards; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ticket="estadio-led"] .te-deco i, [data-ticket="estadio-led"] .te-evento { animation: none; }
+}

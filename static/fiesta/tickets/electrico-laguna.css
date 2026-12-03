@@ -1,0 +1,97 @@
+/* Ticket 162 · Eléctrico laguna (XSD: electrico-laguna). La laguna es el cuerpo del ticket
+   (azul profundo, turquesa y verde agua, con la foto fundida por luminosidad) y todo lo demás es
+   liviano y blanco con un filete turquesa de 3px. El flúor #46f0d2 solo va sobre el azul o como
+   relleno con tinta azul, nunca como texto sobre blanco. Manrope, botones en píldora. */
+@font-face { font-family: "Manrope"; src: url("/static/fonts/manrope.woff2") format("woff2");
+  font-weight: 300 800; font-style: normal; font-display: swap; }
+
+[data-ticket="electrico-laguna"] {
+  --f-noche: #dff6f1; --f-texto: #0b2f4f; --f-texto-suave: #3d5a6c;
+  --f-oro: #0a7f8c; --f-oro-claro: #076170; --f-oro-oscuro: #0a7f8c; --f-tinta: #0b2f4f;
+  --f-vidrio: #ffffff; --f-filo: rgba(11, 47, 79, .14); --f-linea: rgba(11, 47, 79, .12);
+  --f-display: "Manrope", system-ui, sans-serif; --f-texto-fuente: "Manrope", system-ui, sans-serif; --f-mono: "Manrope", system-ui, sans-serif;
+  --f-radio: 16px; --f-radio-chico: 999px; --f-sombra: 0 14px 34px -18px rgba(11, 47, 79, .45);
+}
+/* la página: aire de laguna arriba y fondo liviano */
+[data-ticket="electrico-laguna"] .f-fondo { background: linear-gradient(180deg, #bfece4 0, #dff6f1 260px, #eefaf7 100%); }
+[data-ticket="electrico-laguna"] .f-bokeh, [data-ticket="electrico-laguna"] .f-grano { display: none; }
+[data-ticket="electrico-laguna"] .te-volver { color: #3d5a6c; }
+[data-ticket="electrico-laguna"] .te-volver:hover { color: #076170; }
+[data-ticket="electrico-laguna"] .f-tarjeta { background: #fff; border: 0; border-top: 3px solid #0a7f8c; box-shadow: var(--f-sombra); backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-ticket="electrico-laguna"] .f-tarjeta.f-oro { border: 0; border-top: 3px solid #0a7f8c; box-shadow: var(--f-sombra); }
+[data-ticket="electrico-laguna"] .f-titulo { font-weight: 600; letter-spacing: 0; color: #0b2f4f; }
+[data-ticket="electrico-laguna"] .f-sub { font: 500 16px/1.4 var(--f-texto-fuente); color: #3d5a6c; }
+[data-ticket="electrico-laguna"] .f-btn { background: #46f0d2; color: #0b2f4f; border: 0; font-weight: 700; letter-spacing: 0;
+  box-shadow: 0 10px 24px -12px rgba(11, 47, 79, .55), 0 0 0 1px rgba(11, 47, 79, .12); }
+[data-ticket="electrico-laguna"] .f-btn.f-sec { background: #fff; color: #076170; box-shadow: 0 0 0 1px rgba(11, 47, 79, .18); }
+[data-ticket="electrico-laguna"] .f-aviso { background: #fff; color: #0b2f4f; border-color: rgba(11, 47, 79, .16); }
+[data-ticket="electrico-laguna"] .f-aviso.info { border-left: 3px solid #0a7f8c; }
+
+/* el ticket: cuerpo = laguna, talón = blanco con el filete turquesa */
+[data-ticket="electrico-laguna"] .te-sombra { filter: drop-shadow(0 18px 24px rgba(11, 47, 79, .28)); }
+[data-ticket="electrico-laguna"] .te-ticket {
+  --te-radio: 22px; --ojal: 13px;
+  --te-tinta: #0b2f4f; --te-acento: #46f0d2; --te-ok: #8df0c0;
+  --te-f-tit: "Manrope", system-ui, sans-serif; --te-f-txt: "Manrope", system-ui, sans-serif;
+  --te-f-ser: "Manrope", system-ui, sans-serif; --te-f-mono: "Manrope", system-ui, sans-serif;
+  background: #fff; color: #fff;
+}
+[data-ticket="electrico-laguna"] .te-ticket::before { content: none; }
+[data-ticket="electrico-laguna"] .te-ticket::after { content: none; }
+[data-ticket="electrico-laguna"] .te-fondo { display: none; }
+
+[data-ticket="electrico-laguna"] .te-cuerpo {
+  background: linear-gradient(180deg, #0b2f4f 0%, #0d4a6e 42%, #0a7f8c 78%, #13a3a0 100%);
+  isolation: isolate; overflow: hidden;
+}
+/* sin foto, un resplandor de agua; con foto, la foto fundida por luminosidad y el velo azul que deja el texto legible */
+[data-ticket="electrico-laguna"] .te-cuerpo::before { content: ""; position: absolute; inset: auto -20% -30% -20%; height: 70%; z-index: -1; pointer-events: none;
+  background: radial-gradient(60% 70% at 50% 100%, rgba(141, 230, 212, .55), rgba(141, 230, 212, 0) 70%); }
+[data-ticket="electrico-laguna"][data-foto="si"] .te-foto { display: block; z-index: 1; isolation: isolate;
+  background: linear-gradient(180deg, #0d4a6e 0%, #0a7f8c 42%, #13a3a0 62%, #8de6d4 100%); }
+[data-ticket="electrico-laguna"] .te-foto img { filter: grayscale(1) contrast(1.12) brightness(1.02); mix-blend-mode: luminosity; opacity: .95; }
+[data-ticket="electrico-laguna"] .te-foto::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(11, 47, 79, .94) 0%, rgba(11, 47, 79, .74) 36%, rgba(11, 47, 79, .8) 62%, rgba(11, 47, 79, .94) 100%); }
+/* con foto el cuerpo queda transparente para que se vea (el degradé ya está en .te-foto) */
+[data-ticket="electrico-laguna"][data-foto="si"] .te-cuerpo { background: none; overflow: visible; isolation: auto; }
+[data-ticket="electrico-laguna"][data-foto="si"] .te-cuerpo::before { content: none; }
+
+[data-ticket="electrico-laguna"] .te-logo { padding: 7px 12px; border-radius: 999px; background: #6f7c86; box-shadow: 0 0 0 1px rgba(255, 255, 255, .55); }
+[data-ticket="electrico-laguna"] .te-logo img { height: 34px; opacity: 1; }
+[data-ticket="electrico-laguna"] .te-num { color: #46f0d2; letter-spacing: .22em; font-size: 11.5px; }
+[data-ticket="electrico-laguna"] .te-evento { font-weight: 500; font-size: clamp(28px, 6vw, 34px); letter-spacing: -.005em; line-height: 1.1; color: #fff; margin-top: 26px; }
+[data-ticket="electrico-laguna"] .te-cuando { font: 500 15px/1.4 var(--te-f-txt); color: rgba(255, 255, 255, .88); }
+[data-ticket="electrico-laguna"] .te-cuando b { color: #fff; font-weight: 700; }
+[data-ticket="electrico-laguna"] .te-dir { font: 500 13px/1.35 var(--te-f-txt); color: rgba(255, 255, 255, .8); }
+[data-ticket="electrico-laguna"] .te-dir .f-pin { color: #46f0d2; }
+[data-ticket="electrico-laguna"] .te-hilo { background: linear-gradient(90deg, #46f0d2, rgba(70, 240, 210, 0)); }
+[data-ticket="electrico-laguna"] .te-nombre-r { color: #46f0d2; letter-spacing: .2em; }
+[data-ticket="electrico-laguna"] .te-nombre { color: #fff; font-weight: 700; margin-bottom: 14px; }
+[data-ticket="electrico-laguna"] .te-admite { align-self: flex-start; margin-top: auto; padding: 9px 18px; border-radius: 999px; background: #46f0d2; color: #0b2f4f;
+  font: 800 clamp(14px, 3.6vw, 17px)/1 var(--te-f-tit); letter-spacing: .08em; margin-bottom: 0; }
+[data-ticket="electrico-laguna"] .te-banda { margin-top: 14px; border-radius: 999px; background: #fff; color: #0b2f4f; font: 800 13px/1.2 var(--te-f-tit); letter-spacing: .22em; }
+
+[data-ticket="electrico-laguna"] .te-talon { background: #fff; border-left: 3px solid #0a7f8c; border-top: 0; gap: 12px; }
+[data-ticket="electrico-laguna"] .te-qr { border-radius: 16px; box-shadow: 0 0 0 1px rgba(11, 47, 79, .14), 0 12px 24px -14px rgba(11, 47, 79, .5); }
+[data-ticket="electrico-laguna"] .te-aro { color: #0b2f4f; font-weight: 700; }
+[data-ticket="electrico-laguna"] .te-aro .pista { stroke: rgba(11, 47, 79, .16); }
+[data-ticket="electrico-laguna"] .te-aro .avance { stroke: #0a7f8c; }
+[data-ticket="electrico-laguna"] .te-aviso-qr { color: #3d5a6c; }
+[data-ticket="electrico-laguna"] .te-lacre svg { color: #0a7f8c; }
+[data-ticket="electrico-laguna"] .te-lacre b { font-weight: 800; letter-spacing: 0; color: #0b2f4f; }
+[data-ticket="electrico-laguna"] .te-lacre span { color: #3d5a6c; }
+[data-ticket="electrico-laguna"] .te-sello { background: rgba(11, 47, 79, .82); border-color: #8df0c0; color: #8df0c0; }
+[data-ticket="electrico-laguna"] .te-sello b { font-weight: 800; letter-spacing: .14em; }
+[data-ticket="electrico-laguna"] .te-sello span { font-weight: 700; }
+
+@container te (max-width: 720px) {
+  [data-ticket="electrico-laguna"] .te-talon { border-left: 0; border-top: 3px solid #0a7f8c; }
+}
+@keyframes te-laguna-sube { from { opacity: 0; translate: 0 16px; } }
+[data-ticket="electrico-laguna"] .te-cuerpo > * { animation: te-laguna-sube var(--mov-lento) var(--ease-entrada) backwards; }
+[data-ticket="electrico-laguna"] .te-cuerpo > :nth-child(2) { animation-delay: calc(var(--mov-escalon) * 1); }
+[data-ticket="electrico-laguna"] .te-cuerpo > :nth-child(3) { animation-delay: calc(var(--mov-escalon) * 2); }
+[data-ticket="electrico-laguna"] .te-cuerpo > :nth-child(n+4) { animation-delay: calc(var(--mov-escalon) * 3); }
+@media (prefers-reduced-motion: reduce) {
+  [data-ticket="electrico-laguna"] .te-cuerpo > * { animation: none; }
+}

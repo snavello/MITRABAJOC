@@ -31,7 +31,7 @@ apagado y lo prende plataforma por sindicato.
   la cuota sindical del X % del sueldo. El texto lo va a revisar Legales; se
   pone uno de muestra.
 
-## Decisiones que definió Code (a confirmar por SDN)
+## Decisiones que definió Code (confirmadas por SDN el 2026-12-03: «ok con tu propuesta»)
 
 - **A8. El delegado es un tilde en Trabajadores** (`Trabajador.es_delegado`).
   Lo ponen el Super Admin y el Admin de Seccional (este, solo en su seccional).

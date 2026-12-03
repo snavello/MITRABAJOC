@@ -1,0 +1,96 @@
+/* Ticket 97 · Impulso (XSD: impulso-voltio). Energía de alto rendimiento: palabras gigantes en Archivo
+   itálica condensada, banda negra y un único verde voltio #d4ff1f reservado a lo que importa. Sin foto,
+   el cuerpo es blanco con el título en negro; con foto, va a sangre en blanco y negro duro con degradé
+   negro y el texto pasa a blanco. El talón es la banda negra. */
+@font-face { font-family: "Archivo"; src: url("/static/fonts/archivo-italic.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-style: italic; font-display: swap; }
+@font-face { font-family: "Archivo"; src: url("/static/fonts/archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-style: normal; font-display: swap; }
+
+[data-ticket="impulso-voltio"] {
+  --f-noche: #0a0a0a; --f-texto: #ffffff; --f-texto-suave: #d6d6d2;
+  --f-oro: #d4ff1f; --f-oro-claro: #d4ff1f; --f-oro-oscuro: #b9e000; --f-tinta: #0a0a0a;
+  --f-vidrio: #151515; --f-filo: #2c2c2a; --f-linea: #2c2c2a;
+  --f-display: "Archivo", system-ui, sans-serif; --f-texto-fuente: "Archivo", system-ui, sans-serif; --f-mono: "Archivo", system-ui, sans-serif;
+  --f-radio: 20px; --f-radio-chico: 999px; --f-sombra: none;
+}
+[data-ticket="impulso-voltio"] .f-fondo { background: #0a0a0a; }
+[data-ticket="impulso-voltio"] .f-fondo::before { content: ""; position: absolute; left: -20%; right: -20%; top: 0; height: 240px; background: repeating-linear-gradient(115deg, rgba(212, 255, 31, .07) 0 2px, transparent 2px 22px); }
+[data-ticket="impulso-voltio"] .f-bokeh, [data-ticket="impulso-voltio"] .f-grano { display: none; }
+[data-ticket="impulso-voltio"] .te-volver { color: #d6d6d2; font: 700 italic 12px/1 "Archivo", sans-serif; font-stretch: 90%; letter-spacing: .1em; text-transform: uppercase; }
+[data-ticket="impulso-voltio"] .te-volver:hover { color: #d4ff1f; }
+[data-ticket="impulso-voltio"] .f-tarjeta { background: #fff; color: #0a0a0a; border: 0; border-left: 8px solid #d4ff1f; border-radius: 14px; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-ticket="impulso-voltio"] .f-tarjeta.f-oro { border: 0; border-left: 8px solid #d4ff1f; }
+[data-ticket="impulso-voltio"] .f-tarjeta h2 { font: 800 italic 13px/1 "Archivo", sans-serif; font-stretch: 80%; letter-spacing: .1em; text-transform: uppercase; color: #0a0a0a; }
+[data-ticket="impulso-voltio"] .f-titulo { font: 900 italic clamp(30px, 8.4vw, 40px)/.96 "Archivo", sans-serif; font-stretch: 72%; text-transform: uppercase; letter-spacing: -.01em; color: #0a0a0a; }
+[data-ticket="impulso-voltio"] .f-sub { font: 500 15.5px/1.4 "Archivo", sans-serif; color: #3d3d3d; }
+[data-ticket="impulso-voltio"] .f-btn { background: #d4ff1f; color: #0a0a0a; border: 0; box-shadow: none; font: 800 italic 14px/1 "Archivo", sans-serif; font-stretch: 85%; letter-spacing: .08em; text-transform: uppercase; }
+[data-ticket="impulso-voltio"] .f-btn.f-sec { background: #fff; color: #0a0a0a; box-shadow: inset 0 0 0 2px #0a0a0a; }
+[data-ticket="impulso-voltio"] .f-aviso { background: #fff; color: #0a0a0a; border: 0; border-left: 6px solid #d4ff1f; border-radius: 10px; }
+
+[data-ticket="impulso-voltio"] .te-sombra { filter: drop-shadow(0 18px 22px rgba(0, 0, 0, .6)); }
+[data-ticket="impulso-voltio"] .te-ticket {
+  --te-radio: 20px; --ojal: 0px;
+  --te-tinta: #0a0a0a; --te-suave: #3d3d3d; --te-rotulo: #5e5e5e; --te-acento: #0a0a0a; --te-ok: #0a0a0a; --te-perf: #d4ff1f;
+  --te-f-tit: "Archivo", system-ui, sans-serif; --te-f-txt: "Archivo", system-ui, sans-serif;
+  --te-f-ser: "Archivo", system-ui, sans-serif; --te-f-mono: "Archivo", system-ui, sans-serif;
+  background: #0a0a0a; -webkit-mask: none; mask: none;
+}
+[data-ticket="impulso-voltio"] .te-ticket::before, [data-ticket="impulso-voltio"] .te-ticket::after { content: none; }
+[data-ticket="impulso-voltio"] .te-fondo { display: none; }
+
+/* los tres rayos de velocidad, detrás del título */
+[data-ticket="impulso-voltio"] .te-deco { display: block; position: absolute; z-index: 3; inset: 0 var(--stub) 0 0; overflow: hidden; pointer-events: none; }
+[data-ticket="impulso-voltio"] .te-deco i { position: absolute; display: block; height: 7px; background: #d4ff1f; transform: skewX(-28deg); right: -10px; }
+[data-ticket="impulso-voltio"] .te-deco i:nth-child(1) { top: auto; bottom: 62px; width: 120px; }
+[data-ticket="impulso-voltio"] .te-deco i:nth-child(2) { top: auto; bottom: 48px; width: 78px; opacity: .8; }
+[data-ticket="impulso-voltio"] .te-deco i:nth-child(3) { top: auto; bottom: 34px; width: 46px; opacity: .6; }
+[data-ticket="impulso-voltio"][data-foto="si"] .te-deco, [data-ticket="impulso-voltio"] [data-tipo="cortesia"] .te-deco { display: none; }
+[data-ticket="impulso-voltio"] .te-ticket[data-tipo="cortesia"] .te-deco { display: none; }
+
+[data-ticket="impulso-voltio"] .te-cuerpo { background: #fff; --i-tx: #0a0a0a; --i-su: #3d3d3d; --i-ac: #0a0a0a; padding: 22px 24px 26px; }
+[data-ticket="impulso-voltio"][data-foto="si"] .te-cuerpo { background: none; --i-tx: #fff; --i-su: #e8e8e4; --i-ac: #d4ff1f; }
+[data-ticket="impulso-voltio"][data-foto="si"] .te-foto { display: block; background: #0a0a0a; }
+[data-ticket="impulso-voltio"] .te-foto img { filter: grayscale(1) contrast(1.35) brightness(.9); }
+[data-ticket="impulso-voltio"] .te-foto::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 10, 10, .6) 0%, rgba(10, 10, 10, .45) 30%, rgba(10, 10, 10, .78) 62%, rgba(10, 10, 10, .97) 100%); }
+
+[data-ticket="impulso-voltio"] .te-marca { position: relative; z-index: 2; }
+[data-ticket="impulso-voltio"] .te-logo { padding: 6px 12px; border-radius: 999px; background: #77797f; box-shadow: 0 0 0 2px #0a0a0a; }
+[data-ticket="impulso-voltio"] .te-logo img { height: 32px; opacity: 1; }
+[data-ticket="impulso-voltio"] .te-num { padding: 6px 12px; border-radius: 999px; background: #0a0a0a; color: #d4ff1f; font: 800 italic 12px/1 "Archivo", sans-serif; letter-spacing: .1em; }
+[data-ticket="impulso-voltio"] .te-evento { position: relative; z-index: 2; margin: 30px 0 12px; font: 900 italic clamp(40px, 12.4vw, 58px)/.9 "Archivo", sans-serif; font-stretch: 68%; text-transform: uppercase; letter-spacing: -.01em; color: var(--i-tx); }
+[data-ticket="impulso-voltio"] .te-cuando { position: relative; z-index: 2; font: 500 15px/1.4 "Archivo", sans-serif; font-style: normal; color: var(--i-su); }
+[data-ticket="impulso-voltio"] .te-cuando b { font: 800 italic 15px/1.3 "Archivo", sans-serif; font-stretch: 85%; letter-spacing: .06em; text-transform: uppercase; color: var(--i-tx); background: #d4ff1f; color: #0a0a0a; padding: 1px 6px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+[data-ticket="impulso-voltio"] .te-lugar { margin-top: 6px; }
+[data-ticket="impulso-voltio"] .te-dir { position: relative; z-index: 2; font: 500 13px/1.35 "Archivo", sans-serif; font-style: normal; color: var(--i-su); }
+[data-ticket="impulso-voltio"] .te-dir .f-pin { color: #0a0a0a; background: #d4ff1f; border-radius: 50%; padding: 3px; display: inline-flex; }
+[data-ticket="impulso-voltio"] .te-hilo { height: 5px; width: 64px; background: #d4ff1f; margin: 18px 0 14px; transform: skewX(-28deg); }
+[data-ticket="impulso-voltio"] .te-nombre-r { font: 800 italic 11px/1 "Archivo", sans-serif; font-stretch: 85%; letter-spacing: .18em; color: var(--i-su); }
+[data-ticket="impulso-voltio"] .te-nombre { font: 800 italic clamp(22px, 5.8vw, 28px)/1.1 "Archivo", sans-serif; font-stretch: 80%; text-transform: uppercase; color: var(--i-tx); margin-bottom: 16px; }
+[data-ticket="impulso-voltio"] .te-admite { margin-top: auto; align-self: flex-start; padding: 10px 16px; border-radius: 999px; background: #d4ff1f; color: #0a0a0a; font: 900 italic clamp(14px, 3.8vw, 17px)/1 "Archivo", sans-serif; font-stretch: 80%; letter-spacing: .08em; }
+[data-ticket="impulso-voltio"] .te-banda { margin: 12px 0 0; padding: 11px 14px; border-radius: 10px; background: #0a0a0a; color: #d4ff1f; font: 900 italic 14px/1.2 "Archivo", sans-serif; font-stretch: 80%; letter-spacing: .2em; box-shadow: 0 0 0 1px #d4ff1f; }
+
+[data-ticket="impulso-voltio"] .te-talon { background: #0a0a0a; border-left: 6px solid #d4ff1f; border-top: 0; color: #fff; }
+[data-ticket="impulso-voltio"] .te-qr { border-radius: 12px; box-shadow: 0 0 0 3px #d4ff1f; }
+[data-ticket="impulso-voltio"] .te-aro { font: 700 italic 12.5px/1 "Archivo", sans-serif; letter-spacing: .04em; color: #fff; }
+[data-ticket="impulso-voltio"] .te-aro .pista { stroke: rgba(255, 255, 255, .25); stroke-width: 2.4; }
+[data-ticket="impulso-voltio"] .te-aro .avance { stroke: #d4ff1f; stroke-width: 2.4; }
+[data-ticket="impulso-voltio"] .te-aviso-qr { color: #d6d6d2; }
+[data-ticket="impulso-voltio"] .te-lacre svg { color: #d4ff1f; }
+[data-ticket="impulso-voltio"] .te-lacre b { font: 900 italic 20px/1.1 "Archivo", sans-serif; font-stretch: 80%; text-transform: uppercase; color: #fff; }
+[data-ticket="impulso-voltio"] .te-lacre span { color: #d6d6d2; }
+[data-ticket="impulso-voltio"] .te-sello { border: 3px solid #0a0a0a; border-radius: 6px; background: #d4ff1f; color: #0a0a0a; rotate: -8deg; }
+[data-ticket="impulso-voltio"] .te-sello b { font: 900 italic clamp(30px, 7.6vw, 44px)/1 "Archivo", sans-serif; font-stretch: 70%; letter-spacing: .02em; }
+[data-ticket="impulso-voltio"] .te-sello span { font: 800 italic 13px/1.2 "Archivo", sans-serif; }
+
+@container te (max-width: 720px) {
+  [data-ticket="impulso-voltio"] .te-talon { border-left: 0; border-top: 6px solid #d4ff1f; }
+  [data-ticket="impulso-voltio"] .te-deco { inset: 0 0 var(--stub) 0; }
+}
+@keyframes te-imp-rayo { from { opacity: 0; translate: 60px 0; } }
+@keyframes te-imp-entra { from { opacity: 0; translate: -22px 0; } }
+[data-ticket="impulso-voltio"] .te-deco i { animation: te-imp-rayo var(--mov-entrada) var(--ease-entrada) backwards; }
+[data-ticket="impulso-voltio"] .te-deco i:nth-child(2) { animation-delay: 80ms; }
+[data-ticket="impulso-voltio"] .te-deco i:nth-child(3) { animation-delay: 160ms; }
+[data-ticket="impulso-voltio"] .te-evento { animation: te-imp-entra var(--mov-lento) var(--ease-entrada) 100ms backwards; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ticket="impulso-voltio"] .te-deco i, [data-ticket="impulso-voltio"] .te-evento { animation: none; }
+}

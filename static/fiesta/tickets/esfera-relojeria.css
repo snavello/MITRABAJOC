@@ -1,0 +1,95 @@
+/* Ticket 111 · Esfera (XSD: esfera-relojeria). Relojería: verde lacado, oro viejo y marfil. Libre Caslon
+   para los títulos y Hanken Grotesk para el resto. Los índices de la esfera dan la vuelta al borde del
+   cuerpo y una aguja de oro marca la hora del evento. Con foto, entra dentro de una esfera redonda con
+   aro de oro (nunca detrás del texto). El talón es marfil. */
+@font-face { font-family: "Libre Caslon Text"; src: url("/static/fonts/libre-caslon-text-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Libre Caslon Text"; src: url("/static/fonts/libre-caslon-text-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Hanken Grotesk"; src: url("/static/fonts/hanken-grotesk.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+[data-ticket="esfera-relojeria"] {
+  --f-noche: #f4efe3; --f-texto: #1b201d; --f-texto-suave: #545b56;
+  --f-oro: #0b211b; --f-oro-claro: #75581f; --f-oro-oscuro: #75581f; --f-tinta: #f3ecdc;
+  --f-vidrio: #fbf8f0; --f-filo: #e9dcbf; --f-linea: #e9dcbf;
+  --f-display: "Libre Caslon Text", Georgia, serif; --f-texto-fuente: "Hanken Grotesk", system-ui, sans-serif; --f-mono: "Hanken Grotesk", system-ui, sans-serif;
+  --f-radio: 14px; --f-radio-chico: 23px; --f-sombra: none;
+}
+[data-ticket="esfera-relojeria"] .f-fondo { background: linear-gradient(180deg, #0b211b 0, #10302a 160px, #f4efe3 160px); }
+[data-ticket="esfera-relojeria"] .f-bokeh, [data-ticket="esfera-relojeria"] .f-grano { display: none; }
+[data-ticket="esfera-relojeria"] .te-volver { color: #dcc390; font-weight: 500; }
+[data-ticket="esfera-relojeria"] .te-volver:hover { color: #fff; }
+[data-ticket="esfera-relojeria"] .f-tarjeta { background: #fbf8f0; border: 1px solid #e9dcbf; border-top: 3px solid #c7a465; border-radius: 14px; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-ticket="esfera-relojeria"] .f-tarjeta.f-oro { border-color: #e9dcbf; border-top-color: #c7a465; }
+[data-ticket="esfera-relojeria"] .f-tarjeta h2 { font: 500 11px/1 "Hanken Grotesk", sans-serif; letter-spacing: .2em; color: #75581f; }
+[data-ticket="esfera-relojeria"] .f-titulo { font: 400 clamp(26px, 7vw, 34px)/1.15 "Libre Caslon Text", Georgia, serif; color: #0b211b; }
+[data-ticket="esfera-relojeria"] .f-sub { font: 400 15.5px/1.5 "Hanken Grotesk", sans-serif; color: #545b56; }
+[data-ticket="esfera-relojeria"] .f-btn { background: #0b211b; color: #f3ecdc; border: 0; box-shadow: inset 0 0 0 1px #c7a465; font: 500 14px/1 "Hanken Grotesk", sans-serif; letter-spacing: .08em; }
+[data-ticket="esfera-relojeria"] .f-btn.f-sec { background: #fbf8f0; color: #0b211b; box-shadow: inset 0 0 0 1px #c7a465; }
+[data-ticket="esfera-relojeria"] .f-aviso { background: #fbf8f0; color: #1b201d; border: 1px solid #e9dcbf; border-left: 3px solid #c7a465; border-radius: 10px; }
+
+[data-ticket="esfera-relojeria"] .te-sombra { filter: drop-shadow(0 20px 24px rgba(11, 33, 27, .4)); }
+[data-ticket="esfera-relojeria"] .te-ticket {
+  --te-radio: 18px; --ojal: 13px;
+  --te-tinta: #f3ecdc; --te-suave: #e5dcc4; --te-rotulo: #dcc390; --te-acento: #dcc390; --te-ok: #dcc390; --te-perf: #75581f;
+  --te-f-tit: "Libre Caslon Text", Georgia, serif; --te-f-txt: "Hanken Grotesk", system-ui, sans-serif;
+  --te-f-ser: "Libre Caslon Text", Georgia, serif; --te-f-mono: "Hanken Grotesk", system-ui, sans-serif;
+  background: #f4efe3;
+}
+[data-ticket="esfera-relojeria"] .te-ticket::before { inset: 9px calc(var(--stub) + 0px) 9px 9px; border: 1px solid rgba(220, 195, 144, .55); border-radius: 12px; }
+[data-ticket="esfera-relojeria"] .te-ticket::after { content: none; }
+[data-ticket="esfera-relojeria"] .te-fondo { display: none; }
+
+[data-ticket="esfera-relojeria"] .te-cuerpo { background: radial-gradient(110% 80% at 30% 0, #173f34, #10302a 55%, #0b211b); padding: 24px 28px 26px; }
+[data-ticket="esfera-relojeria"][data-foto="si"] .te-cuerpo { background: #0b211b; }
+/* la esfera con la foto adentro, a un costado del título */
+[data-ticket="esfera-relojeria"][data-foto="si"] .te-foto { display: block; inset: auto; top: 68px; right: calc(var(--stub) + 22px); width: 116px; height: 116px; border-radius: 50%; background: #10302a; box-shadow: 0 0 0 3px #0b211b, 0 0 0 5px #c7a465; z-index: 4; }
+[data-ticket="esfera-relojeria"] .te-foto img { filter: grayscale(.85) sepia(.3) contrast(1.05); }
+[data-ticket="esfera-relojeria"] .te-foto::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, transparent 55%, rgba(11, 33, 27, .6)); }
+/* los índices: doce puntos de oro en ronda y una aguja */
+[data-ticket="esfera-relojeria"] .te-deco { display: block; position: absolute; z-index: 4; right: calc(var(--stub) + 14px); top: 60px; width: 132px; height: 132px; pointer-events: none; }
+[data-ticket="esfera-relojeria"] .te-deco i { position: absolute; display: block; }
+[data-ticket="esfera-relojeria"] .te-deco i:nth-child(1) { inset: 0; border-radius: 50%; background: repeating-conic-gradient(from -2deg, #c7a465 0 4deg, transparent 4deg 30deg); -webkit-mask: radial-gradient(circle, transparent 60%, #000 61% 100%); mask: radial-gradient(circle, transparent 60%, #000 61% 100%); }
+[data-ticket="esfera-relojeria"] .te-deco i:nth-child(2) { left: 64px; top: 22px; width: 3px; height: 44px; border-radius: 2px; background: #dcc390; transform-origin: 1.5px 44px; rotate: 90deg; }
+[data-ticket="esfera-relojeria"] .te-deco i:nth-child(3) { left: 61px; top: 61px; width: 10px; height: 10px; border-radius: 50%; background: #c7a465; }
+[data-ticket="esfera-relojeria"][data-foto="si"] .te-deco i:nth-child(2), [data-ticket="esfera-relojeria"][data-foto="si"] .te-deco i:nth-child(3) { display: none; }
+
+[data-ticket="esfera-relojeria"] .te-marca { position: relative; z-index: 3; }
+[data-ticket="esfera-relojeria"] .te-logo { padding: 6px 12px; border-radius: 999px; background: #77797f; box-shadow: 0 0 0 1px #c7a465; }
+[data-ticket="esfera-relojeria"] .te-logo img { height: 32px; opacity: 1; }
+[data-ticket="esfera-relojeria"] .te-num { font: 500 11px/1 "Hanken Grotesk", sans-serif; letter-spacing: .24em; color: #dcc390; }
+[data-ticket="esfera-relojeria"] .te-evento { position: relative; z-index: 3; margin: 46px 0 12px; max-width: 64%; font: 400 clamp(28px, 7.6vw, 36px)/1.12 "Libre Caslon Text", Georgia, serif; color: #f3ecdc; }
+[data-ticket="esfera-relojeria"] .te-cuando { position: relative; z-index: 3; font: 400 15px/1.45 "Hanken Grotesk", sans-serif; font-style: normal; color: #e5dcc4; }
+[data-ticket="esfera-relojeria"] .te-cuando b { font: italic 400 16px/1.4 "Libre Caslon Text", Georgia, serif; color: #dcc390; }
+[data-ticket="esfera-relojeria"] .te-dir { position: relative; z-index: 3; font: 400 13px/1.35 "Hanken Grotesk", sans-serif; font-style: normal; color: #e5dcc4; }
+[data-ticket="esfera-relojeria"] .te-dir .f-pin { color: #dcc390; }
+[data-ticket="esfera-relojeria"] .te-hilo { position: relative; z-index: 3; height: 1px; background: linear-gradient(90deg, #c7a465, rgba(199, 164, 101, 0)); margin: 18px 0 14px; }
+[data-ticket="esfera-relojeria"] .te-nombre-r { position: relative; z-index: 3; font: 500 10.5px/1 "Hanken Grotesk", sans-serif; letter-spacing: .24em; color: #dcc390; }
+[data-ticket="esfera-relojeria"] .te-nombre { position: relative; z-index: 3; font: italic 400 clamp(22px, 5.8vw, 27px)/1.2 "Libre Caslon Text", Georgia, serif; color: #f3ecdc; margin-bottom: 16px; }
+[data-ticket="esfera-relojeria"] .te-admite { position: relative; z-index: 3; margin-top: auto; align-self: flex-start; padding: 9px 18px; border-radius: 23px; background: #c7a465; color: #0b211b; font: 600 12.5px/1 "Hanken Grotesk", sans-serif; letter-spacing: .2em; }
+[data-ticket="esfera-relojeria"] .te-banda { position: relative; z-index: 3; margin: 12px 0 0; padding: 10px 14px; border-radius: 23px; border: 1px solid #dcc390; color: #dcc390; background: rgba(11, 33, 27, .6); font: 500 12px/1.2 "Hanken Grotesk", sans-serif; letter-spacing: .28em; }
+
+[data-ticket="esfera-relojeria"] .te-talon { background: #f4efe3; border-left: 1px solid #c7a465; border-top: 0; color: #1b201d; }
+[data-ticket="esfera-relojeria"] .te-qr { border-radius: 8px; box-shadow: 0 0 0 1px #c7a465, 0 0 0 5px #fbf8f0, 0 0 0 6px #e9dcbf; }
+[data-ticket="esfera-relojeria"] .te-aro { font: 500 12px/1 "Hanken Grotesk", sans-serif; letter-spacing: .02em; color: #0b211b; }
+[data-ticket="esfera-relojeria"] .te-aro .pista { stroke: #e9dcbf; stroke-width: 2.4; }
+[data-ticket="esfera-relojeria"] .te-aro .avance { stroke: #75581f; stroke-width: 2.4; }
+[data-ticket="esfera-relojeria"] .te-aviso-qr { color: #545b56; }
+[data-ticket="esfera-relojeria"] .te-lacre svg { color: #75581f; }
+[data-ticket="esfera-relojeria"] .te-lacre b { font: italic 400 19px/1.2 "Libre Caslon Text", Georgia, serif; color: #0b211b; }
+[data-ticket="esfera-relojeria"] .te-lacre span { color: #545b56; }
+[data-ticket="esfera-relojeria"] .te-sello { border: 2px solid #c7a465; border-radius: 50%; width: 148px; height: 148px; padding: 0; display: grid; place-content: center; text-align: center; background: rgba(11, 33, 27, .94); color: #dcc390; rotate: -8deg; box-shadow: 0 0 0 4px rgba(11, 33, 27, .94), 0 0 0 5px #c7a465; }
+[data-ticket="esfera-relojeria"] .te-sello b { font: italic 400 clamp(22px, 5.6vw, 28px)/1 "Libre Caslon Text", Georgia, serif; letter-spacing: .02em; }
+[data-ticket="esfera-relojeria"] .te-sello span { font: 500 12px/1.3 "Hanken Grotesk", sans-serif; letter-spacing: .1em; }
+
+@container te (max-width: 720px) {
+  [data-ticket="esfera-relojeria"] .te-ticket::before { inset: 9px 9px calc(var(--stub) + 0px) 9px; }
+  [data-ticket="esfera-relojeria"] .te-talon { border-left: 0; border-top: 1px solid #c7a465; }
+  [data-ticket="esfera-relojeria"] .te-deco { right: 18px; top: 56px; }
+  [data-ticket="esfera-relojeria"][data-foto="si"] .te-foto { right: 26px; top: 64px; }
+}
+@keyframes te-esf-aguja { from { rotate: -90deg; } 70% { rotate: 98deg; } }
+@keyframes te-esf-indice { from { opacity: 0; scale: .9; } }
+[data-ticket="esfera-relojeria"] .te-deco i:nth-child(2) { animation: te-esf-aguja 1400ms var(--ease-entrada) 200ms backwards; }
+[data-ticket="esfera-relojeria"] .te-deco i:nth-child(1) { animation: te-esf-indice var(--mov-lento) var(--ease-entrada) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ticket="esfera-relojeria"] .te-deco i:nth-child(1), [data-ticket="esfera-relojeria"] .te-deco i:nth-child(2) { animation: none; }
+}

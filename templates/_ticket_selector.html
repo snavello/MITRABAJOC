@@ -1,0 +1,60 @@
+{#- Selector del modelo de ticket de un evento (PLAN_EVENTOS.md, E17 a E22).
+
+    Se incluye donde el sindicato configura el evento y se monta con
+    `TicketSelector.montar(elemento, opciones)` (static/fiesta/ticket_selector.js).
+    No pide nada al servidor: las miniaturas son el MISMO marcado de la entrada real
+    (`_ticket.html`) con datos de muestra, así que lo que se elige es lo que se va a ver.
+
+    Lo que hace acá:
+      - carga la estructura del ticket, las 13 hojas de los modelos y la hoja del selector
+        (con sello `?v=`, como todo lo de /static/);
+      - deja un <template> con un ticket de muestra, que el script clona por modelo.
+    La lista de claves tiene que ser la de ticket_modelos.MODELOS (lo verifica
+    test_ticket_modelos.py). -#}
+{% set _modelos_ts = ['electrico-laguna', 'noticiero-indigo-claro', 'oro-sueco', 'pop-color-pleno', 'precision', 'aluminio',
+                      'tapa-revista-gigante', 'impulso-voltio', 'electrico-sobrio-fluor', 'cine-subtitulo', 'estadio-led',
+                      'esfera-relojeria', 'hipercoche'] %}
+<link rel="stylesheet" href="/static/fiesta/ticket.css?v={{ sello_static('fiesta/ticket.css') }}">
+{% for _m in _modelos_ts %}<link rel="stylesheet" href="/static/fiesta/tickets/{{ _m }}.css?v={{ sello_static('fiesta/tickets/' ~ _m ~ '.css') }}">
+{% endfor %}<link rel="stylesheet" href="/static/fiesta/ticket_selector.css?v={{ sello_static('fiesta/ticket_selector.css') }}">
+
+<div class="ts" data-ts>
+  <div class="ts-barra">
+    <div class="ts-foto" role="group" aria-label="Foto del evento en el ticket">
+      <button type="button" class="ts-sw" data-ts-foto="si" aria-pressed="false">Con foto</button>
+      <button type="button" class="ts-sw" data-ts-foto="no" aria-pressed="true">Sin foto</button>
+    </div>
+    <p class="ts-ayuda" id="ts-ayuda-foto" data-ts-ayuda></p>
+  </div>
+  <div class="ts-grilla" role="radiogroup" aria-label="Modelo del ticket" data-ts-grilla></div>
+
+  <div class="ts-modal" data-ts-modal hidden>
+    <div class="ts-modal-fondo" data-ts-cerrar></div>
+    <div class="ts-modal-caja" role="dialog" aria-modal="true" aria-label="Vista del modelo de ticket">
+      <div class="ts-modal-cab">
+        <b data-ts-modal-titulo></b>
+        <button type="button" class="ts-btn ts-btn-sec" data-ts-cerrar>Cerrar</button>
+      </div>
+      <div class="ts-modal-cuerpo" data-ts-modal-cuerpo></div>
+      <div class="ts-modal-pie">
+        <button type="button" class="ts-btn" data-ts-elegir>Elegir este modelo</button>
+      </div>
+    </div>
+  </div>
+
+  {#- El ticket de muestra. El script lo clona, le pone el modelo, el logo y los textos del evento
+      (siempre con textContent) y un QR dibujado en el navegador que NO es un código válido. -#}
+  {% set evento = {'nombre': 'Nombre del evento', 'fecha_texto': 'Fecha y hora', 'lugar': 'Lugar', 'direccion': 'Dirección', 'url_mapa': ''} %}
+  {% set reserva = {'tipo': 'afiliado', 'numero': 'R-000000', 'nombre': 'Nombre Apellido', 'cantidad': 2, 'leyenda': '', 'ultimo_ingreso': ''} %}
+  {% set habilitada = True %}
+  {% set entro_todo = False %}
+  {% set qr_svg = '' %}
+  {% set filigrana = '' %}
+  {% set texto_espera = '' %}
+  {% set entrada_desde = '' %}
+  {% set muestra = True %}
+  {% set tk = {'modelo': 'gala', 'con_foto': False, 'foto_url': '', 'logo_url': '', 'logo_alt': ''} %}
+  <template data-ts-muestra data-logo-defecto="/static/fiesta/logo_supara_tinta.png?v={{ sello_static('fiesta/logo_supara_tinta.png') }}">
+    {% include "_ticket.html" %}
+  </template>
+</div>

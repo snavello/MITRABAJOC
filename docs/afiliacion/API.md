@@ -47,7 +47,7 @@ Además `E-IDENT-01` (CUIL con verificador inválido) en `/verificar`.
   - `error` (no se pudo leer el recibo) → `puede_firmar=false`, sin gasto contado: pedir otra foto.
   - Nada de lo que declaró (CUIL, DNI, nombre) vuelve en la respuesta.
   Antes de gastar: 403/422/409/429 con los códigos de arriba. 422 de datos trae `campos: {campo: mensaje}`.
-- `POST /api/afiliarme/firmar` `{solicitud, firma: "data:image/png;base64,...", acepto: true}` → `{ok, estado:"pendiente", mail:"j***@dominio", mensaje}`. Guarda la firma, el texto exacto aceptado, el porcentaje y el momento. `solicitud` es la referencia de `/verificar`. Fallas: 409 `E-AFIL-06`, 422 si falta `acepto` o la firma no tiene trazo.
+- `POST /api/afiliarme/firmar` `{solicitud, firma: "data:image/png;base64,...", acepto: true}` → `{ok, estado:"pendiente", mail:"j***@dominio", mensaje}`. Guarda la firma y el momento; el texto y el porcentaje que quedan son los que devolvió `/verificar` (se congelan ahí: es lo que la persona leyó, aunque el sindicato los cambie después). `solicitud` es la referencia de `/verificar`. Fallas: 409 `E-AFIL-06`, 422 si falta `acepto` o la firma no tiene trazo.
 
 ## Elegir la clave (enlace del mail de aceptación, token firmado de 7 días)
 

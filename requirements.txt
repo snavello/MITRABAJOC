@@ -17,6 +17,9 @@ fastembed==0.8.0
 pgvector==0.4.2
 pypdf==6.21.4
 pywebpush==2.5.0
+# Cifrado de las credenciales de MercadoPago de cada sindicato (secretos.py, Fernet).
+# Ya viene como dependencia de pywebpush; se fija a la versión probada.
+cryptography==50.0.2
 # Cliente async para carga/correr_job.py (el generador de carga que corre
 # en un Job de Render, disparado desde la pestaña "Tests" de /entornos).
 httpx==0.28.1
