@@ -305,6 +305,15 @@ class Sindicato(SQLModel, table=True):
     afiliacion_disclaimer: str = ""           # vacío = el texto de muestra de afiliacion.py
     afiliacion_meses_recibo: int = 6          # antigüedad máxima del recibo
     afiliacion_tope_diario: int = 20          # verificaciones por delegado y por día
+    # ---- MercadoPago del módulo Eventos (PLAN_EVENTOS.md, E4 y E11) ----
+    # Las credenciales con las que el sindicato cobra sus entradas, CIFRADAS
+    # con SECRETOS_CLAVE (secretos.py). Las carga SOLO plataforma, nunca se
+    # devuelven por ninguna ruta y cada cambio queda en LogPlataforma (sin el
+    # valor). Vacío = sin credenciales: solo eventos gratuitos.
+    mp_token_cifrado: str = Field(default="")
+    mp_secreto_cifrado: str = Field(default="")
+    mp_cargado_por: str = Field(default="")
+    mp_cargado_en: str = Field(default="")    # "AAAA-MM-DD HH:MM:SS", hora de Buenos Aires
 
 
 class Seccional(SQLModel, table=True):
@@ -10593,6 +10602,9 @@ def quien_es_usuario_sindicato(usuario_id: int) -> str:
 # acceso a datos. Toda función RECIBE la sesión: una sesión por request.
 from fastapi import HTTPException
 import fiesta
+import mercadopago
+import secretos
+import ticket_modelos
 
 class FiestaEvento(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -10611,6 +10623,19 @@ class FiestaEvento(SQLModel, table=True):
     creado: str = Field(default_factory=fechas.ahora_con_segundos)
     foto_datos: Optional[bytes] = Field(default=None, sa_column=Column(_LargeBinary, nullable=True))
     foto_mime: str = ""
+    # ---- Módulo Eventos (PLAN_EVENTOS.md, E6): la misma tabla, generalizada.
+    # `sindicato_id` NULL = el evento de la herramienta de /entornos (la Fiesta
+    # SUPARA de siempre, que no cambia). Con valor, es de ese sindicato.
+    sindicato_id: Optional[int] = Field(default=None, foreign_key="sindicato.id", index=True)
+    seccional_id: Optional[int] = Field(default=None, index=True)   # NULL = todo el sindicato (E8)
+    estado: str = Field(default="publicado")  # borrador | publicado | finalizado (E7)
+    acceso: str = Field(default="padron")        # app | padron (E2)
+    filigrana_texto: str = ""             # semilla de la filigrana del ticket (E9)
+    descriptor_cobro: str = ""            # rótulo del resumen de la tarjeta, hasta 22 (E9)
+    descripcion: str = ""
+    creado_por: str = ""
+    modelo_ticket: str = ""               # ticket_modelos; vacío = Gala (E17)
+    ticket_con_foto: bool = True          # E18
 
 
 class FiestaPadron(SQLModel, table=True):
@@ -10650,6 +10675,10 @@ class FiestaReserva(SQLModel, table=True):
     nota: str = ""
     leyenda: str = ""                     # la de la cortesía
     emitida_por: str = ""
+    # Reserva por la app del afiliado (PLAN_EVENTOS.md, E13): la identidad es el
+    # CUIL de la sesión y el tope por afiliado se cuenta por CUIL.
+    cuil: str = Field(default="", index=True)
+    trabajador_id: Optional[int] = None
 
 
 class FiestaIngreso(SQLModel, table=True):
@@ -10689,10 +10718,13 @@ class FiestaAvisoPago(SQLModel, table=True):
 
 
 def fiesta_evento_activo(s: Session) -> Optional[FiestaEvento]:
-    """El evento que muestran las dos apps (la tabla admite varios; se ve el
-    activo más nuevo). Sin los bytes de la foto."""
+    """El evento que muestran las dos apps de la herramienta de /entornos (la
+    tabla admite varios; se ve el activo más nuevo). Sin los bytes de la foto.
+    Solo mira los eventos SIN sindicato: los del módulo Eventos (PLAN_EVENTOS.md)
+    son de cada sindicato y se piden por su id."""
     return s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
-                  .where(FiestaEvento.activo == True)       # noqa: E712
+                  .where(FiestaEvento.activo == True,       # noqa: E712
+                         FiestaEvento.sindicato_id == None)  # noqa: E711
                   .order_by(FiestaEvento.id.desc())).first()
 
 
@@ -10711,7 +10743,15 @@ def fiesta_evento_dict(s: Session, e: FiestaEvento) -> dict:
             "tope_por_afiliado": e.tope_por_afiliado, "tope_general": e.tope_general,
             "horas_antes": e.horas_antes, "minutos_vencimiento": e.minutos_vencimiento,
             "leyenda_cortesia": e.leyenda_cortesia,
-            "foto": fiesta_tiene_foto(s, e.id)}
+            "foto": fiesta_tiene_foto(s, e.id),
+            # Módulo Eventos (PLAN_EVENTOS.md). Los de la herramienta vieja salen
+            # con sindicato_id None, publicado y acceso por padrón.
+            "sindicato_id": e.sindicato_id, "seccional_id": e.seccional_id,
+            "estado": e.estado, "acceso": e.acceso, "descripcion": e.descripcion or "",
+            "filigrana_texto": e.filigrana_texto or "", "descriptor_cobro": e.descriptor_cobro or "",
+            "gratuito": e.precio <= 0,
+            "modelo_ticket": ticket_modelos.normalizar(e.modelo_ticket),
+            "ticket_con_foto": bool(e.ticket_con_foto)}
 
 
 def fiesta_vencer_pendientes(s: Session, evento_id: int, commit: bool = True) -> int:
@@ -10727,53 +10767,93 @@ def fiesta_vencer_pendientes(s: Session, evento_id: int, commit: bool = True) ->
     return r.rowcount or 0
 
 
-def _fiesta_activas(s: Session, evento_id: int, padron_id: int = None) -> list:
+def _fiesta_activas(s: Session, evento_id: int, padron_id: int = None, cuil: str = None) -> list:
     q = select(FiestaReserva.cantidad, FiestaReserva.estado, FiestaReserva.vence).where(
         FiestaReserva.evento_id == evento_id,
         FiestaReserva.estado.in_(("pendiente", "pagada")))
     if padron_id is not None:
         q = q.where(FiestaReserva.padron_id == padron_id)
+    if cuil is not None:
+        q = q.where(FiestaReserva.cuil == cuil)
     return [{"cantidad": c, "estado": est, "vence": v} for c, est, v in s.exec(q).all()]
 
 
-def fiesta_disponibles(s: Session, evento: FiestaEvento, padron_id: int = None) -> int:
+def fiesta_disponibles(s: Session, evento: FiestaEvento, padron_id: int = None,
+                       cuil: str = None) -> int:
     """Lo que queda del tope general (o del tope del afiliado si se pasa su
-    padron_id). Vence primero lo que haya que vencer."""
+    padron_id, o su CUIL en la reserva por la app). Vence primero lo que haya
+    que vencer."""
     fiesta_vencer_pendientes(s, evento.id)
-    if padron_id is None:
+    if padron_id is None and cuil is None:
         return fiesta.disponibles(evento.tope_general, _fiesta_activas(s, evento.id))
-    return fiesta.disponibles_afiliado(evento.tope_por_afiliado, _fiesta_activas(s, evento.id, padron_id))
+    return fiesta.disponibles_afiliado(evento.tope_por_afiliado,
+                                       _fiesta_activas(s, evento.id, padron_id, cuil))
 
 
-def fiesta_crear_reserva(s: Session, evento: FiestaEvento, padron: FiestaPadron,
-                         cantidad: int) -> FiestaReserva:
-    """Cuenta y descuenta en LA MISMA transacción, con el evento bloqueado
+def _fiesta_reservar(s: Session, evento_id: int, precio: int, minutos: int, cantidad,
+                     padron_id: Optional[int], cuil: Optional[str], datos: dict) -> FiestaReserva:
+    """El núcleo de toda reserva de afiliado, por el padrón del evento o por la
+    app. Cuenta y descuenta en LA MISMA transacción, con el evento bloqueado
     (SELECT ... FOR UPDATE): dos personas reservando las últimas entradas a la
-    vez no pueden pasarse del tope. Lanza E-FIESTA-02 (sin cupo general) o
-    E-FIESTA-03 (pasa el tope del afiliado)."""
+    vez no pueden pasarse del tope. El estado del evento se mira ADENTRO del
+    lock (E7). Con precio 0 la reserva nace pagada y sin vencimiento (E5), y
+    sigue sujeta al cupo y al tope. Lanza E-FIESTA-02 / E-FIESTA-03 /
+    E-EVENTO-01."""
     n = fiesta.cantidad_valida(cantidad)
     if not n:
         raise HTTPException(400, "Elegí cuántas entradas querés reservar.")
-    evento_id, precio, minutos = evento.id, evento.precio, evento.minutos_vencimiento
-    padron_id, legajo, dni, nombre = padron.id, padron.legajo, padron.dni, padron.nombre
     s.commit()                            # cierra lo anterior: el lock arranca limpio
     bloqueado = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
                        .where(FiestaEvento.id == evento_id).with_for_update()).one()
+    if bloqueado.estado != "publicado":
+        s.rollback()
+        raise errores.ErrorApp("E-EVENTO-01")
     fiesta_vencer_pendientes(s, evento_id, commit=False)
     if n > fiesta.disponibles_afiliado(bloqueado.tope_por_afiliado,
-                                       _fiesta_activas(s, evento_id, padron_id)):
+                                       _fiesta_activas(s, evento_id, padron_id, cuil)):
         s.rollback()
         raise errores.ErrorApp("E-FIESTA-03")
     if n > fiesta.disponibles(bloqueado.tope_general, _fiesta_activas(s, evento_id)):
         s.rollback()
         raise errores.ErrorApp("E-FIESTA-02")
-    r = FiestaReserva(evento_id=evento_id, padron_id=padron_id, tipo="afiliado",
-                      legajo=legajo, dni=dni, nombre=nombre,
-                      cantidad=n, importe=precio * n, estado="pendiente",
-                      vence=fiesta.vence_en(minutos), token=fiesta.nuevo_token())
+    precio = bloqueado.precio if bloqueado.precio is not None else precio
+    if precio <= 0:
+        r = FiestaReserva(evento_id=evento_id, padron_id=padron_id, cuil=cuil or "", tipo="afiliado",
+                          cantidad=n, importe=0, estado="pagada", pagada_en=fiesta.sello(),
+                          vence="", token=fiesta.nuevo_token(), **datos)
+    else:
+        r = FiestaReserva(evento_id=evento_id, padron_id=padron_id, cuil=cuil or "", tipo="afiliado",
+                          cantidad=n, importe=precio * n, estado="pendiente",
+                          vence=fiesta.vence_en(bloqueado.minutos_vencimiento or minutos),
+                          token=fiesta.nuevo_token(), **datos)
     s.add(r)
     s.commit()
     s.refresh(r)
+    return r
+
+
+def fiesta_crear_reserva(s: Session, evento: FiestaEvento, padron: FiestaPadron,
+                         cantidad: int) -> FiestaReserva:
+    """Reserva por el padrón del evento (legajo + DNI). Lanza E-FIESTA-02 (sin
+    cupo general) o E-FIESTA-03 (pasa el tope del afiliado)."""
+    evento_id, precio, minutos = evento.id, evento.precio, evento.minutos_vencimiento
+    datos = {"legajo": padron.legajo, "dni": padron.dni, "nombre": padron.nombre}
+    return _fiesta_reservar(s, evento_id, precio, minutos, cantidad, padron.id, None, datos)
+
+
+def fiesta_crear_reserva_app(s: Session, evento: FiestaEvento, cuil: str, nombre: str,
+                             trabajador_id: Optional[int], cantidad: int) -> FiestaReserva:
+    """Reserva por la app del afiliado (E13): la identidad es el CUIL de la
+    sesión, el tope por afiliado se cuenta por CUIL y el nombre es el de la
+    cuenta. Sin legajo ni DNI."""
+    evento_id, precio, minutos = evento.id, evento.precio, evento.minutos_vencimiento
+    r = _fiesta_reservar(s, evento_id, precio, minutos, cantidad, None, cuil,
+                         {"legajo": "", "dni": "", "nombre": nombre or ""})
+    if trabajador_id:
+        r.trabajador_id = trabajador_id
+        s.add(r)
+        s.commit()
+        s.refresh(r)
     return r
 
 
@@ -10788,6 +10868,9 @@ def fiesta_crear_cortesia(s: Session, evento: FiestaEvento, nombre: str, dni: st
     s.commit()
     bloqueado = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento))
                        .where(FiestaEvento.id == evento_id).with_for_update()).one()
+    if bloqueado.estado != "publicado":
+        s.rollback()
+        raise errores.ErrorApp("E-EVENTO-01")
     fiesta_vencer_pendientes(s, evento_id, commit=False)
     if n > fiesta.disponibles(bloqueado.tope_general, _fiesta_activas(s, evento_id)):
         s.rollback()
@@ -10935,6 +11018,12 @@ def fiesta_reservas_del_padron(s: Session, evento_id: int, padron_id: int) -> li
         .order_by(FiestaReserva.id.desc())).all())
 
 
+def fiesta_reservas_del_cuil(s: Session, evento_id: int, cuil: str) -> list:
+    return list(s.exec(select(FiestaReserva).where(
+        FiestaReserva.evento_id == evento_id, FiestaReserva.cuil == cuil)
+        .order_by(FiestaReserva.id.desc())).all())
+
+
 def fiesta_listar_reservas(s: Session, evento_id: int, estado: str = "", tipo: str = "",
                            q: str = "", ingreso: str = "todas") -> list:
     fiesta_vencer_pendientes(s, evento_id)
@@ -11059,6 +11148,151 @@ def fiesta_hay_admin(s: Session, evento_id: int) -> bool:
     return s.exec(select(FiestaOperador.id).where(
         FiestaOperador.evento_id == evento_id, FiestaOperador.rol == "admin",
         FiestaOperador.activo == True)).first() is not None                             # noqa: E712
+
+
+# ---------------------------------------------------------------------
+# Módulo Eventos (PLAN_EVENTOS.md): la Fiesta generalizada por sindicato
+# ---------------------------------------------------------------------
+# Mismas tablas y mismo motor que la herramienta de /entornos: lo que cambia es
+# que cada evento es de un sindicato (`FiestaEvento.sindicato_id`) y puede ser
+# de una seccional. Toda función recibe la sesión (una por request).
+
+def eventos_mp_credenciales(s: Session, sindicato_id: int) -> dict:
+    """{"token", "secreto"} DESCIFRADOS del sindicato, para uso interno del
+    servidor (crear la preferencia, validar el aviso). Vacíos si no hay o si
+    SECRETOS_CLAVE no sirve. NUNCA sale de una ruta."""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return {"token": "", "secreto": ""}
+    return {"token": secretos.descifrar(sind.mp_token_cifrado),
+            "secreto": secretos.descifrar(sind.mp_secreto_cifrado)}
+
+
+def eventos_mp_modo(s: Session, sindicato_id: int) -> str:
+    """"mock" (MP_MOCK=1, cualquier sindicato, E12), "real" (el sindicato tiene
+    token Y secreto del webhook descifrables) o "apagado". Sin las dos cosas el
+    pago no se podría confirmar, así que no se cobra."""
+    c = eventos_mp_credenciales(s, sindicato_id)
+    return mercadopago.modo(c["token"] if c["secreto"] else "")
+
+
+def eventos_mp_estado(s: Session, sindicato_id: int) -> dict:
+    """Lo único que se puede MOSTRAR de las credenciales: si están, quién las
+    cargó y cuándo. Nunca el valor."""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return {"cargadas": False, "token": False, "secreto": False, "cargado_por": "",
+                "cargado_en": "", "cifrado_disponible": secretos.disponible(), "modo": "apagado"}
+    tiene_token, tiene_secreto = bool(sind.mp_token_cifrado), bool(sind.mp_secreto_cifrado)
+    return {"cargadas": tiene_token and tiene_secreto, "token": tiene_token, "secreto": tiene_secreto,
+            "cargado_por": sind.mp_cargado_por or "", "cargado_en": sind.mp_cargado_en or "",
+            "cifrado_disponible": secretos.disponible(),
+            "modo": eventos_mp_modo(s, sindicato_id)}
+
+
+def eventos_guardar_mp(s: Session, sindicato_id: int, token: str, secreto: str, quien: str) -> bool:
+    """Guarda (cifradas) las credenciales de MercadoPago del sindicato. Un valor
+    vacío no pisa el que ya estaba. Lanza `secretos.ErrorSecretos` si no hay
+    SECRETOS_CLAVE (falla cerrado: nada queda en claro). False si el sindicato
+    no existe."""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return False
+    token, secreto = (token or "").strip(), (secreto or "").strip()
+    cifrado_token = secretos.cifrar(token) if token else sind.mp_token_cifrado
+    cifrado_secreto = secretos.cifrar(secreto) if secreto else sind.mp_secreto_cifrado
+    sind.mp_token_cifrado, sind.mp_secreto_cifrado = cifrado_token, cifrado_secreto
+    sind.mp_cargado_por, sind.mp_cargado_en = quien, fechas.ahora_con_segundos()
+    s.add(sind)
+    s.commit()
+    return True
+
+
+def eventos_quitar_mp(s: Session, sindicato_id: int, quien: str) -> bool:
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return False
+    sind.mp_token_cifrado = sind.mp_secreto_cifrado = ""
+    sind.mp_cargado_por, sind.mp_cargado_en = quien, fechas.ahora_con_segundos()
+    s.add(sind)
+    s.commit()
+    return True
+
+
+def evento_de_sindicato(s: Session, sindicato_id: int, evento_id: int, alcance=None):
+    """(evento, propio) o None. None si no existe, es de OTRO sindicato o queda
+    fuera del alcance de quien pide (la ruta contesta 404, nunca 403). Un evento
+    general (sin seccional) lo ve un usuario acotado pero no es suyo para
+    editar (`propio` False, E8). Sin los bytes de la foto."""
+    e = s.exec(select(FiestaEvento).options(*_sin_bytes(FiestaEvento)).where(
+        FiestaEvento.id == evento_id, FiestaEvento.sindicato_id == sindicato_id)).first()
+    if not e:
+        return None
+    if alcance is not None and not (e.seccional_id is None or e.seccional_id in alcance):
+        return None
+    return e, (alcance is None or e.seccional_id in alcance)
+
+
+def eventos_del_sindicato(s: Session, sindicato_id: int, alcance=None) -> list:
+    """Los eventos del sindicato, el más nuevo primero, con el recorte de
+    seccional EN LA CONSULTA y la marca `propio` (la ruta no deja editar un
+    general a quien está acotado). `alcance` None = todas; set() = ninguna,
+    pero los generales igual se ven (lectura)."""
+    q = select(FiestaEvento).options(*_sin_bytes(FiestaEvento)).where(
+        FiestaEvento.sindicato_id == sindicato_id)
+    if alcance is not None:
+        q = q.where((FiestaEvento.seccional_id == None) |            # noqa: E711
+                    (FiestaEvento.seccional_id.in_(list(alcance) or [0])))
+    filas = s.exec(q.order_by(FiestaEvento.id.desc())).all()
+    secs = {x.id: x.nombre for x in s.exec(select(Seccional).where(
+        Seccional.sindicato_id == sindicato_id)).all()}
+    salida = []
+    for e in filas:
+        d = fiesta_evento_dict(s, e)
+        d["propio"] = alcance is None or e.seccional_id in alcance
+        d["seccional"] = secs.get(e.seccional_id, "") if e.seccional_id else ""
+        d["contadores"] = fiesta_contadores(s, e)
+        salida.append(d)
+    return salida
+
+
+def _eventos_de_afiliado_q(sindicato_id: int, seccional_id: Optional[int]):
+    q = select(FiestaEvento).options(*_sin_bytes(FiestaEvento)).where(
+        FiestaEvento.sindicato_id == sindicato_id, FiestaEvento.estado == "publicado",
+        FiestaEvento.acceso == "app")
+    if seccional_id:
+        return q.where((FiestaEvento.seccional_id == None) |         # noqa: E711
+                       (FiestaEvento.seccional_id == seccional_id))
+    # Un afiliado sin seccional ve solo los generales.
+    return q.where(FiestaEvento.seccional_id == None)                # noqa: E711
+
+
+def eventos_para_afiliado(s: Session, sindicato_id: int, seccional_id: Optional[int]) -> list:
+    """Los eventos que un afiliado ve en la app: publicados, de su sindicato, con
+    acceso «por la app» y de su seccional o generales (E8)."""
+    return list(s.exec(_eventos_de_afiliado_q(sindicato_id, seccional_id)
+                       .order_by(FiestaEvento.fecha_hora, FiestaEvento.id)).all())
+
+
+def evento_para_afiliado(s: Session, sindicato_id: int, seccional_id: Optional[int],
+                         evento_id: int) -> Optional[FiestaEvento]:
+    return s.exec(_eventos_de_afiliado_q(sindicato_id, seccional_id)
+                  .where(FiestaEvento.id == evento_id)).first()
+
+
+def eventos_borrar_del_sindicato(s: Session, sindicato_id: int) -> None:
+    """Borra los eventos del sindicato y todo lo que cuelga de ellos (padrón,
+    reservas, ingresos, operadores, avisos de pago). Sin commit: lo cierra
+    quien llama, en la misma transacción que borra el sindicato."""
+    ids = list(s.exec(select(FiestaEvento.id).where(FiestaEvento.sindicato_id == sindicato_id)).all())
+    if not ids:
+        return
+    rids = list(s.exec(select(FiestaReserva.id).where(FiestaReserva.evento_id.in_(ids))).all())
+    if rids:
+        s.exec(text("DELETE FROM fiestaingreso WHERE reserva_id = ANY(:r)").bindparams(r=rids))
+    for modelo in (FiestaReserva, FiestaPadron, FiestaOperador, FiestaAvisoPago):
+        s.exec(text(f"DELETE FROM {modelo.__tablename__} WHERE evento_id = ANY(:e)").bindparams(e=ids))
+    s.exec(text("DELETE FROM fiestaevento WHERE id = ANY(:e)").bindparams(e=ids))
 
 
 # =====================================================================
