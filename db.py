@@ -5021,12 +5021,14 @@ def guardar_datos_personales(s: Session, cuil: str, nombre: str = None,
     datos mal.
 
     El NOMBRE se resuelve así, en este orden:
-    a) si `apellidos` o `nombres` traen texto: se guardan los dos (recortados
-       a 100; el que no vino queda "") y `nombre` = «Apellidos, Nombres»
-       (`nombre_persona.componer`, recortado a 200);
+    a) si `apellidos` Y `nombres` traen texto: se guardan los dos (recortados
+       a 100) y `nombre` = «Apellidos, Nombres» (`nombre_persona.componer`,
+       recortado a 200). Uno solo de los dos no alcanza: con medio nombre no
+       se pisa el que había, y se sigue con b);
     b) si no, y `nombre` trae texto: si es DISTINTO del guardado se guarda
        como siempre y `apellidos`/`nombres` salen de `nombre_persona.partir`
-       (quedan "" si no hay una coma clara); si es IGUAL, no se toca nada;
+       (recortados a 100; quedan "" si no hay una coma clara); si es IGUAL, no
+       se toca nada;
     c) si no vino nada: no se toca nada. Un nombre vacío no pisa al que había:
        es el caso del alta masiva y del registro, donde el campo puede venir
        en blanco y el padrón ya tenía el nombre bueno.
@@ -5040,14 +5042,17 @@ def guardar_datos_personales(s: Session, cuil: str, nombre: str = None,
     `fecha_nacimiento` llega ya normalizada a ISO (o "" para borrarla): quien
     la recibe de un formulario la pasa antes por `listas.normalizar_fecha`."""
     c = asegurar_cuenta(s, cuil, cuenta)
-    if (apellidos or "").strip() or (nombres or "").strip():
-        c.apellidos = _limpiar_nombre(apellidos)[:nombre_persona.MAX_APELLIDOS]
-        c.nombres = _limpiar_nombre(nombres)[:nombre_persona.MAX_NOMBRES]
+    ap, no = _limpiar_nombre(apellidos), _limpiar_nombre(nombres)
+    if ap and no:
+        c.apellidos = ap[:nombre_persona.MAX_APELLIDOS]
+        c.nombres = no[:nombre_persona.MAX_NOMBRES]
         c.nombre = nombre_persona.componer(c.apellidos, c.nombres)[:nombre_persona.MAX_COMPUESTO]
     elif nombre is not None and nombre.strip():
         if nombre.strip()[:200] != c.nombre:
             c.nombre = nombre.strip()[:200]
-            c.apellidos, c.nombres = nombre_persona.partir(c.nombre)
+            ap, no = nombre_persona.partir(c.nombre)
+            c.apellidos = ap[:nombre_persona.MAX_APELLIDOS]
+            c.nombres = no[:nombre_persona.MAX_NOMBRES]
     for campo, valor in (domicilio or {}).items():
         if campo in geo.CAMPOS_DOMICILIO:
             setattr(c, campo, valor)

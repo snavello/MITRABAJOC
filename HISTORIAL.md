@@ -12304,7 +12304,7 @@ siendo `nombre`, y como el compuesto empieza por el apellido, el padrón queda o
 apellido sin tocar un solo ORDER BY.
 
 **Una sola regla de escritura** (`db.guardar_datos_personales`, con `nombre_persona.py`):
-con `apellidos` o `nombres` se guardan los dos y se arma el compuesto; con solo `nombre`
+con `apellidos` y `nombres` se guardan los dos y se arma el compuesto; con solo `nombre`
 distinto del guardado se guarda y se parte únicamente si tiene exactamente una coma con
 texto a los dos lados; con el mismo `nombre`, o sin nada, no se toca. **No se adivina**: en
 «PEREZ JUAN CARLOS» no hay forma de saber cuál es el apellido. Por eso la alta masiva y la
