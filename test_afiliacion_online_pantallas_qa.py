@@ -66,7 +66,9 @@ def test_el_modal_de_afiliaciones_maneja_el_foco():
 # ------------------------------------------------------------ configuración
 def test_la_configuracion_nombra_los_marcadores_y_pone_el_error_junto_al_campo():
     t = _leer("templates", "_admin_afiliaciones.html")
-    assert "{porcentaje}" in t and "{sindicato}" in t and "obligatorio" in t
+    assert "{porcentaje}" in t and "{sindicato}" in t and "tiene que decir la cuota" in t
+    # el texto de muestra se puede llevar al campo CON sus marcadores (no hay que copiarlo de la vista previa)
+    assert 'id="afa-usar-muestra"' in t and "t.value = est.muestra" in _js_admin()
     for campo in ("cuota", "meses", "tope", "texto"):
         assert 'id="afa-e-%s"' % campo in t and 'aria-describedby="afa-e-%s"' % campo in t
     js = _js_admin()

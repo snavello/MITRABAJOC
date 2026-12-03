@@ -45,6 +45,22 @@ def test_porcentaje_y_disclaimer():
     assert afiliacion.texto_disclaimer("a {b} {porcentaje}", 1, "X") == "a {b} 1"
 
 
+def test_un_texto_propio_dice_la_cuota_con_el_marcador_o_escribiendola():
+    si = afiliacion.dice_la_cuota
+    assert si("Acepto {porcentaje} %", 2) and si("Acepto {porcentaje} %", 0)        # el marcador vale siempre
+    for texto in ("del 2 % del sueldo", "del 2% del sueldo", "2 por ciento", "2 POR CIENTO", "el 2,0 %", "(2%)"):
+        assert si(texto, 2), texto
+    for texto in ("del 12 % del sueldo", "del 2,5 % del sueldo", "1,2 %", "2 pesos", "dos por ciento", "20 %", ""):
+        assert not si(texto, 2), texto
+    for texto in ("2,5 %", "2.5%", "2,50 %", "2,5 por ciento"):
+        assert si(texto, 2.5), texto
+    for texto in ("2 %", "2,55 %", "12,5 %", "25 %"):
+        assert not si(texto, 2.5), texto
+    assert not si("del 2 % del sueldo", 0) and not si("del 2 % del sueldo", None)
+    assert "«2,5 %»" in afiliacion.error_de_texto_sin_cuota(2.5)
+    assert afiliacion.error_de_texto_sin_cuota(0).startswith("Cargá primero la cuota")
+
+
 def test_nombre_corto_es_primer_nombre_e_inicial():
     assert afiliacion.nombre_corto("juan pablo", "pérez") == "Juan P."
     assert afiliacion.nombre_corto("", "pérez") == "P." and afiliacion.nombre_corto("Ana", "") == "Ana"

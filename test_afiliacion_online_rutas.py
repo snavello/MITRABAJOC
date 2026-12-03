@@ -636,7 +636,46 @@ def test_el_panel_con_el_modulo_apagado_da_403():
     c = _panel("20300000011")
     assert c.get("/admin/afiliaciones/lista").status_code == 403
     assert c.get("/admin/afiliaciones/configuracion").status_code == 403
-    assert c.post("/admin/trabajador/delegado", data={"trabajador_id": 1, "es_delegado": "1"}).status_code == 403
+
+
+def test_la_marca_de_delegado_no_depende_del_modulo():
+    """Ser delegado es un dato de la persona en el gremio: se marca, se ve y se
+    quita en Trabajadores con el módulo de afiliación en línea apagado (SDN,
+    2026-12-03). Lo que sigue pidiendo el módulo es la pestaña «Afiliar» de su
+    app y las rutas del delegado."""
+    sid = _sindicato("Afil Marca Sin Modulo", mods=["recibos"])
+    admin, _ = _cuil(901)
+    cuil_t, _ = _cuil(902)
+    with db.get_session() as s:
+        s.add(UsuarioSindicato(sindicato_id=sid, usuario=admin, cuil=admin, nombre="X",
+                               clave_hash=auth.hashear_clave("clave"), debe_cambiar_clave=False, es_super_admin=True))
+        t = Trabajador(sindicato_id=sid, cuil=cuil_t, activo=True)
+        s.add(t)
+        s.commit()
+        tid = t.id
+    c = _panel(admin)
+    antes = c.get("/admin/trabajadores/lista").json()["html"]
+    assert "Marcar como delegado" in antes and ">delegado</span>" not in antes
+    r = c.post("/admin/trabajador/delegado", data={"trabajador_id": tid, "es_delegado": "1"})
+    assert r.status_code == 200 and r.json()["es_delegado"] is True
+    despues = c.get("/admin/trabajadores/lista").json()["html"]
+    assert ">delegado</span>" in despues and "Quitar como delegado" in despues
+    # sin el módulo, la marca no promete el QR
+    assert "código QR" not in despues
+    # y no abre nada de la afiliación en línea: ni la bandeja ni las rutas del delegado
+    assert c.get("/admin/afiliaciones/lista").status_code == 403
+    assert main._afiliar_disponible(sid, cuil_t, set(["recibos"])) is False
+    assert c.post("/admin/trabajador/delegado", data={"trabajador_id": tid, "es_delegado": ""}).json()["es_delegado"] is False
+    assert ">delegado</span>" not in c.get("/admin/trabajadores/lista").json()["html"]
+
+
+def test_con_el_modulo_la_marca_dice_que_puede_afiliar():
+    cuil_t, _ = _cuil(903)
+    with db.get_session() as s:
+        s.add(Trabajador(sindicato_id=S1, cuil=cuil_t, activo=True, es_delegado=True))
+        s.commit()
+    html = _panel().get("/admin/trabajadores/lista", params={"cuil": cuil_t}).json()["html"]
+    assert ">delegado</span>" in html and "código QR" in html and "Quitar como delegado" in html
 
 
 def test_las_fotos_solo_mientras_esta_pendiente_y_cada_vista_queda_registrada():

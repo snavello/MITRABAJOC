@@ -79,7 +79,7 @@
     cargar(1);
   }
 
-  // El tilde «Delegado» de la afiliación en línea: lo manda al servidor (que
+  // El tilde «Delegado» (se ofrece siempre, con o sin afiliación en línea): lo manda al servidor (que
   // recorta por seccional y rechaza lo ajeno con 404) y vuelve a dibujar la página.
   function delegado(id, valor) {
     var fd = new FormData();

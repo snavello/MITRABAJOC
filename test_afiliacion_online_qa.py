@@ -665,19 +665,44 @@ def test_el_recibo_dice_su_antiguedad_sin_mes_es():
 
 
 # ------------------------------------------------------------ configuración del texto
-def test_el_texto_de_aceptacion_propio_tiene_que_llevar_el_marcador_de_la_cuota():
+def test_el_texto_de_aceptacion_propio_tiene_que_decir_la_cuota():
+    """Con el marcador o escribiendo la misma cuota que se guarda (SDN,
+    2026-12-03: el aviso salía con la cuota cargada y el texto diciéndola)."""
     g = _panel()
     base = {"cuota_pct": 2.5, "meses_recibo": 6, "tope_diario": 500}
-    r = g.post("/admin/afiliaciones/configuracion", json={**base, "disclaimer": "Acepto la cuota en {sindicato}."})
+    cfg = "/admin/afiliaciones/configuracion"
+    r = g.post(cfg, json={**base, "disclaimer": "Acepto la cuota en {sindicato}."})
     assert r.status_code == 400 and r.json()["campos"] == {
-        "disclaimer": "El texto tiene que incluir {porcentaje}: ahí va la cuota que la persona acepta."}
+        "disclaimer": "El texto no dice la cuota. Tiene que decir «2,5 %», que es la cuota cargada, "
+                      "o llevar el marcador {porcentaje}, que se reemplaza solo."}
     assert r.json()["detail"] == r.json()["campos"]["disclaimer"]      # un solo mensaje, sin repetir
     try:
-        assert g.post("/admin/afiliaciones/configuracion", json={**base, "disclaimer": ""}).status_code == 200
-        assert g.post("/admin/afiliaciones/configuracion",
-                      json={**base, "disclaimer": "Acepto {porcentaje} % en {sindicato}"}).status_code == 200
+        assert g.post(cfg, json={**base, "disclaimer": ""}).status_code == 200
+        assert g.post(cfg, json={**base, "disclaimer": "Acepto {porcentaje} % en {sindicato}"}).status_code == 200
+        # escrita tal cual, en las formas en que una persona la escribe
+        for texto in ("Acepto el descuento del 2,5 % de mi sueldo.", "Acepto el 2.5% de cuota.",
+                      "Cuota sindical: 2,50 por ciento del sueldo.", "Cuota (2,5%)."):
+            assert g.post(cfg, json={**base, "disclaimer": texto}).status_code == 200, texto
+        # el texto queda como se escribió y es lo que lee la persona
+        g.post(cfg, json={**base, "disclaimer": "Acepto el descuento del 2,5 % de mi sueldo en {sindicato}."})
+        leido = g.get(cfg).json()
+        assert leido["disclaimer"] == "Acepto el descuento del 2,5 % de mi sueldo en {sindicato}."
+        assert leido["texto"].startswith("Acepto el descuento del 2,5 % de mi sueldo en ") and "{" not in leido["texto"]
+        # otra cuota que la cargada no vale: ni una parecida ni una que la contiene
+        for texto in ("Acepto el 3 % de cuota.", "Acepto el 12,5 % de cuota.", "Acepto el 2 % de cuota.",
+                      "Acepto el 2,55 % de cuota.", "Acepto una cuota de 2,5 pesos."):
+            assert g.post(cfg, json={**base, "disclaimer": texto}).status_code == 400, texto
+        # cambiar la cuota sin cambiar el texto que la nombra no pasa: no puede quedar diciendo la vieja
+        r = g.post(cfg, json={**base, "cuota_pct": 3, "disclaimer": "Acepto el descuento del 2,5 % de mi sueldo."})
+        assert r.status_code == 400 and "«3 %»" in r.json()["campos"]["disclaimer"]
+        # sin cuota, un texto propio solo vale con el marcador
+        r = g.post(cfg, json={**base, "cuota_pct": 0, "disclaimer": "Acepto el 2,5 % de cuota."})
+        assert r.status_code == 400 and r.json()["campos"]["disclaimer"].startswith("Cargá primero la cuota")
+        # con la cuota mal escrita se corrige eso primero: un solo error, el de la cuota
+        r = g.post(cfg, json={**base, "cuota_pct": "abc", "disclaimer": "Acepto la cuota."})
+        assert r.status_code == 422 and set(r.json()["campos"]) == {"cuota_pct"}
     finally:
-        g.post("/admin/afiliaciones/configuracion", json={**base, "disclaimer": ""})
+        g.post(cfg, json={**base, "disclaimer": ""})
 
 
 def test_una_cuota_mal_escrita_da_un_solo_mensaje_junto_al_campo():

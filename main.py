@@ -13601,9 +13601,14 @@ def admin_afiliaciones_configuracion_guardar(request: Request, payload: dict = B
     texto = str(payload.get("disclaimer") or "").strip()
     if len(texto) > afiliacion.TOPE_DISCLAIMER:
         errs["disclaimer"] = "El texto es demasiado largo (hasta %d caracteres)." % afiliacion.TOPE_DISCLAIMER
-    sin_marcador = bool(texto) and "{porcentaje}" not in texto and not errs.get("disclaimer")
+    # Un texto propio tiene que DECIR la cuota: con el marcador o escribiendo el
+    # mismo porcentaje que se guarda en este pedido (los dos van juntos, así un
+    # texto no puede quedar diciendo una cuota vieja). Con la cuota mal escrita
+    # no hay contra qué comparar: se corrige eso primero.
+    sin_marcador = (bool(texto) and not errs.get("disclaimer") and not errs.get("cuota_pct")
+                    and not afiliacion.dice_la_cuota(texto, pct))
     if sin_marcador:
-        errs["disclaimer"] = ("El texto tiene que incluir {porcentaje}: ahí va la cuota que la persona acepta.")
+        errs["disclaimer"] = afiliacion.error_de_texto_sin_cuota(pct)
     if errs:
         # Un solo mensaje por campo; el JSON lleva `campos` para ponerlo junto al campo.
         solo_marcador = sin_marcador and set(errs) == {"disclaimer"}
@@ -13743,9 +13748,11 @@ def admin_afiliacion_reenviar(request: Request, solicitud_id: int):
 @app.post("/admin/trabajador/delegado")
 def admin_trabajador_delegado(request: Request, trabajador_id: int = Form(...), es_delegado: str = Form("")):
     """El tilde «Delegado» del padrón (A8). Lo ponen el Super Admin y el Admin
-    de Seccional (este, solo sobre su seccional: un afiliado de otra es 404)."""
+    de Seccional (este, solo sobre su seccional: un afiliado de otra es 404).
+    NO depende del módulo `afiliacion_online`: ser delegado es un dato de la
+    persona en el gremio y se marca siempre; lo que sí pide el módulo es la
+    pestaña «Afiliar» de su app (`_afiliar_disponible`)."""
     sid = exigir_sindicato(request)
-    _exigir_modulo(sid, "afiliacion_online")
     alcance = _alcance_de(request)
     if not 0 < trabajador_id <= _ID_MAX:
         raise HTTPException(404, "No existe esa persona en tu padrón.")
