@@ -47,6 +47,10 @@ def _secreto(secreto=None) -> str:
 
 
 def _mock_prendido() -> bool:
+    """MP_MOCK solo vale fuera de producción: en `prod` el cobro simulado no
+    existe aunque la variable esté puesta (sin importar nada de la app)."""
+    if os.getenv("ENTORNO", "").strip().lower() == "prod":
+        return False
     return os.getenv("MP_MOCK", "").strip().lower() in ("1", "true", "si", "sí", "on")
 
 

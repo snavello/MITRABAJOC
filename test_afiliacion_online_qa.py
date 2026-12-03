@@ -520,3 +520,18 @@ def test_un_rechazo_automatico_no_deja_ningun_rastro_de_la_persona():
         assert s.exec(select(SolicitudAfiliacion).where(SolicitudAfiliacion.cuil == cuil)).first() is None
         for i in s.exec(select(AfiliacionIntento)).all():
             assert cuil not in repr(i.model_dump()) and dni not in repr(i.model_dump())
+
+
+def test_borrar_una_seccional_deja_sin_seccional_a_sus_solicitudes():
+    sec = T._seccional(S1, "Se borra con solicitudes")
+    sol_id = _pendiente(470)
+    with db.get_session() as s:
+        sol = s.get(SolicitudAfiliacion, sol_id)
+        sol.seccional_id = sec
+        s.add(sol)
+        s.commit()
+    r = _panel().post("/admin/seccional/borrar", data={"id": sec}, follow_redirects=False)
+    assert r.status_code == 303
+    with db.get_session() as s:
+        assert s.get(db.Seccional, sec) is None
+        assert s.get(SolicitudAfiliacion, sol_id).seccional_id is None

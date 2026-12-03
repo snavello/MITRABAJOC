@@ -48,8 +48,8 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
-from psycopg.errors import QueryCanceled
-from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
+from psycopg.errors import NumericValueOutOfRange, QueryCanceled
+from sqlalchemy.exc import DataError, OperationalError, TimeoutError as PoolTimeoutError
 from sqlmodel import select
 
 import captcha
@@ -363,6 +363,16 @@ async def error_de_base(request: Request, exc: OperationalError):
               f"{request.method} {request.url.path}")
         return JSONResponse(status_code=503, content=errores.cuerpo("E-SERVIDOR-02"),
                             headers={"Retry-After": "5"})
+    return await error_no_manejado(request, exc)
+
+
+@app.exception_handler(DataError)
+async def numero_fuera_de_rango(request: Request, exc: DataError):
+    """Un id que no cabe en un entero de 32 bits (en la URL o en el cuerpo) no
+    puede existir: 404, como cualquier id inexistente. Cualquier otro error de
+    datos sigue el camino de las excepciones no previstas."""
+    if isinstance(getattr(exc, "orig", None), NumericValueOutOfRange):
+        return await sesion_vencida_o_denegada(request, HTTPException(404, "No existe."))
     return await error_no_manejado(request, exc)
 
 
@@ -4000,6 +4010,17 @@ def borrar_seccional(request: Request, id: int = Form(...)):
             for t in trabajadores:
                 t.seccional_id = None
                 s.add(t)
+            # Lo que apuntaba a la seccional sigue el mismo criterio: los eventos
+            # pasan a ser de todo el sindicato y las solicitudes de afiliación
+            # quedan sin seccional (nada queda con una referencia colgada).
+            for ev in s.exec(select(db.FiestaEvento).options(*db._sin_bytes(db.FiestaEvento)).where(
+                    db.FiestaEvento.sindicato_id == sid, db.FiestaEvento.seccional_id == id)).all():
+                ev.seccional_id = None
+                s.add(ev)
+            for sol in s.exec(select(db.SolicitudAfiliacion).where(
+                    db.SolicitudAfiliacion.sindicato_id == sid, db.SolicitudAfiliacion.seccional_id == id)).all():
+                sol.seccional_id = None
+                s.add(sol)
             s.delete(sec)
             s.commit()
     return RedirectResponse("/admin#seccionales", status_code=303)
@@ -13459,12 +13480,18 @@ def admin_afiliaciones_configuracion_guardar(request: Request, payload: dict = B
 _ID_MAX = 2147483647          # un entero de 32 bits: más que eso no existe
 
 
-def _afil_id(n) -> int:
-    """Un id de la URL o del formulario: fuera del rango de un entero de 32 bits
-    (o no positivo) no puede existir, así que es 404 y nunca llega a la base."""
+def _id_valido(n, mensaje: str = "No existe.") -> int:
+    """Un id de la URL o del cuerpo: fuera del rango de un entero de 32 bits (o no
+    positivo, o no entero) no puede existir, así que es 404 y nunca llega a la
+    base. Lo que sí llegara con un número fuera de rango lo ataja
+    `numero_fuera_de_rango`."""
     if not isinstance(n, int) or isinstance(n, bool) or not 0 < n <= _ID_MAX:
-        raise HTTPException(404, "No existe esa solicitud.")
+        raise HTTPException(404, mensaje)
     return n
+
+
+def _afil_id(n) -> int:
+    return _id_valido(n, "No existe esa solicitud.")
 
 
 def _afil_solicitud_o_404(s, request: Request, sid: int, solicitud_id: int):
@@ -16171,7 +16198,10 @@ def fiesta_pago_vuelta(reserva: int = 0, estado: str = ""):
 def fiesta_foto(evento_id: int):
     _exigir_landing()
     with db.get_session() as s:
-        if not db.fiesta_tiene_foto(s, evento_id):
+        # Solo los eventos de la herramienta (sin sindicato): la foto de un evento
+        # del módulo se sirve por /eventos/foto, con sus reglas de borrador.
+        dueno = s.exec(select(db.FiestaEvento.sindicato_id).where(db.FiestaEvento.id == evento_id)).all()
+        if not dueno or dueno[0] is not None or not db.fiesta_tiene_foto(s, evento_id):
             raise HTTPException(404, "Sin foto")
         e = s.get(db.FiestaEvento, evento_id)
         return BinResponse(content=e.foto_datos, media_type=e.foto_mime or "image/webp",
@@ -16184,7 +16214,7 @@ def _fiesta_entrada_de(request: Request, s, reserva_id: int, t: str = ""):
     llegan por enlace). 404 si no."""
     r = s.get(db.FiestaReserva, reserva_id)
     ev = s.get(db.FiestaEvento, r.evento_id) if r else None
-    if not r or not ev:
+    if not r or not ev or ev.sindicato_id is not None:      # las del módulo van por /eventos
         raise HTTPException(404, "No existe esa entrada.")
     con_token = bool(t) and secrets.compare_digest(t.encode("utf-8"), r.token.encode("utf-8"))
     if not con_token:
@@ -16255,6 +16285,10 @@ def fiesta_verificar(token: str, request: Request, k: str = ""):
     with db.get_session() as s:
         ev = db.fiesta_evento_activo(s)
         r = s.exec(select(db.FiestaReserva).where(db.FiestaReserva.token == token)).first()
+        if r is not None:
+            dueno = s.get(db.FiestaEvento, r.evento_id, options=db._sin_bytes(db.FiestaEvento))
+            if dueno is None or dueno.sindicato_id is not None:      # las del módulo van por /eventos
+                r = None
         if ev is None and r is not None:
             ev = s.get(db.FiestaEvento, r.evento_id)
         evento = db.fiesta_evento_dict(s, ev) if ev else None
@@ -16329,9 +16363,12 @@ def api_fiesta_reservar(request: Request, datos: dict = Body(...)):
         if not mercadopago.habilitado():
             raise ErrorApp("E-FIESTA-05")
         r = db.fiesta_crear_reserva(s, ev, p, datos.get("cantidad"))
-        pref = mercadopago.crear_preferencia(
-            r.id, f"{ev.nombre} ×{r.cantidad}", r.importe, _base_url(request),
-            fiesta.vence_iso_con_zona(r.vence))
+        reserva_id, titulo = r.id, f"{ev.nombre} ×{r.cantidad}"
+        importe, vence = r.importe, fiesta.vence_iso_con_zona(r.vence)
+        s.close()          # la conexión vuelve al pool antes de hablar con MercadoPago
+    pref = mercadopago.crear_preferencia(reserva_id, titulo, importe, _base_url(request), vence)
+    with db.get_session() as s:
+        r = s.get(db.FiestaReserva, reserva_id)
         if not pref:
             db.fiesta_anular_reserva(s, r)
             raise ErrorApp("E-FIESTA-04")
@@ -16585,7 +16622,7 @@ def api_fiesta_sind_reserva_nota(reserva_id: int, request: Request, datos: dict 
         r = s.get(db.FiestaReserva, reserva_id)
         if not r or r.evento_id != ev.id:
             raise HTTPException(404, "No existe esa reserva.")
-        r.nota = str(datos.get("nota", "")).strip()[:500]
+        r.nota = fiesta.sin_control(datos.get("nota"), 500)
         s.add(r)
         s.commit()
         return {"ok": True}
@@ -16635,7 +16672,7 @@ def api_fiesta_sind_padron(request: Request, q: str = ""):
         ev = _fiesta_evento_o_404(s)
         _fiesta_operador(request, s, ev, admin=True)
         cond = [db.FiestaPadron.evento_id == ev.id]
-        q = q.strip()
+        q = fiesta.sin_control(q, 100)
         if q:
             patron = f"%{q}%"
             cond.append(db.or_(db.FiestaPadron.nombre.ilike(patron), db.FiestaPadron.legajo.ilike(patron),
@@ -16653,8 +16690,8 @@ def api_fiesta_sind_padron_alta(request: Request, datos: dict = Body(...)):
     _fiesta_cookie(request, "fiesta_op")
     _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
     legajo = fiesta.normalizar_legajo(datos.get("legajo"))
-    dni, nombre = fiesta.normalizar_dni(datos.get("dni")), str(datos.get("nombre", "")).strip()
-    mail = str(datos.get("mail", "")).strip()
+    dni, nombre = fiesta.normalizar_dni(datos.get("dni")), fiesta.sin_control(datos.get("nombre"), 200)
+    mail = fiesta.sin_control(datos.get("mail"), 200)
     with db.get_session() as s:
         ev = _fiesta_evento_o_404(s)
         _fiesta_operador(request, s, ev, admin=True)
@@ -16725,9 +16762,9 @@ def api_fiesta_sind_cortesia(request: Request, datos: dict = Body(...)):
     _exigir_landing()
     _fiesta_cookie(request, "fiesta_op")
     _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
-    nombre = str(datos.get("nombre", "")).strip()
+    nombre = fiesta.sin_control(datos.get("nombre"), 200)
     dni = fiesta.normalizar_dni(datos.get("dni"))
-    mail = str(datos.get("mail", "")).strip()
+    mail = fiesta.sin_control(datos.get("mail"), 200)
     if not nombre:
         raise HTTPException(400, "Falta el nombre.")
     if not fiesta.dni_valido(dni):
@@ -16736,16 +16773,19 @@ def api_fiesta_sind_cortesia(request: Request, datos: dict = Body(...)):
         ev = _fiesta_evento_o_404(s)
         op = _fiesta_operador(request, s, ev, admin=True)
         r = db.fiesta_crear_cortesia(s, ev, nombre, dni, datos.get("cantidad") or 1,
-                                     str(datos.get("leyenda", "")).strip()[:100], op.usuario)
+                                     fiesta.sin_control(datos.get("leyenda"), 100), op.usuario)
         url = f"{_base_url(request)}/fiesta/entrada/{r.id}?t={r.token}"
-        enviado = False
-        if mail and correo.habilitado():
-            enviado = correo.enviar(
-                mail, f"Tu entrada: {ev.nombre}",
-                f"Hola {nombre}, esta es tu entrada para {ev.nombre} ({fiesta.fecha_texto(ev.fecha_hora)}"
-                f", {ev.lugar}), para {r.cantidad} persona(s).\n\n{url}\n\n"
-                f"Se habilita {ev.horas_antes} horas antes del evento. Mostrá el código QR en la puerta.")
-        return {"reserva_id": r.id, "url_entrada": url, "mail_enviado": enviado}
+        reserva_id, cantidad = r.id, r.cantidad
+        titulo, cuando, lugar, horas = ev.nombre, fiesta.fecha_texto(ev.fecha_hora), ev.lugar, ev.horas_antes
+        s.close()          # el mail sale con la conexión ya devuelta al pool
+    enviado = False
+    if mail and correo.habilitado():
+        enviado = correo.enviar(
+            mail, f"Tu entrada: {titulo}",
+            f"Hola {nombre}, esta es tu entrada para {titulo} ({cuando}"
+            f", {lugar}), para {cantidad} persona(s).\n\n{url}\n\n"
+            f"Se habilita {horas} horas antes del evento. Mostrá el código QR en la puerta.")
+    return {"reserva_id": reserva_id, "url_entrada": url, "mail_enviado": enviado}
 
 
 # ---------- Sindicato: configuración ----------
@@ -16763,11 +16803,20 @@ def api_fiesta_sind_config(request: Request):
 def _fiesta_entero(datos: dict, clave: str, minimo: int, maximo: int, que: str) -> int:
     try:
         n = int(datos.get(clave))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):      # Infinity, NaN, 1e999, texto, lista...
         raise HTTPException(400, f"{que}: poné un número.")
     if not minimo <= n <= maximo:
         raise HTTPException(400, f"{que}: tiene que estar entre {minimo} y {maximo}.")
     return n
+
+
+def _fiesta_exigir_importe_que_entra(precio: int, tope_por_afiliado: int) -> None:
+    """El importe de una reserva (precio × entradas, hasta el tope por afiliado)
+    se guarda en un INTEGER de Postgres: una configuración que no cabe se rechaza
+    al guardarla y no al primer afiliado que reserva."""
+    if precio * tope_por_afiliado > fiesta.IMPORTE_MAX:
+        raise HTTPException(400, "El precio por el tope por afiliado pasa de 2.147.483.647: "
+                                 "bajá el precio o el tope por afiliado.")
 
 
 @app.post(API_FIESTA_SIND + "/configuracion")
@@ -16775,7 +16824,7 @@ def api_fiesta_sind_config_guardar(request: Request, datos: dict = Body(...)):
     _exigir_landing()
     _fiesta_cookie(request, "fiesta_op")
     _fiesta_autorizar_admin(request)       # primero quién es; después qué mandó
-    nombre, lugar = str(datos.get("nombre", "")).strip(), str(datos.get("lugar", "")).strip()
+    nombre, lugar = fiesta.sin_control(datos.get("nombre"), 200), fiesta.sin_control(datos.get("lugar"), 200)
     if not nombre:
         raise HTTPException(400, "Falta el nombre de la fiesta.")
     fecha_hora = str(datos.get("fecha_hora", "")).strip().replace(" ", "T")
@@ -16788,13 +16837,14 @@ def api_fiesta_sind_config_guardar(request: Request, datos: dict = Body(...)):
         "horas_antes": _fiesta_entero(datos, "horas_antes", 0, 720, "Las horas antes"),
         "minutos_vencimiento": _fiesta_entero(datos, "minutos_vencimiento", 1, 1440, "El vencimiento"),
     }
+    _fiesta_exigir_importe_que_entra(valores["precio"], valores["tope_por_afiliado"])
     with db.get_session() as s:
         ev = _fiesta_evento_o_404(s)
         _fiesta_operador(request, s, ev, admin=True)
-        ev.nombre, ev.lugar, ev.fecha_hora = nombre[:200], lugar[:200], fecha_hora
-        ev.direccion = str(datos.get("direccion", "")).strip()[:200]
-        ev.leyenda_ticket = str(datos.get("leyenda_ticket", "")).strip()[:500]
-        ev.leyenda_cortesia = (str(datos.get("leyenda_cortesia", "")).strip()[:100]
+        ev.nombre, ev.lugar, ev.fecha_hora = nombre, lugar, fecha_hora
+        ev.direccion = fiesta.sin_control(datos.get("direccion"), 200)
+        ev.leyenda_ticket = fiesta.sin_control(datos.get("leyenda_ticket"), 500)
+        ev.leyenda_cortesia = (fiesta.sin_control(datos.get("leyenda_cortesia"), 100)
                                or fiesta.LEYENDA_CORTESIA)
         for k, v in valores.items():
             setattr(ev, k, v)
@@ -16866,7 +16916,7 @@ def api_fiesta_sind_operador_alta(request: Request, datos: dict = Body(...)):
         if db.fiesta_operador_por_usuario(s, ev.id, usuario):
             raise HTTPException(409, "Ese usuario ya existe.")
         o = db.FiestaOperador(evento_id=ev.id, usuario=usuario, rol=rol,
-                              nombre=str(datos.get("nombre", "")).strip()[:100] or usuario,
+                              nombre=fiesta.sin_control(datos.get("nombre"), 100) or usuario,
                               clave_hash=auth.hashear_clave(clave), debe_cambiar_clave=True)
         s.add(o)
         s.commit()
@@ -16947,13 +16997,14 @@ def api_fiesta_sind_ingreso_documento(request: Request, datos: dict = Body(...))
     documento y se anota el motivo, quién lo hizo y cuándo."""
     _exigir_landing()
     _fiesta_cookie(request, "fiesta_op")
-    motivo = str(datos.get("motivo", "")).strip()
+    motivo = fiesta.sin_control(datos.get("motivo"), 300)
     if not motivo:
         raise HTTPException(400, "Escribí el motivo del ingreso (por ejemplo: perdió el teléfono).")
     try:
         reserva_id = int(datos.get("reserva_id"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise HTTPException(400, "Falta la reserva.")
+    _id_valido(reserva_id, "No existe esa reserva.")
     with db.get_session() as s:
         ev = _fiesta_evento_o_404(s)
         op = _fiesta_operador(request, s, ev)
@@ -17040,20 +17091,21 @@ def api_fiesta_arranque(request: Request, datos: dict = Body(...)):
             raise HTTPException(409, "La fiesta ya está armada: se configura desde la app del sindicato.")
         if not ev:
             fecha_hora = str(datos.get("fecha_hora", "")).strip().replace(" ", "T")
-            if not str(datos.get("nombre", "")).strip() or not fiesta.parsear(fecha_hora):
+            if not fiesta.sin_control(datos.get("nombre")) or not fiesta.parsear(fecha_hora):
                 raise HTTPException(400, "Falta el nombre o la fecha y hora (AAAA-MM-DDTHH:MM).")
             ev = db.FiestaEvento(
-                nombre=str(datos["nombre"]).strip()[:200], fecha_hora=fecha_hora,
-                lugar=str(datos.get("lugar", "")).strip()[:200],
-                direccion=str(datos.get("direccion", "")).strip()[:200],
+                nombre=fiesta.sin_control(datos.get("nombre"), 200), fecha_hora=fecha_hora,
+                lugar=fiesta.sin_control(datos.get("lugar"), 200),
+                direccion=fiesta.sin_control(datos.get("direccion"), 200),
                 precio=_fiesta_entero(datos, "precio", 1, 100_000_000, "El precio"),
                 tope_por_afiliado=_fiesta_entero(datos, "tope_por_afiliado", 1, 100, "El tope por afiliado"),
                 tope_general=_fiesta_entero(datos, "tope_general", 1, 100_000, "El tope general"))
+            _fiesta_exigir_importe_que_entra(ev.precio, ev.tope_por_afiliado)
             s.add(ev)
             s.commit()
             s.refresh(ev)
         s.add(db.FiestaOperador(evento_id=ev.id, usuario=usuario, rol="admin",
-                                nombre=str(datos.get("nombre_op", "")).strip()[:100] or usuario,
+                                nombre=fiesta.sin_control(datos.get("nombre_op"), 100) or usuario,
                                 clave_hash=auth.hashear_clave(clave), debe_cambiar_clave=True))
         s.commit()
         return {"ok": True, "evento": db.fiesta_evento_dict(s, ev)}
@@ -17207,17 +17259,21 @@ def _ev_reservar(request: Request, s, ev, crear) -> dict:
     if r.estado == "pagada":
         return {"reserva_id": r.id, "gratuita": True, "init_point": "",
                 "url_entrada": f"/eventos/entrada/{r.id}"}
-    pref = mercadopago.crear_preferencia(
-        r.id, f"{ev.nombre} ×{r.cantidad}", r.importe, _base_url(request),
-        fiesta.vence_iso_con_zona(r.vence), **cobro["kw"])
-    if not pref:
-        db.fiesta_anular_reserva(s, r)
-        raise ErrorApp("E-FIESTA-04")
-    r.mp_preference_id = pref["id"]
-    r.mp_init_point = pref["init_point"]
-    s.add(r)
-    s.commit()
-    return {"reserva_id": r.id, "init_point": pref["init_point"]}
+    reserva_id, titulo = r.id, f"{ev.nombre} ×{r.cantidad}"
+    importe, vence = r.importe, fiesta.vence_iso_con_zona(r.vence)
+    s.close()              # la conexión vuelve al pool antes de hablar con MercadoPago
+    pref = mercadopago.crear_preferencia(reserva_id, titulo, importe, _base_url(request), vence,
+                                         **cobro["kw"])
+    with db.get_session() as s2:
+        r = s2.get(db.FiestaReserva, reserva_id)
+        if not pref:
+            db.fiesta_anular_reserva(s2, r)
+            raise ErrorApp("E-FIESTA-04")
+        r.mp_preference_id = pref["id"]
+        r.mp_init_point = pref["init_point"]
+        s2.add(r)
+        s2.commit()
+    return {"reserva_id": reserva_id, "init_point": pref["init_point"]}
 
 
 def _ev_anular_propia(s, r) -> dict:
@@ -17335,7 +17391,10 @@ def _ev_app_ctx(request: Request) -> dict:
     if not sid:
         raise HTTPException(403, "Elegí tu sindicato.")
     _exigir_modulo(sid, "eventos")
-    return {"cuil": cuil, "sid": sid, "seccional_id": db.seccional_de_trabajador(cuil, sid)}
+    activo, seccional_id = db.empadronamiento_activo(cuil, sid)
+    if not activo:
+        raise HTTPException(403, "Tu afiliación en este sindicato no está activa.")
+    return {"cuil": cuil, "sid": sid, "seccional_id": seccional_id}
 
 
 def _ev_app_evento(s, ctx: dict, evento_id: int):
@@ -17462,7 +17521,7 @@ def _ev_exigir_padron_propio(ev) -> None:
 
 def _ev_padron_listar(s, ev, q: str) -> dict:
     cond = [db.FiestaPadron.evento_id == ev.id]
-    q = q.strip()
+    q = fiesta.sin_control(q, 100)
     if q:
         patron = f"%{q}%"
         cond.append(db.or_(db.FiestaPadron.nombre.ilike(patron), db.FiestaPadron.legajo.ilike(patron),
@@ -17476,8 +17535,8 @@ def _ev_padron_listar(s, ev, q: str) -> dict:
 
 def _ev_padron_alta(s, ev, datos: dict) -> dict:
     legajo = fiesta.normalizar_legajo(datos.get("legajo"))
-    dni, nombre = fiesta.normalizar_dni(datos.get("dni")), str(datos.get("nombre", "")).strip()
-    mail = str(datos.get("mail", "")).strip()
+    dni, nombre = fiesta.normalizar_dni(datos.get("dni")), fiesta.sin_control(datos.get("nombre"), 200)
+    mail = fiesta.sin_control(datos.get("mail"), 200)
     motivo = fiesta.validar_fila(legajo, dni, nombre, mail)
     if motivo:
         raise ErrorApp("E-FIESTA-11", motivo)
@@ -17510,24 +17569,27 @@ def _ev_padron_activo(s, ev, padron_id: int, datos: dict) -> dict:
 def _ev_cortesia(request: Request, s, ev, datos: dict, quien: str) -> dict:
     """Entrada a nombre de una persona (D7): sin pago, descuenta del tope
     general. Si se da un mail y el canal está prendido, se le manda el enlace."""
-    nombre = str(datos.get("nombre", "")).strip()
+    nombre = fiesta.sin_control(datos.get("nombre"), 200)
     dni = fiesta.normalizar_dni(datos.get("dni"))
-    mail = str(datos.get("mail", "")).strip()
+    mail = fiesta.sin_control(datos.get("mail"), 200)
     if not nombre:
         raise HTTPException(400, "Falta el nombre.")
     if not fiesta.dni_valido(dni):
         raise HTTPException(400, "El DNI tiene que tener 7 u 8 dígitos.")
     r = db.fiesta_crear_cortesia(s, ev, nombre, dni, datos.get("cantidad") or 1,
-                                 str(datos.get("leyenda", "")).strip()[:100], quien)
+                                 fiesta.sin_control(datos.get("leyenda"), 100), quien)
     url = f"{_base_url(request)}/eventos/entrada/{r.id}?t={r.token}"
+    reserva_id, cantidad = r.id, r.cantidad
+    titulo, cuando, lugar, horas = ev.nombre, fiesta.fecha_texto(ev.fecha_hora), ev.lugar, ev.horas_antes
+    s.close()              # el mail sale con la conexión ya devuelta al pool
     enviado = False
     if mail and correo.habilitado():
         enviado = correo.enviar(
-            mail, f"Tu entrada: {ev.nombre}",
-            f"Hola {nombre}, esta es tu entrada para {ev.nombre} ({fiesta.fecha_texto(ev.fecha_hora)}"
-            f", {ev.lugar}), para {r.cantidad} persona(s).\n\n{url}\n\n"
-            f"Se habilita {ev.horas_antes} horas antes del evento. Mostrá el código QR en la puerta.")
-    return {"reserva_id": r.id, "url_entrada": url, "mail_enviado": enviado}
+            mail, f"Tu entrada: {titulo}",
+            f"Hola {nombre}, esta es tu entrada para {titulo} ({cuando}"
+            f", {lugar}), para {cantidad} persona(s).\n\n{url}\n\n"
+            f"Se habilita {horas} horas antes del evento. Mostrá el código QR en la puerta.")
+    return {"reserva_id": reserva_id, "url_entrada": url, "mail_enviado": enviado}
 
 
 def _ev_config_leer(s, ev, propio: bool = True) -> dict:
@@ -17537,20 +17599,33 @@ def _ev_config_leer(s, ev, propio: bool = True) -> dict:
             "modelos_ticket": ticket_modelos.catalogo(), "puede_editar": propio}
 
 
+def _ev_seccional_id(valor):
+    """El id de seccional que vino en el cuerpo: None si no se eligió ninguna
+    (vacío, null o 0) y 422 si no es un id posible (texto, lista, decimal,
+    negativo o más grande que un entero de 32 bits)."""
+    if valor is None or valor == "" or (isinstance(valor, int) and not isinstance(valor, bool) and valor == 0):
+        return None
+    if isinstance(valor, str) and valor.strip().isascii() and valor.strip().isdigit():
+        valor = int(valor.strip())
+    if not isinstance(valor, int) or isinstance(valor, bool) or not 0 < valor <= _ID_MAX:
+        raise HTTPException(422, "La seccional no es válida.")
+    return valor
+
+
 def _ev_validar_config(s, datos: dict, ev, puede_seccional: bool) -> dict:
     """Valida TODO y devuelve lo que se va a escribir; no toca nada. El módulo
     admite precio 0 (evento gratuito, E5)."""
-    nombre, lugar = str(datos.get("nombre", "")).strip(), str(datos.get("lugar", "")).strip()
+    nombre, lugar = fiesta.sin_control(datos.get("nombre"), 200), fiesta.sin_control(datos.get("lugar"), 200)
     if not nombre:
         raise HTTPException(400, "Falta el nombre del evento.")
     fecha_hora = str(datos.get("fecha_hora", "")).strip().replace(" ", "T")
     if not fiesta.parsear(fecha_hora):
         raise HTTPException(400, "La fecha y hora no se entienden (AAAA-MM-DDTHH:MM).")
     v = {
-        "nombre": nombre[:200], "lugar": lugar[:200], "fecha_hora": fecha_hora,
-        "direccion": str(datos.get("direccion", "")).strip()[:200],
-        "leyenda_ticket": str(datos.get("leyenda_ticket", "")).strip()[:500],
-        "leyenda_cortesia": (str(datos.get("leyenda_cortesia", "")).strip()[:100]
+        "nombre": nombre, "lugar": lugar, "fecha_hora": fecha_hora,
+        "direccion": fiesta.sin_control(datos.get("direccion"), 200),
+        "leyenda_ticket": fiesta.sin_control(datos.get("leyenda_ticket"), 500),
+        "leyenda_cortesia": (fiesta.sin_control(datos.get("leyenda_cortesia"), 100)
                              or fiesta.LEYENDA_CORTESIA),
         "precio": _fiesta_entero(datos, "precio", 0, 100_000_000, "El precio"),
         "tope_por_afiliado": _fiesta_entero(datos, "tope_por_afiliado", 1, 100, "El tope por afiliado"),
@@ -17558,6 +17633,7 @@ def _ev_validar_config(s, datos: dict, ev, puede_seccional: bool) -> dict:
         "horas_antes": _fiesta_entero(datos, "horas_antes", 0, 720, "Las horas antes"),
         "minutos_vencimiento": _fiesta_entero(datos, "minutos_vencimiento", 1, 1440, "El vencimiento"),
     }
+    _fiesta_exigir_importe_que_entra(v["precio"], v["tope_por_afiliado"])
     if "modelo_ticket" in datos:
         if not ticket_modelos.es_valido(datos.get("modelo_ticket")):
             raise HTTPException(422, "Ese modelo de ticket no existe.")
@@ -17570,9 +17646,10 @@ def _ev_validar_config(s, datos: dict, ev, puede_seccional: bool) -> dict:
         v["descriptor_cobro"] = mercadopago.limpiar_descriptor(
             str(datos.get("descriptor_cobro") or ""), fiesta.DESCRIPTOR_LARGO)
     if "filigrana_texto" in datos:
-        v["filigrana_texto"] = " ".join(str(datos.get("filigrana_texto") or "").split())[:24]
+        v["filigrana_texto"] = fiesta.sin_control(datos.get("filigrana_texto"), 24)
+        v["filigrana_texto"] = " ".join(v["filigrana_texto"].split())
     if "descripcion" in datos:
-        v["descripcion"] = str(datos.get("descripcion") or "").strip()[:1000]
+        v["descripcion"] = fiesta.limpiar(datos.get("descripcion"), 1000, varias_lineas=True)
     if "acceso" in datos:
         acceso = str(datos.get("acceso"))
         if acceso not in fiesta.ACCESOS:
@@ -17582,14 +17659,10 @@ def _ev_validar_config(s, datos: dict, ev, puede_seccional: bool) -> dict:
             raise HTTPException(409, "El evento ya tiene reservas: no se puede cambiar quién saca entradas.")
         v["acceso"] = acceso
     if puede_seccional and "seccional_id" in datos:
-        sec = datos.get("seccional_id")
-        if sec in (None, "", 0):
+        sec = _ev_seccional_id(datos.get("seccional_id"))
+        if sec is None:
             v["seccional_id"] = None
         else:
-            try:
-                sec = int(sec)
-            except (TypeError, ValueError):
-                raise HTTPException(422, "La seccional no es válida.")
             fila = s.get(db.Seccional, sec)
             sid_ev = ev.sindicato_id if ev is not None else None
             if not fila or (sid_ev is not None and fila.sindicato_id != sid_ev):
@@ -17659,7 +17732,7 @@ def _ev_operador_alta(s, ev, datos: dict) -> dict:
     if db.fiesta_operador_por_usuario(s, ev.id, usuario):
         raise HTTPException(409, "Ese usuario ya existe.")
     o = db.FiestaOperador(evento_id=ev.id, usuario=usuario, rol="puerta",
-                          nombre=str(datos.get("nombre", "")).strip()[:100] or usuario,
+                          nombre=fiesta.sin_control(datos.get("nombre"), 100) or usuario,
                           clave_hash=auth.hashear_clave(clave), debe_cambiar_clave=True)
     s.add(o)
     s.commit()
@@ -17731,13 +17804,14 @@ def _ev_ingreso_qr(s, ev, quien: str, datos: dict) -> dict:
 
 
 def _ev_ingreso_documento(s, ev, quien: str, datos: dict) -> dict:
-    motivo = str(datos.get("motivo", "")).strip()
+    motivo = fiesta.sin_control(datos.get("motivo"), 300)
     if not motivo:
         raise HTTPException(400, "Escribí el motivo del ingreso (por ejemplo: perdió el teléfono).")
     try:
         reserva_id = int(datos.get("reserva_id"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise HTTPException(400, "Falta la reserva.")
+    _id_valido(reserva_id, "No existe esa reserva.")
     r = _ev_reserva_de(s, ev, reserva_id)
     res = db.fiesta_registrar_ingreso(s, r.id, datos.get("cantidad"), "documento", quien, motivo[:300])
     return {"ok": True, **res}
@@ -17827,7 +17901,7 @@ def api_admin_eventos_alta(request: Request, datos: dict = Body(...)):
     """Alta de un evento: nace en borrador. Quien está acotado lo crea en su
     seccional (vacía = la suya); el administrador general, general o de una."""
     sid, alcance = _ev_sesion_panel(request)
-    seccional = _seccional_en_alcance(request, datos.get("seccional_id") or None)
+    seccional = _seccional_en_alcance(request, _ev_seccional_id(datos.get("seccional_id")))
     datos = {"precio": 0, "tope_por_afiliado": 4, "tope_general": 1000, "horas_antes": 24,
              "minutos_vencimiento": 30, **datos, "seccional_id": seccional}
     with db.get_session() as s:
@@ -17954,7 +18028,7 @@ def api_admin_evento_reserva_nota(evento_id: int, reserva_id: int, request: Requ
     with db.get_session() as s:
         ev = _ev_del_panel(s, sid, evento_id, alcance, escritura=True)
         r = _ev_reserva_de(s, ev, reserva_id)
-        r.nota = str(datos.get("nota", "")).strip()[:500]
+        r.nota = fiesta.sin_control(datos.get("nota"), 500)
         s.add(r)
         s.commit()
         return {"ok": True}
@@ -18331,6 +18405,7 @@ async def api_eventos_mp_webhook(sindicato_id: int, request: Request):
     """Aviso de MercadoPago de UN sindicato: la firma se valida con el secreto
     de ESE sindicato (descifrado acá, nunca devuelto) y el pago se consulta con
     su token. Un aviso de otro sindicato no puede tocar estas reservas."""
+    _id_valido(sindicato_id, "No existe ese sindicato.")
     def _credenciales():
         with db.get_session() as s:
             return db.eventos_mp_credenciales(s, sindicato_id)
@@ -18465,6 +18540,7 @@ def _exigir_plataforma_nominal(request: Request):
 def plataforma_sindicato_mp_estado(sindicato_id: int, request: Request):
     """Si hay credenciales cargadas, quién las cargó y cuándo. NUNCA el valor."""
     _exigir_plataforma_nominal(request)
+    _id_valido(sindicato_id, "No existe ese sindicato.")
     with db.get_session() as s:
         if not s.get(Sindicato, sindicato_id, options=db._sin_bytes(Sindicato)):
             raise HTTPException(404, "No existe ese sindicato.")
@@ -18477,11 +18553,17 @@ def plataforma_sindicato_mp_guardar(sindicato_id: int, request: Request, datos: 
     el que ya estaba); {quitar: true} las borra. Queda en la bitácora de
     plataforma quién y cuándo, nunca el valor."""
     usuario = _exigir_plataforma_nominal(request)
+    _id_valido(sindicato_id, "No existe ese sindicato.")
     ip = _ip_de(request)
     with db.get_session() as s:
         if not s.get(Sindicato, sindicato_id, options=db._sin_bytes(Sindicato)):
             raise HTTPException(404, "No existe ese sindicato.")
         if datos.get("quitar") is True:
+            pendientes = db.eventos_pendientes_de_pago(s, sindicato_id)
+            if pendientes and datos.get("forzar") is not True:
+                raise HTTPException(409, f"Hay {pendientes} reserva(s) pendiente(s) de pago en los eventos de este "
+                                         "sindicato: sin las credenciales no se podría validar su pago. "
+                                         "Esperá a que se resuelvan o quitalas igual con «forzar».")
             db.eventos_quitar_mp(s, sindicato_id, usuario.usuario)
             accion = "mp_quitar"
         else:

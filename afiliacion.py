@@ -11,9 +11,9 @@ las validaciones, y el resultado no lleva CUIL, nombre ni DNI.
 import base64
 import io
 import re
-import unicodedata
 
 import cuit
+import fiesta
 import imagenes
 import identidad
 
@@ -308,19 +308,9 @@ def tope_valido(valor) -> int:
 TOPE_DOMICILIO = 80          # largo máximo de provincia y localidad
 
 
-def tiene_control(texto) -> bool:
-    """¿Trae algún carácter de control (NUL incluido)? Tabulador y saltos de
-    línea no cuentan: al normalizar los espacios se vuelven un espacio."""
-    return any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in str(texto or ""))
-
-
-def sin_control(texto, tope: int = 0) -> str:
-    """El texto sin caracteres de control (los saltos cuentan como espacio),
-    recortado a `tope` si se lo pide. Para búsquedas y motivos."""
-    limpio = "".join(" " if c in "\t\n\r" else c for c in str(texto or "")
-                     if c in "\t\n\r" or unicodedata.category(c) != "Cc")
-    limpio = limpio.strip()
-    return limpio[:tope] if tope else limpio
+# Una sola implementación, en fiesta.py (puro): se reexportan por compatibilidad.
+tiene_control = fiesta.tiene_control
+sin_control = fiesta.sin_control
 
 
 def validar_domicilio(provincia, localidad) -> tuple:

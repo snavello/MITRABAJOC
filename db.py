@@ -6168,6 +6168,16 @@ def usuarios_del_sindicato(sindicato_id: int, alcance=None) -> list:
         return salida
 
 
+def empadronamiento_activo(cuil: str, sindicato_id: int):
+    """(activo, seccional_id) del empadronamiento de ese CUIL en ESE sindicato.
+    (False, None) si no está empadronado: lo usan las rutas de Eventos, que no
+    atienden a quien el sindicato dio de baja."""
+    with Session(engine) as s:
+        t = s.exec(select(Trabajador).where(
+            Trabajador.cuil == cuil, Trabajador.sindicato_id == sindicato_id)).first()
+        return (bool(t.activo), t.seccional_id) if t else (False, None)
+
+
 def seccional_de_trabajador(cuil: str, sindicato_id: int) -> Optional[int]:
     """seccional_id del trabajador en ESE sindicato (None si no tiene
     asignada) -- para filtrar Noticias/Beneficios por destino."""
@@ -10848,6 +10858,9 @@ def _fiesta_reservar(s: Session, evento_id: int, precio: int, minutos: int, cant
                           cantidad=n, importe=0, estado="pagada", pagada_en=fiesta.sello(),
                           vence="", token=fiesta.nuevo_token(), **datos)
     else:
+        if precio * n > fiesta.IMPORTE_MAX:
+            s.rollback()
+            raise HTTPException(400, "El importe de esa reserva es demasiado grande: reservá menos entradas.")
         r = FiestaReserva(evento_id=evento_id, padron_id=padron_id, cuil=cuil or "", tipo="afiliado",
                           cantidad=n, importe=precio * n, estado="pendiente",
                           vence=fiesta.vence_en(bloqueado.minutos_vencimiento or minutos),
@@ -11062,7 +11075,7 @@ def fiesta_listar_reservas(s: Session, evento_id: int, estado: str = "", tipo: s
         cond.append(FiestaReserva.ingresados > 0)
     elif ingreso == "no":
         cond.append(FiestaReserva.ingresados == 0)
-    q = (q or "").strip()
+    q = fiesta.sin_control(q, 100)
     if q:
         patron = f"%{q}%"
         cond.append(or_(FiestaReserva.nombre.ilike(patron), FiestaReserva.legajo.ilike(patron),
@@ -11072,7 +11085,7 @@ def fiesta_listar_reservas(s: Session, evento_id: int, estado: str = "", tipo: s
 
 def fiesta_buscar_para_puerta(s: Session, evento_id: int, q: str) -> list:
     """Reservas pagadas y cortesías por DNI, legajo o nombre (D8)."""
-    q = (q or "").strip()
+    q = fiesta.sin_control(q, 100)
     if len(q) < 3:
         return []
     patron = f"%{q}%"
@@ -11207,10 +11220,16 @@ def eventos_mp_estado(s: Session, sindicato_id: int) -> dict:
     cargó y cuándo. Nunca el valor."""
     sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
     if not sind:
-        return {"cargadas": False, "token": False, "secreto": False, "cargado_por": "",
+        return {"cargadas": False, "token": False, "secreto": False, "legibles": False, "cargado_por": "",
                 "cargado_en": "", "cifrado_disponible": secretos.disponible(), "modo": "apagado"}
     tiene_token, tiene_secreto = bool(sind.mp_token_cifrado), bool(sind.mp_secreto_cifrado)
+    # `legibles`: lo guardado se puede descifrar con la SECRETOS_CLAVE de hoy. Falso
+    # con credenciales cargadas es «volvé a cargarlas»: el cobro está apagado.
+    claro = eventos_mp_credenciales(s, sindicato_id)
+    legibles = (tiene_token or tiene_secreto) and (not tiene_token or bool(claro["token"])) \
+        and (not tiene_secreto or bool(claro["secreto"]))
     return {"cargadas": tiene_token and tiene_secreto, "token": tiene_token, "secreto": tiene_secreto,
+            "legibles": legibles,
             "cargado_por": sind.mp_cargado_por or "", "cargado_en": sind.mp_cargado_en or "",
             "cifrado_disponible": secretos.disponible(),
             "modo": eventos_mp_modo(s, sindicato_id)}
@@ -11232,6 +11251,17 @@ def eventos_guardar_mp(s: Session, sindicato_id: int, token: str, secreto: str, 
     s.add(sind)
     s.commit()
     return True
+
+
+def eventos_pendientes_de_pago(s: Session, sindicato_id: int) -> int:
+    """Reservas pendientes de pago y todavía vigentes (no vencidas) en los eventos
+    del sindicato: sin las credenciales no se podría validar el aviso de su pago."""
+    from sqlalchemy import func
+    ahora = fiesta.sello()
+    return s.exec(select(func.count()).select_from(FiestaReserva).join(
+        FiestaEvento, FiestaEvento.id == FiestaReserva.evento_id).where(
+        FiestaEvento.sindicato_id == sindicato_id, FiestaReserva.estado == "pendiente",
+        or_(FiestaReserva.vence == "", FiestaReserva.vence >= ahora))).one()
 
 
 def eventos_quitar_mp(s: Session, sindicato_id: int, quien: str) -> bool:

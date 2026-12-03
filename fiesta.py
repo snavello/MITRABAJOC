@@ -13,6 +13,7 @@ import csv
 import io
 import re
 import secrets
+import unicodedata
 from datetime import datetime, timedelta
 
 import fechas
@@ -25,11 +26,40 @@ ROLES = ("admin", "puerta")
 
 LEYENDA_CORTESIA = "Invitado Especial"
 
+# FiestaReserva.importe es un INTEGER de Postgres: nada más grande entra.
+IMPORTE_MAX = 2_147_483_647
+
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
          "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 
 _RE_DNI = re.compile(r"^\d{7,8}$")
+
+
+# ---------- Texto sin caracteres de control ----------
+def tiene_control(texto) -> bool:
+    """¿Trae algún carácter de control (NUL incluido)? Tabulador y saltos de
+    línea no cuentan: al normalizar los espacios se vuelven un espacio."""
+    return any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in str(texto or ""))
+
+
+def sin_control(texto, tope: int = 0) -> str:
+    """El texto sin caracteres de control (los saltos cuentan como espacio),
+    recortado a `tope` si se lo pide. Para nombres, búsquedas y motivos."""
+    limpio = "".join(" " if c in "\t\n\r" else c for c in str(texto or "")
+                     if c in "\t\n\r" or unicodedata.category(c) != "Cc")
+    limpio = limpio.strip()
+    return limpio[:tope] if tope else limpio
+
+
+def limpiar(texto, tope: int = 0, varias_lineas: bool = False) -> str:
+    """El texto de un campo sin caracteres de control, recortado. Con
+    `varias_lineas` conserva los saltos de línea y tabulaciones (descripciones)."""
+    if not varias_lineas:
+        return sin_control(texto, tope)
+    limpio = "".join(c for c in str(texto or "")
+                     if c in "\t\n" or unicodedata.category(c) != "Cc").strip()
+    return limpio[:tope] if tope else limpio
 
 
 # ---------- Identidad: DNI y legajo ----------
@@ -51,7 +81,7 @@ def dni_valido(texto) -> bool:
 
 
 def normalizar_legajo(texto) -> str:
-    return str(texto or "").strip()
+    return sin_control(texto)
 
 
 def nuevo_token() -> str:
@@ -263,26 +293,29 @@ def parsear_padron(texto: str) -> dict:
     sep = ";" if muestra.count(";") >= muestra.count(",") and ";" in muestra else ","
     filas, errores, vistos = [], [], set()
     primera = True
-    for n, campos in enumerate(csv.reader(io.StringIO(texto), delimiter=sep), start=1):
-        campos = [c.strip() for c in campos]
-        if not any(campos):
-            continue
-        es_primera, primera = primera, False
-        if es_primera and campos[0].lower() in ("legajo", "n legajo", "nro legajo", "numero"):
-            continue                       # cabecera
-        if len(campos) < 3:
-            errores.append({"linea": n, "motivo": "Faltan columnas: legajo;dni;nombre;mail."})
-            continue
-        legajo, dni, nombre = normalizar_legajo(campos[0]), normalizar_dni(campos[1]), campos[2]
-        mail = campos[3] if len(campos) > 3 else ""
-        motivo = validar_fila(legajo, dni, nombre, mail)
-        if motivo:
-            errores.append({"linea": n, "motivo": motivo})
-        elif legajo in vistos:
-            errores.append({"linea": n, "motivo": f"El legajo {legajo} está repetido en el archivo."})
-        else:
-            vistos.add(legajo)
-            filas.append({"linea": n, "legajo": legajo, "dni": dni, "nombre": nombre, "mail": mail})
+    try:
+        for n, campos in enumerate(csv.reader(io.StringIO(texto), delimiter=sep), start=1):
+            campos = [sin_control(c) for c in campos]
+            if not any(campos):
+                continue
+            es_primera, primera = primera, False
+            if es_primera and campos[0].lower() in ("legajo", "n legajo", "nro legajo", "numero"):
+                continue                       # cabecera
+            if len(campos) < 3:
+                errores.append({"linea": n, "motivo": "Faltan columnas: legajo;dni;nombre;mail."})
+                continue
+            legajo, dni, nombre = normalizar_legajo(campos[0]), normalizar_dni(campos[1]), campos[2][:200]
+            mail = campos[3] if len(campos) > 3 else ""
+            motivo = validar_fila(legajo, dni, nombre, mail)
+            if motivo:
+                errores.append({"linea": n, "motivo": motivo})
+            elif legajo in vistos:
+                errores.append({"linea": n, "motivo": f"El legajo {legajo} está repetido en el archivo."})
+            else:
+                vistos.add(legajo)
+                filas.append({"linea": n, "legajo": legajo, "dni": dni, "nombre": nombre, "mail": mail})
+    except csv.Error:
+        errores.append({"linea": 0, "motivo": "El archivo no se pudo leer como CSV (¿es un texto con columnas separadas por ; o ,?)."})
     return {"filas": filas, "errores": errores}
 
 
