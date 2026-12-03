@@ -254,3 +254,9 @@ A22 quedan como están; esto dice cómo se leen.
   no pide el módulo. Ser delegado es un dato de la persona en el gremio. Lo que
   sigue pidiendo el módulo es la pestaña «Afiliar» de su app, el QR y la
   bandeja «Afiliaciones».
+- **A7 / A17, el texto propio tiene que decir la cuota, no llevar un marcador**:
+  vale con `{porcentaje}` o escribiendo el mismo porcentaje que se guarda en
+  ese pedido («2 %», «2,5%», «2.5 por ciento»); otro número no vale, así el
+  texto no puede quedar diciendo una cuota vieja (`afiliacion.dice_la_cuota`).
+  La configuración suma «Partir del texto de muestra», que lleva la muestra al
+  campo con sus marcadores.

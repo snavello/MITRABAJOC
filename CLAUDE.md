@@ -2353,7 +2353,7 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     entornos. El sindicato marca delegados en Trabajadores
     (`Trabajador.es_delegado`, menú «Más»; el Admin de Seccional, solo en la
     suya). **La marca de delegado se ofrece y se ve siempre, con el módulo
-    prendido o apagado** (SDN, 2026-12-03, Admin 0.82.02): es un dato de la
+    prendido o apagado** (SDN, 2026-12-03, Admin 0.82.03): es un dato de la
     persona en el gremio; el módulo solo decide si tiene la pestaña «Afiliar».
     El delegado ve en `/app` la pestaña **«Afiliar»** (y su acceso en
     la portada) con un **QR que vence a los 10 minutos**
@@ -2384,8 +2384,11 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     contenido antes de cualquier verificación. Los datos del primer paso se
     validan antes de sacar las fotos (`POST /api/afiliarme/datos`, la misma
     función que la verificación, sin gastar ni guardar); **edad mínima 16
-    años** (`afiliacion.EDAD_MINIMA`); un texto de aceptación propio tiene que
-    incluir `{porcentaje}`; y aceptar pide una confirmación dentro del modal. Sin `DIDIT_API_KEY` no se
+    años** (`afiliacion.EDAD_MINIMA`); **un texto de aceptación propio tiene
+    que decir la cuota**: con el marcador `{porcentaje}` o escribiendo el mismo
+    porcentaje que se guarda en ese pedido («2 %»), nunca otro
+    (`afiliacion.dice_la_cuota`; Admin 0.82.03); y aceptar pide una
+    confirmación dentro del modal. Sin `DIDIT_API_KEY` no se
     genera el QR. **El texto de aceptación es de muestra: lo tiene que
     revisar Legales.** La herramienta de prueba de `/entornos` (punto 54)
     queda como está. Tablas `SolicitudAfiliacion` y `AfiliacionIntento`

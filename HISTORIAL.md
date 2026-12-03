@@ -12148,6 +12148,23 @@ pestaña «Afiliar», el QR y la bandeja «Afiliaciones». La ayuda de la etique
 solo si el módulo está prendido. El alcance por seccional no cambió. Tests en
 `test_afiliacion_online_rutas.py` (`test_la_marca_de_delegado_no_depende_del_modulo`).
 
+**El texto que dice la cuota, aceptado (mismo día, Admin 0.82.03).** Probando la
+configuración, SDN cargó la cuota y un texto que la decía, y la pantalla contestó «El texto
+tiene que incluir {porcentaje}». La regla del QA de pantallas (un texto propio tiene que
+llevar el marcador) estaba pensada para que el texto no pudiera omitir la cuota, pero pedía
+algo que quien escribe no tiene por qué saber: un marcador. Y la pantalla lo empujaba al
+error: el campo arranca vacío y lo único que se podía copiar para editar era la vista previa,
+donde la cuota ya está reemplazada por el número. Ahora lo que se exige es que el texto
+**diga la cuota** (`afiliacion.dice_la_cuota`): con `{porcentaje}` o escribiendo el mismo
+porcentaje que se guarda en ese pedido («2 %», «2,5%», «2.5 por ciento»). Un «12 %» no vale
+por un «2 %», y como la cuota y el texto se guardan juntos, cambiar la cuota sin tocar un
+texto que nombra la anterior se rechaza: no puede quedar diciendo una cuota vieja. El texto
+se guarda como se escribió, no se le cambia nada. El mensaje dice qué número tiene que
+figurar. Y hay un botón «Partir del texto de muestra» que lleva la muestra al campo con sus
+marcadores (si ya hay texto, pide un segundo toque en el mismo botón: en esa pantalla no hay
+diálogos del navegador). Límite sabido: la cuota escrita en letras («dos por ciento») no se
+reconoce. Tests: `test_afiliacion_online.py`, `test_afiliacion_online_qa.py`.
+
 ## Módulo Eventos (2026-12-03, Trabajador 0.65.01, Admin 0.82.01, Plataforma 0.93.01)
 
 Pedido de SDN: llevar a la app del sindicato lo hecho para la Fiesta SUPARA

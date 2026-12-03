@@ -13601,9 +13601,14 @@ def admin_afiliaciones_configuracion_guardar(request: Request, payload: dict = B
     texto = str(payload.get("disclaimer") or "").strip()
     if len(texto) > afiliacion.TOPE_DISCLAIMER:
         errs["disclaimer"] = "El texto es demasiado largo (hasta %d caracteres)." % afiliacion.TOPE_DISCLAIMER
-    sin_marcador = bool(texto) and "{porcentaje}" not in texto and not errs.get("disclaimer")
+    # Un texto propio tiene que DECIR la cuota: con el marcador o escribiendo el
+    # mismo porcentaje que se guarda en este pedido (los dos van juntos, así un
+    # texto no puede quedar diciendo una cuota vieja). Con la cuota mal escrita
+    # no hay contra qué comparar: se corrige eso primero.
+    sin_marcador = (bool(texto) and not errs.get("disclaimer") and not errs.get("cuota_pct")
+                    and not afiliacion.dice_la_cuota(texto, pct))
     if sin_marcador:
-        errs["disclaimer"] = ("El texto tiene que incluir {porcentaje}: ahí va la cuota que la persona acepta.")
+        errs["disclaimer"] = afiliacion.error_de_texto_sin_cuota(pct)
     if errs:
         # Un solo mensaje por campo; el JSON lleva `campos` para ponerlo junto al campo.
         solo_marcador = sin_marcador and set(errs) == {"disclaimer"}

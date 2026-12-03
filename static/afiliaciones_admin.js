@@ -351,6 +351,21 @@
   if (ES_SUPER) {
     ['afa-cuota', 'afa-meses', 'afa-tope', 'afa-texto'].forEach(function (id) { $(id).addEventListener('input', limpiarCampos); });
     ['afa-cuota', 'afa-texto'].forEach(function (id) { $(id).addEventListener('input', previa); });
+    // El texto de muestra, con sus marcadores, al campo: para editarlo sin tener que
+    // copiarlo de la vista previa, donde la cuota ya está reemplazada por el número.
+    // Si ya hay un texto escrito, pide un segundo toque en el mismo botón (sin
+    // diálogos del navegador); escribir en el campo cancela.
+    var ROTULO_MUESTRA = 'Partir del texto de muestra', muestraArmada = false;
+    function desarmarMuestra() { muestraArmada = false; $('afa-usar-muestra').textContent = ROTULO_MUESTRA; }
+    $('afa-usar-muestra').addEventListener('click', function () {
+      var t = $('afa-texto');
+      if (!est.muestra) return;            // todavía no llegó la configuración
+      if (t.value.trim() && !muestraArmada) {
+        muestraArmada = true; this.textContent = 'Sí, reemplazar mi texto por el de muestra'; return;
+      }
+      t.value = est.muestra; desarmarMuestra(); limpiarCampos(); previa(); t.focus();
+    });
+    $('afa-texto').addEventListener('input', desarmarMuestra);
     $('afa-cfg').addEventListener('submit', function (ev) {
       ev.preventDefault();
       aviso('afa-cfg-error', ''); aviso('afa-cfg-ok', ''); limpiarCampos();

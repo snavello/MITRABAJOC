@@ -261,6 +261,40 @@ def porcentaje_texto(valor) -> str:
     return texto.replace(".", ",")
 
 
+MARCADOR_PORCENTAJE = "{porcentaje}"
+
+
+def dice_la_cuota(texto: str, porcentaje) -> bool:
+    """¿El texto PROPIO de un sindicato le dice a la persona la cuota que acepta?
+
+    Sí, de dos maneras: con el marcador `{porcentaje}` (se reemplaza solo y
+    acompaña a la cuota si cambia) o escribiendo el número de la cuota cargada
+    como porcentaje: «2 %», «2,5%», «2.5 por ciento». Lo segundo existe porque
+    quien arma el texto no tiene por qué conocer un marcador: escribe lo que
+    quiere que se lea. Un «12 %» no vale por un «2 %», ni un «2,5 %» por un
+    «2 %». Sin cuota mayor que cero solo vale el marcador."""
+    texto = texto or ""
+    if MARCADOR_PORCENTAJE in texto:
+        return True
+    pct = porcentaje_texto(porcentaje)                    # «2», «2,5»
+    if not pct:
+        return False
+    entero, _, decimales = pct.partition(",")
+    numero = re.escape(entero) + (r"[.,]%s0*" % re.escape(decimales) if decimales else r"(?:[.,]0+)?")
+    patron = r"(?<![\d.,])%s\s*(?:%%|por\s+ciento)" % numero
+    return re.search(patron, texto, flags=re.IGNORECASE) is not None
+
+
+def error_de_texto_sin_cuota(porcentaje) -> str:
+    """El mensaje para un texto propio que no dice la cuota (`dice_la_cuota`)."""
+    pct = porcentaje_texto(porcentaje)
+    if not pct:
+        return ("Cargá primero la cuota: el texto tiene que decir ese porcentaje, "
+                "o llevar el marcador {porcentaje}, que se reemplaza solo.")
+    return ("El texto no dice la cuota. Tiene que decir «%s %%», que es la cuota cargada, "
+            "o llevar el marcador {porcentaje}, que se reemplaza solo." % pct)
+
+
 def texto_disclaimer(plantilla: str, porcentaje, sindicato: str) -> str:
     """El texto FINAL que lee y acepta la persona: la plantilla del sindicato
     (o la de muestra si está vacía) con `{porcentaje}` y `{sindicato}` ya
