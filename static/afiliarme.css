@@ -146,3 +146,6 @@ input:focus-visible, select:focus-visible, button:focus-visible, .ap-disclaimer:
   .ap-fase.activa .pt { animation: none; } .ap-aro .avance, .ap-prog-barra > span { transition: none; }
   .ap-aro .icono path { animation: none; stroke-dashoffset: 0; }
 }
+
+/* Error junto a cada campo del paso de datos */
+.ap-error-campo { color: var(--ap-mal); font-size: 13px; line-height: 1.3; }

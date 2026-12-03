@@ -48,17 +48,21 @@
     <form id="afa-cfg" class="afa-form" autocomplete="off">
       <div class="afa-cfg-fila">
         <label class="f-campo"><span>Cuota sindical (% del sueldo)</span>
-          <input type="text" name="cuota_pct" id="afa-cuota" inputmode="decimal" placeholder="Ej.: 2"></label>
+          <input type="text" name="cuota_pct" id="afa-cuota" inputmode="decimal" placeholder="Ej.: 2 o 1,5" aria-describedby="afa-e-cuota">
+          <small class="afa-msg msg err" id="afa-e-cuota" role="alert" hidden></small></label>
         <label class="f-campo"><span>Antigüedad máxima del recibo (meses)</span>
-          <input type="number" name="meses_recibo" id="afa-meses" min="1" max="36"></label>
+          <input type="number" name="meses_recibo" id="afa-meses" min="1" max="36" aria-describedby="afa-e-meses">
+          <small class="afa-msg msg err" id="afa-e-meses" role="alert" hidden></small></label>
         <label class="f-campo"><span>Tope de afiliaciones por delegado y por día</span>
-          <input type="number" name="tope_diario" id="afa-tope" min="1" max="500"></label>
+          <input type="number" name="tope_diario" id="afa-tope" min="1" max="500" aria-describedby="afa-e-tope">
+          <small class="afa-msg msg err" id="afa-e-tope" role="alert" hidden></small></label>
       </div>
       <p class="muted" id="afa-cuota-aviso" hidden>Sin una cuota mayor que cero, los delegados no pueden generar el código QR.</p>
       <label class="f-campo"><span>Texto que acepta la persona <i>(vacío = el texto de muestra)</i></span>
-        <textarea name="disclaimer" id="afa-texto" rows="9"></textarea></label>
+        <textarea name="disclaimer" id="afa-texto" rows="9" aria-describedby="afa-e-texto"></textarea>
+        <small class="afa-msg msg err" id="afa-e-texto" role="alert" hidden></small></label>
       <p class="muted" id="afa-cuenta"></p>
-      <p class="muted">En el texto podés usar <code>{porcentaje}</code> (el número de la cuota) y <code>{sindicato}</code> (el nombre del sindicato): se reemplazan solos.</p>
+      <p class="muted">Marcadores que se reemplazan solos: <code>{porcentaje}</code> (el número de la cuota; <b>obligatorio</b> si escribís un texto propio) y <code>{sindicato}</code> (el nombre del sindicato).</p>
       <h3 class="afa-sub">Así lo va a leer la persona</h3>
       <div class="afa-previa" id="afa-previa" aria-live="polite"></div>
       <p class="muted" id="afa-didit" hidden>Falta configurar el servicio de verificación de identidad en este servidor: hasta entonces no se puede afiliar a nadie.</p>

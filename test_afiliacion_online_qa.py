@@ -535,3 +535,155 @@ def test_borrar_una_seccional_deja_sin_seccional_a_sus_solicitudes():
     with db.get_session() as s:
         assert s.get(db.Seccional, sec) is None
         assert s.get(SolicitudAfiliacion, sol_id).seccional_id is None
+
+
+# ============================================================ datos del paso 1 (/api/afiliarme/datos)
+def _datos_json(n=1, **cambios):
+    d = _datos(n, **cambios)
+    d.pop("mail_token", None)
+    return d
+
+
+def _nacido_hace(anios, dias=0):
+    """La fecha en que alguien cumple `anios` hoy, corrida `dias` hacia atrás."""
+    import datetime
+    hoy = fechas.hoy()
+    return (hoy.replace(year=hoy.year - anios) - datetime.timedelta(days=dias)).isoformat()
+
+
+def test_datos_sin_pase_es_403():
+    from fastapi.testclient import TestClient
+    r = TestClient(main.app).post("/api/afiliarme/datos", json=_datos_json(401))
+    assert r.status_code == 403 and r.json()["codigo"] == "E-AFIL-01"
+
+
+def test_datos_validos_no_gastan_ni_guardan_nada():
+    p = _persona()
+    r = p.post("/api/afiliarme/datos", json=_datos_json(402))
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert LLAMADAS == {"recibo": 0, "didit": 0}
+    assert _solicitud_de(_cuil(402)[0]) is None
+    with db.get_session() as s:
+        assert db.afil_ya_afiliado_o_pendiente(s, S1, _cuil(402)[0]) == ""
+
+
+def test_datos_dicen_el_error_de_cada_campo():
+    p = _persona()
+    r = p.post("/api/afiliarme/datos", json=_datos_json(403, dni="123", nacimiento="", genero="", provincia=""))
+    assert r.status_code == 422 and r.json()["codigo"] == "E-AFIL-08"
+    campos = r.json()["campos"]
+    assert {"dni", "nacimiento", "genero", "provincia"} <= set(campos)
+    assert LLAMADAS == {"recibo": 0, "didit": 0}
+
+
+def test_datos_y_verificar_dan_los_mismos_errores_de_campo():
+    p = _persona()
+    malo = dict(dni="123", nombre="x" * 81, mail="no-es-mail", nacimiento=_nacido_hace(10))
+    a = p.post("/api/afiliarme/datos", json=_datos_json(404, **malo))
+    b = p.post("/api/afiliarme/verificar", data=_datos(404, **malo), files=_archivos())
+    assert a.status_code == b.status_code == 422
+    assert a.json()["campos"] == b.json()["campos"]
+    assert LLAMADAS == {"recibo": 0, "didit": 0}
+
+
+def test_datos_dicen_si_ya_esta_afiliado_o_ya_tiene_solicitud_y_cuentan_para_el_freno():
+    p = _persona()
+    cuil, _ = _cuil(405)
+    with db.get_session() as s:
+        s.add(Trabajador(sindicato_id=S1, cuil=cuil, registrado=True, activo=True))
+        db.asegurar_cuenta(s, cuil)
+        s.commit()
+    r = p.post("/api/afiliarme/datos", json=_datos_json(405))
+    assert r.status_code == 409 and r.json()["codigo"] == "E-AFIL-02"
+    _pendiente(406)
+    r = p.post("/api/afiliarme/datos", json=_datos_json(406))
+    assert r.status_code == 409 and r.json()["codigo"] == "E-AFIL-03"
+    # el freno por IP corta tras demasiadas respuestas «ya está afiliado»: no sirve para barrer CUIL
+    main._intentos_afiliacion.clear()
+    for _ in range(main.LOGIN_MAX_FALLOS):
+        assert p.post("/api/afiliarme/datos", json=_datos_json(405)).status_code == 409
+    r = p.post("/api/afiliarme/datos", json=_datos_json(407))
+    assert r.status_code == 429 and r.json()["codigo"] == "E-AFIL-15"
+
+
+def test_datos_con_el_canal_de_mail_prendido_exigen_el_mail_confirmado():
+    CANAL["mail"] = True
+    p = _persona()
+    r = p.post("/api/afiliarme/datos", json=_datos_json(408))
+    assert r.status_code == 422 and r.json()["codigo"] == "E-AFIL-13"
+    token = T._confirmar_mail(p, _datos(408)["mail"])
+    r = p.post("/api/afiliarme/datos", json={**_datos_json(408), "mail_token": token})
+    assert r.status_code == 200
+
+
+# ------------------------------------------------------------ topes y edad
+def test_los_textos_que_se_pasan_del_tope_se_rechazan_no_se_truncan():
+    limpios, errs = afiliacion.validar_datos({**_datos(409), "nombre": "a" * 81, "apellido": "b" * 81,
+                                              "telefono": "1" * 31}, fechas.hoy_texto())
+    assert set(errs) >= {"nombre", "apellido", "telefono"}
+    assert len(limpios["nombre"]) == 81            # lo que escribió la persona, sin recortar
+    _l, ok = afiliacion.validar_datos({**_datos(409), "nombre": "a" * 80, "apellido": "b" * 80,
+                                       "telefono": "1" * 30}, fechas.hoy_texto())
+    assert not ok
+    p = _persona()
+    r = p.post("/api/afiliarme/datos", json=_datos_json(409, mail="a" * 120 + "@ejemplo.com"))
+    assert r.status_code == 422 and "mail" in r.json()["campos"]
+    r = p.post("/api/afiliarme/datos", json=_datos_json(409, localidad="L" * 81))
+    assert r.status_code == 422 and "localidad" in r.json()["campos"]
+
+
+def test_edad_minima_16_y_maxima_100_con_mensaje_que_dice_que_corregir():
+    assert afiliacion.EDAD_MINIMA == 16
+    hoy = fechas.hoy_texto()
+    minimo = "Para afiliarte tenés que tener al menos 16 años."
+    assert afiliacion.error_de_nacimiento(_nacido_hace(16), hoy) == ""
+    assert afiliacion.error_de_nacimiento(_nacido_hace(16, dias=-1), hoy) == minimo
+    assert afiliacion.error_de_nacimiento(_nacido_hace(15), hoy) == minimo
+    assert afiliacion.error_de_nacimiento(_nacido_hace(101), hoy) == "Revisá la fecha de nacimiento."
+    futura = "%d-01-01" % (fechas.hoy().year + 1)
+    msj = afiliacion.error_de_nacimiento(futura, hoy)
+    assert "futura" in msj and "sindicato" not in msj
+    assert "sindicato" not in afiliacion.error_de_nacimiento("1899-01-01", hoy)
+    p = _persona()
+    r = p.post("/api/afiliarme/datos", json=_datos_json(410, nacimiento=_nacido_hace(15)))
+    assert r.status_code == 422 and r.json()["campos"]["nacimiento"] == minimo
+    p.post("/api/afiliarme/verificar", data=_datos(410, nacimiento=_nacido_hace(15)), files=_archivos())
+    assert LLAMADAS == {"recibo": 0, "didit": 0}
+
+
+def test_el_recibo_dice_su_antiguedad_sin_mes_es():
+    hoy = fechas.hoy_texto()
+    anio, m = int(hoy[:4]), int(hoy[5:7])
+    for atras, esperado in ((0, "El recibo es de este mes"), (1, "El recibo tiene 1 mes"),
+                            (3, "El recibo tiene 3 meses")):
+        k = anio * 12 + m - 1 - atras
+        periodo = "%d-%02d" % (k // 12, k % 12 + 1)
+        r = afiliacion.chequear_recibo({"periodo": periodo, "empleado": {"cuil": "20300000001"}},
+                                       {"cuil": "20300000001"}, hoy, 6)
+        det = [c["detalle"] for c in r["chequeos"] if c["clave"] == "antiguedad"][0]
+        assert det.startswith(esperado + ":") and "(es)" not in det and "(s)" not in det, det
+
+
+# ------------------------------------------------------------ configuración del texto
+def test_el_texto_de_aceptacion_propio_tiene_que_llevar_el_marcador_de_la_cuota():
+    g = _panel()
+    base = {"cuota_pct": 2.5, "meses_recibo": 6, "tope_diario": 500}
+    r = g.post("/admin/afiliaciones/configuracion", json={**base, "disclaimer": "Acepto la cuota en {sindicato}."})
+    assert r.status_code == 400 and r.json()["campos"] == {
+        "disclaimer": "El texto tiene que incluir {porcentaje}: ahí va la cuota que la persona acepta."}
+    assert r.json()["detail"] == r.json()["campos"]["disclaimer"]      # un solo mensaje, sin repetir
+    try:
+        assert g.post("/admin/afiliaciones/configuracion", json={**base, "disclaimer": ""}).status_code == 200
+        assert g.post("/admin/afiliaciones/configuracion",
+                      json={**base, "disclaimer": "Acepto {porcentaje} % en {sindicato}"}).status_code == 200
+    finally:
+        g.post("/admin/afiliaciones/configuracion", json={**base, "disclaimer": ""})
+
+
+def test_una_cuota_mal_escrita_da_un_solo_mensaje_junto_al_campo():
+    g = _panel()
+    r = g.post("/admin/afiliaciones/configuracion", json={"cuota_pct": "abc", "meses_recibo": 6, "tope_diario": 500})
+    assert r.status_code == 422 and r.json()["codigo"] == "E-AFIL-08"
+    campos = r.json()["campos"]
+    assert list(campos) == ["cuota_pct"]
+    assert "formato inválido" not in r.json()["detail"] and r.json()["detail"] == campos["cuota_pct"]

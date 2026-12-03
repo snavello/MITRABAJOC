@@ -671,7 +671,7 @@ def test_aceptar_crea_el_padron_la_cuenta_borra_las_fotos_y_manda_el_mail():
     ENVIADOS.clear()
     r = c.post("/admin/afiliaciones/%d/aceptar" % sol.id, json={})
     assert r.status_code == 200 and r.json() == {"ok": True, "estado": "aceptada", "mail_enviado": True,
-                                                   "cuenta_existente": False}
+                                                   "cuenta_existente": False, "mail": "j***@ejemplo.com"}
     with Session(db.engine) as s:
         t = s.exec(select(Trabajador).where(Trabajador.cuil == cuil, Trabajador.sindicato_id == S1)).first()
         assert t and t.activo and t.seccional_id == SEC_A and t.fecha_afiliacion == fechas.hoy_texto() and not t.registrado
