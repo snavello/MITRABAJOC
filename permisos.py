@@ -48,6 +48,10 @@ SECCIONES = {
     # PLAN_LISTAS_VALIDACIONES.md): hoy las usan las validaciones de
     # Trámites, mañana Denuncias o Reclamos.
     "listas":                   ("Listas",                   "",               "Padrón"),
+    # Bandeja de solicitudes de afiliación en línea (PLAN_AFILIACION_ONLINE.md,
+    # A19): ver, aceptar y rechazar. La configuración del módulo (porcentaje,
+    # texto del disclaimer) es solo del Super Admin.
+    "afiliaciones":             ("Afiliaciones",             "afiliacion_online", "Padrón"),
     "noticias":                 ("Noticias",                 "noticias",       "Comunicación"),
     "beneficios":               ("Beneficios",               "beneficios",     "Comunicación"),
     "notificaciones":           ("Notificaciones",           "notificaciones", "Comunicación"),
@@ -73,6 +77,11 @@ SECCIONES = {
     "emp_notificaciones":       ("Notificaciones a empresas", "empleadores",   "Empleadores"),
     "emp_tramites_recibidos":   ("Trámites de empresa",      "empleadores",    "Empleadores"),
     "emp_tramites_formularios": ("Crear formularios externos", "empleadores",  "Empleadores"),
+    # Eventos (PLAN_EVENTOS.md, E15) se abre en dos: armar el evento, emitir
+    # cortesías y ver reservas no es lo mismo que escanear en la puerta, que la
+    # noche del evento hace gente que no tiene por qué tocar la configuración.
+    "eventos":                  ("Eventos",                  "eventos",        "Eventos"),
+    "eventos_puerta":           ("Puerta de eventos",        "eventos",        "Eventos"),
 }
 
 # Sección exclusiva del Super Admin: NO se puede asignar a un área ni a un
@@ -91,7 +100,7 @@ SECCIONES_EMPLEADORES = frozenset(s for s in SECCIONES if s.startswith("emp_"))
 SECCIONES_CATALOGO = frozenset({"conceptos", "formulas", "aprendizaje", "convenio"})
 
 # Orden en que se muestran los grupos en la UI.
-ORDEN_GRUPOS = ["Recibos", "Padrón", "Comunicación", "Trámites", "Empleadores"]
+ORDEN_GRUPOS = ["Recibos", "Padrón", "Comunicación", "Trámites", "Empleadores", "Eventos"]
 
 
 def secciones_de_modulos(modulos: list) -> list:
