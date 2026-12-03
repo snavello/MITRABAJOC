@@ -1509,6 +1509,19 @@ PERMISOS_RUTAS = {
     "/admin/trabajador/confirmar-identidad": "trabajadores",
     "/admin/trabajador/restablecer-clave":  "trabajadores",
     "/admin/trabajadores/lista":            "trabajadores",
+    "/admin/trabajador/delegado":           "trabajadores",
+
+    # Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md, A19): la
+    # bandeja es de la sección «afiliaciones»; la configuración, además, solo la
+    # toca el Super Admin (el handler lo exige).
+    "/admin/afiliaciones/lista":            "afiliaciones",
+    "/admin/afiliaciones/configuracion":    "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}":   "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/imagen/{tipo}": "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/firma": "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/aceptar": "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/rechazar": "afiliaciones",
+    "/admin/afiliaciones/{solicitud_id}/reenviar": "afiliaciones",
 
     # La gestión de usuarios es del Super Admin y de nadie más: no es una
     # sección asignable (ver SECCION_SUPER_ADMIN en permisos.py).
@@ -8108,6 +8121,13 @@ def plataforma_borrar_sindicato(request: Request, id: int = Form(...)):
         for t in s.exec(select(Trabajador).where(Trabajador.sindicato_id == id)).all(): s.delete(t)
         for u in s.exec(select(UsuarioSindicato).where(UsuarioSindicato.sindicato_id == id)).all(): s.delete(u)
         for ft in s.exec(select(db.FotoTema).where(db.FotoTema.sindicato_id == id)).all(): s.delete(ft)
+        for sol in s.exec(select(db.SolicitudAfiliacion).where(db.SolicitudAfiliacion.sindicato_id == id)).all():
+            for im in s.exec(select(db.SolicitudAfiliacionImagen).where(
+                    db.SolicitudAfiliacionImagen.solicitud_id == sol.id)).all():
+                s.delete(im)
+            s.flush()
+            s.delete(sol)
+        for it in s.exec(select(db.AfiliacionIntento).where(db.AfiliacionIntento.sindicato_id == id)).all(): s.delete(it)
         sind = s.get(Sindicato, id)
         if sind: s.delete(sind)
         s.commit()
@@ -12729,23 +12749,24 @@ def api_afiliacion_estado(request: Request):
             "sindicato": _marca_afiliacion()["nombre"]}
 
 
-async def _leer_recibo_afiliacion(contenido: bytes, mime: str, declarado: dict):
+async def _leer_recibo_afiliacion(contenido: bytes, mime: str, declarado: dict, sindicato_id=None):
     """Lee el recibo con la IA de siempre (mismo enmascarado, mismo registro de
     uso, tipo «herramienta») y devuelve (recibo, ms). El CUIL y el nombre que se
-    le taparon a la IA se rearman con lo que se leyó acá."""
+    le taparon a la IA se rearman con lo que se leyó acá. `sindicato_id`: a quién
+    se le anota el gasto (la afiliación real; la herramienta de prueba, a nadie)."""
     t0 = time.perf_counter()
     conocidos = None
     if preparacion.modo() != "apagado":
         conocidos = preparacion.E.Conocidos(
             cuil=declarado["cuil"], nombre=("%s %s" % (declarado["apellido"], declarado["nombre"])).strip())
-    prep = await _preparar_para_ia(contenido, mime, conocidos, None, "herramienta")
+    prep = await _preparar_para_ia(contenido, mime, conocidos, sindicato_id, "herramienta")
     try:
         recibo, uso = await run_in_threadpool(extraer, contenido, mime, db.modelo_ia("recibos"),
                                               **_para_la_ia(prep))
     except Exception as e:
-        _registrar_uso_fallido(e, None, "", "herramienta")
+        _registrar_uso_fallido(e, sindicato_id, "", "herramienta")
         raise
-    db.registrar_uso_ia(None, "", "herramienta", uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
+    db.registrar_uso_ia(sindicato_id, "", "herramienta", uso["modelo"], uso["tokens_entrada"], uso["tokens_salida"],
                         uso.get("duracion_ms", 0), uso.get("tokens_cache_lectura", 0),
                         uso.get("tokens_cache_escritura", 0))
     if prep.tapado:
@@ -12859,6 +12880,639 @@ def api_afiliacion_firmar(request: Request, payload: dict = Body(...)):
     marca = _marca_afiliacion()
     return {"ok": True, "mensaje": afiliacion.bienvenida(str(payload.get("nombre") or ""), marca["nombre"]),
             "sindicato": marca["nombre"]}
+
+
+# ==================== Afiliación en línea por delegado ====================
+# PLAN_AFILIACION_ONLINE.md (A1 a A22), contrato en docs/afiliacion/API.md.
+# Un delegado (trabajador marcado en Trabajadores) muestra un QR efímero; la
+# persona que lo escanea recibe un PASE firmado de 60 minutos (cookie
+# `pase_afiliacion`) con el que completa el proceso desde su teléfono; la
+# solicitud llega a la bandeja «Afiliaciones» del panel y recién al aceptarla
+# nace la cuenta. Las pantallas son del bloque 2: acá solo está el servidor.
+# Reglas: una sesión de base por request (la IA y Didit se llaman SIN una
+# sesión abierta), un id de otro sindicato o fuera de alcance es 404, y nada
+# de lo que la persona declara viaja en una respuesta que no sea suya.
+from starlette.convertors import Convertor as _ConvertorStarlette, register_url_convertor as _registrar_convertor
+
+
+class _TokenAfiliacionConvertor(_ConvertorStarlette):
+    """El token del QR del delegado (22 caracteres url-safe). Con un convertor
+    propio `/afiliarme/clave` (la pantalla de elegir la clave, bloque 2) no
+    cae nunca en `/afiliarme/{token}`: una cadena corta no calza."""
+    regex = r"[A-Za-z0-9_\-]{16,64}"
+
+    def convert(self, value: str) -> str:
+        return str(value)
+
+    def to_string(self, value: str) -> str:
+        return str(value)
+
+
+_registrar_convertor("tokenafil", _TokenAfiliacionConvertor())
+
+PASE_AFILIACION_COOKIE = "pase_afiliacion"
+# Freno por IP propio (mails de código y códigos mal puestos): no comparte tabla
+# con los logins ni con el registro.
+_intentos_afiliacion: dict[str, list] = {}
+
+
+def _afil_cfg(s, sindicato_id: int) -> dict:
+    cfg = db.afil_configuracion(s, sindicato_id)
+    cfg["meses_recibo"] = afiliacion.meses_validos(cfg.get("meses_recibo"))
+    cfg["tope_diario"] = afiliacion.tope_valido(cfg.get("tope_diario"))
+    cfg["texto"] = afiliacion.texto_disclaimer(cfg.get("disclaimer"), cfg.get("cuota_pct"), cfg.get("nombre", ""))
+    return cfg
+
+
+def _afil_quien(s, request: Request) -> str:
+    u = s.get(UsuarioSindicato, _uid_sesion(request))
+    return ((u.nombre or u.usuario) if u else "")[:120]
+
+
+# ---------- Delegado (sesión de trabajador + módulo + es_delegado) ----------
+
+def _afil_delegado_ctx(request: Request) -> dict:
+    """Quién es el delegado de la sesión: 401 sin sesión, 403 si el módulo está
+    apagado en su sindicato o no es delegado. Garantiza que tenga token."""
+    cuil = _cuil_seguro(request)
+    if not sesion_actual(request, "trabajador") or not cuil:
+        raise HTTPException(401, "Sin sesión")
+    sid = _sindicato_activo_trabajador(request, cuil)
+    if not sid:
+        raise HTTPException(403, "Elegí tu sindicato")
+    _exigir_modulo(sid, "afiliacion_online")
+    token = db.token_credencial(cuil, sid)
+    with db.get_session() as s:
+        t = s.exec(select(Trabajador).where(Trabajador.cuil == cuil, Trabajador.sindicato_id == sid)).first()
+        if not t or not t.es_delegado:
+            raise HTTPException(403, "No sos delegado de tu sindicato.")
+        cfg = _afil_cfg(s, sid)
+        ctx = {"id": t.id, "sid": sid, "cuil": cuil, "token": token, "activo": bool(t.activo),
+               "registrado": bool(t.registrado), "cfg": cfg,
+               "usados": db.afil_intentos_hoy(s, sid, t.id)}
+    return ctx
+
+
+def _afil_motivo_no_habilitado(ctx: dict) -> str:
+    """Por qué el delegado no puede mostrar el QR ("" = puede)."""
+    if not ctx["activo"] or not ctx["registrado"]:
+        return "Tu usuario no está activo en el padrón."
+    if not ctx["cfg"]["texto"]:
+        return "Tu sindicato todavía no configuró la cuota sindical de la afiliación en línea."
+    if not identidad.configurado():
+        return "La verificación de identidad no está configurada en este entorno."
+    if not ctx["token"]:
+        return "No se pudo armar tu código."
+    return ""
+
+
+def _afil_qr(request: Request, ctx: dict) -> dict:
+    codigo, vence_en = codigo_efimero(afiliacion.PREFIJO_QR + ctx["token"])
+    url = "%s/afiliarme/%s?k=%s" % (_base_url(request), ctx["token"], codigo)
+    return {"qr": qr_svg(url), "vence_en": vence_en}
+
+
+@app.get("/api/app/afiliar/estado")
+def api_app_afiliar_estado(request: Request):
+    ctx = _afil_delegado_ctx(request)
+    motivo = _afil_motivo_no_habilitado(ctx)
+    cuerpo = {"habilitado": not motivo, "motivo": motivo, "sindicato": ctx["cfg"]["nombre"],
+              "usados_hoy": ctx["usados"], "tope_diario": ctx["cfg"]["tope_diario"]}
+    if not motivo:
+        cuerpo.update(_afil_qr(request, ctx))
+    return cuerpo
+
+
+@app.get("/api/app/afiliar/qr")
+def api_app_afiliar_qr(request: Request):
+    ctx = _afil_delegado_ctx(request)
+    if _afil_motivo_no_habilitado(ctx):
+        raise ErrorApp("E-AFIL-12")
+    return _afil_qr(request, ctx)
+
+
+@app.get("/api/app/afiliar/solicitudes")
+def api_app_afiliar_solicitudes(request: Request):
+    ctx = _afil_delegado_ctx(request)
+    with db.get_session() as s:
+        t = s.get(Trabajador, ctx["id"])
+        return {"solicitudes": db.afil_de_delegado(s, t)}
+
+
+# ---------- La persona: el pase ----------
+
+@app.get("/afiliarme/{token:tokenafil}")
+def afiliarme_entrada(request: Request, token: str, k: str = ""):
+    """Valida el QR del delegado (código efímero firmado sobre `afiliar:` +
+    token: el QR de la credencial NO sirve acá), deja el pase de 60 minutos en
+    una cookie y redirige a `/afiliarme` para que el enlace con el código no
+    quede en la barra del navegador. Un QR inválido o vencido, un delegado dado
+    de baja o el módulo apagado dan el mismo `?e=qr`: no se dice cuál."""
+    if _login_bloqueado(request, _intentos_afiliacion):
+        return RedirectResponse("/afiliarme?e=frenado", status_code=303)
+    destino = None
+    if verificar_codigo_efimero(afiliacion.PREFIJO_QR + token, k):
+        with db.get_session() as s:
+            t = db.afil_delegado_por_token(s, token)
+            t = db.afil_delegado_habilitado(s, t.id) if t else None
+            if t:
+                destino = {"d": t.id, "sid": t.sindicato_id}
+    if not destino:
+        _login_fallo(request, _intentos_afiliacion)
+        return RedirectResponse("/afiliarme?e=qr", status_code=303)
+    resp = RedirectResponse("/afiliarme", status_code=303)
+    set_cookie_segura(resp, PASE_AFILIACION_COOKIE,
+                      auth.firmar_paso(destino, minutos=afiliacion.PASE_MINUTOS,
+                                       proposito=afiliacion.PROPOSITO_PASE),
+                      max_age=afiliacion.PASE_MINUTOS * 60)
+    return resp
+
+
+def _afil_contexto(request: Request) -> dict:
+    """El pase de la persona, vigente y atado a un delegado que SIGUE habilitado
+    (activo, registrado y con el módulo prendido). Si no, 403 E-AFIL-01."""
+    datos = auth.leer_paso(request.cookies.get(PASE_AFILIACION_COOKIE, ""), afiliacion.PROPOSITO_PASE)
+    if not datos or not datos.get("d") or not datos.get("sid"):
+        raise ErrorApp("E-AFIL-01")
+    with db.get_session() as s:
+        t = db.afil_delegado_habilitado(s, datos["d"])
+        if not t or t.sindicato_id != datos["sid"]:
+            raise ErrorApp("E-AFIL-01")
+        cfg = _afil_cfg(s, t.sindicato_id)
+        return {"delegado_id": t.id, "sid": t.sindicato_id, "cfg": cfg}
+
+
+@app.get("/api/afiliarme/estado")
+def api_afiliarme_estado(request: Request):
+    ctx = _afil_contexto(request)
+    cfg = ctx["cfg"]
+    marca = db.marca_sindicato(ctx["sid"])
+    return {"sindicato": {"nombre": marca.get("nombre") or cfg["nombre"], "logo": marca.get("logo") or "",
+                          "logo_v": marca.get("logo_v") or 0, "color_base": marca.get("color_base"),
+                          "color_primario": marca.get("color_primario"), "color_acento": marca.get("color_acento")},
+            "pasos": ["datos", "dni", "selfie", "recibo", "verificacion", "firma"],
+            "meses_recibo": cfg["meses_recibo"], "antiguedad": afiliacion.texto_antiguedad(cfg["meses_recibo"]),
+            "cuota_pct": cfg["cuota_pct"], "disclaimer": cfg["texto"],
+            "canal_mail": correo.habilitado(), "listo": bool(cfg["texto"]) and identidad.configurado(),
+            "sandbox": identidad.es_sandbox(), "pase_minutos": afiliacion.PASE_MINUTOS}
+
+
+@app.post("/api/afiliarme/mail/codigo")
+def api_afiliarme_mail_codigo(request: Request, payload: dict = Body(...)):
+    """Manda el código de 6 dígitos al mail que la persona declara. Con el canal
+    de mail apagado no manda nada y lo dice (`canal: false`): el mail queda sin
+    confirmar y el sindicato lo ve así."""
+    ctx = _afil_contexto(request)
+    if _login_bloqueado(request, _intentos_afiliacion):
+        raise ErrorApp("E-AFIL-15")
+    mail = str(payload.get("mail") or "").strip().lower()
+    if not correo.destino_valido(mail):
+        raise ErrorApp("E-AFIL-08", "El mail no parece válido.")
+    if not correo.habilitado():
+        return {"ok": True, "canal": False}
+    _login_fallo(request, _intentos_afiliacion)       # cada pedido cuenta
+    with db.get_session() as s:
+        fila, codigo = db.crear_codigo(s, "afiliacion", mail, "afiliacion", mail, "declarado", _ip_de(request))
+        fila_id = fila.id
+        s.commit()
+    asunto, cuerpo = correo.texto_codigo_afiliacion(codigo, db.CODIGO_VIGENCIA_MINUTOS, ctx["cfg"]["nombre"])
+    if not correo.enviar(mail, asunto, cuerpo):
+        raise ErrorApp("E-REGISTRO-06")
+    return {"ok": True, "canal": True, "pista": correo.pista(mail),
+            "token": auth.firmar_paso({"cid": fila_id, "mail": mail, "d": ctx["delegado_id"]},
+                                      minutos=db.CODIGO_VIGENCIA_MINUTOS + 5,
+                                      proposito=afiliacion.PROPOSITO_MAIL)}
+
+
+@app.post("/api/afiliarme/mail/confirmar")
+def api_afiliarme_mail_confirmar(request: Request, payload: dict = Body(...)):
+    ctx = _afil_contexto(request)
+    if _login_bloqueado(request, _intentos_afiliacion):
+        raise ErrorApp("E-AFIL-15")
+    datos = auth.leer_paso(str(payload.get("token") or ""), afiliacion.PROPOSITO_MAIL)
+    if not datos or datos.get("d") != ctx["delegado_id"]:
+        raise ErrorApp("E-AFIL-07")
+    with db.get_session() as s:
+        res = db.verificar_codigo(s, int(datos.get("cid") or 0), str(payload.get("codigo") or ""))
+    if res != "ok":
+        _login_fallo(request, _intentos_afiliacion)
+        raise ErrorApp("E-AFIL-07")
+    return {"ok": True, "mail": datos["mail"],
+            "mail_token": auth.firmar_paso({"mail": datos["mail"], "d": ctx["delegado_id"]},
+                                           minutos=afiliacion.PASE_MINUTOS,
+                                           proposito=afiliacion.PROPOSITO_MAIL_OK)}
+
+
+def _afil_rechazo(resp: dict) -> dict:
+    """La respuesta de una verificación rechazada: sin firma, sin solicitud y
+    con el mensaje del catálogo."""
+    resp["puede_firmar"] = False
+    resp["codigo"] = "E-AFIL-05"
+    resp["mensaje"] = errores.MENSAJES["E-AFIL-05"][1]
+    return resp
+
+
+@app.post("/api/afiliarme/verificar")
+async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(None), frente: UploadFile = File(None),
+                                  dorso: UploadFile = File(None), recibo: UploadFile = File(None),
+                                  cuil: str = Form(""), dni: str = Form(""), nombre: str = Form(""),
+                                  apellido: str = Form(""), nacimiento: str = Form(""), genero: str = Form(""),
+                                  mail: str = Form(""), mail_token: str = Form(""), telefono: str = Form(""),
+                                  provincia: str = Form(""), localidad: str = Form("")):
+    """Corre las verificaciones (barato → caro, corta al primer rechazo) y, si
+    pasan o quedan para revisar, deja la solicitud en `verificada` con una
+    referencia firmada para `firmar`. Un rechazo NO guarda nada de la persona
+    (A14): solo el intento. Antes de gastar: módulo y pase (403), datos (422),
+    ya afiliado o pendiente (409), tope por CUIL y por día del delegado (429)."""
+    ctx = _afil_contexto(request)
+    cfg = ctx["cfg"]
+    if not cfg["texto"] or not identidad.configurado():
+        raise ErrorApp("E-AFIL-12")
+    limpios, errs = afiliacion.validar_datos({"cuil": cuil, "dni": dni, "nombre": nombre, "apellido": apellido,
+                                              "nacimiento": nacimiento, "genero": genero, "telefono": telefono})
+    if _cuil_mal(limpios["cuil"]):
+        raise ErrorApp("E-IDENT-01")
+    mail = (mail or "").strip().lower()
+    if not correo.destino_valido(mail):
+        errs["mail"] = "El mail no parece válido."
+    confirmado = False
+    if correo.habilitado() and not errs.get("mail"):
+        prueba = auth.leer_paso(mail_token, afiliacion.PROPOSITO_MAIL_OK)
+        if not prueba or prueba.get("mail") != mail or prueba.get("d") != ctx["delegado_id"]:
+            raise ErrorApp("E-AFIL-13")
+        confirmado = True
+    domicilio = {"provincia": provincia.strip(), "localidad": localidad.strip()}
+    for faltante in geo.faltan_campos(domicilio):
+        errs[faltante] = "Completá %s." % faltante.lower()
+    if errs:
+        cuerpo = errores.cuerpo("E-AFIL-08")
+        cuerpo["campos"] = errs
+        return JSONResponse(status_code=422, content=cuerpo)
+    declarado = {**limpios, "mail": mail}
+    img_selfie = await _imagen_identidad(selfie, identidad.TOPE_CARA_BYTES, IDENTIDAD_MIMES_CARA, "La selfie")
+    img_frente = await _imagen_identidad(frente, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El frente del DNI")
+    img_dorso = await _imagen_identidad(dorso, identidad.TOPE_DOCUMENTO_BYTES, IDENTIDAD_MIMES_DOC, "El dorso del DNI")
+    img_recibo = await _imagen_identidad(recibo, afiliacion.TOPE_RECIBO_BYTES, IDENTIDAD_MIMES_DOC, "El recibo")
+    if img_selfie is None or img_frente is None or img_recibo is None:
+        raise ErrorApp("E-AFIL-08", "Faltan la selfie, el frente del DNI o el recibo.")
+    # Lo que se guarda para quien revise, ya achicado: así una imagen rota se
+    # rechaza ANTES de gastar una llamada.
+    guardables = {}
+    for tipo, im in (("dni_frente", img_frente), ("dni_dorso", img_dorso), ("selfie", img_selfie),
+                     ("recibo", img_recibo)):
+        if im is not None:
+            datos_g, mime_g, _n = _adjunto_achicado(im[1], im[2], im[0])
+            guardables[tipo] = (datos_g, mime_g)
+    with db.get_session() as s:
+        ya = db.afil_ya_afiliado_o_pendiente(s, ctx["sid"], limpios["cuil"])
+    if ya == "afiliado":
+        raise ErrorApp("E-AFIL-02")
+    if ya == "pendiente":
+        raise ErrorApp("E-AFIL-03")
+    if identidad.intentos_usados(limpios["cuil"]) >= identidad.tope_intentos():
+        raise ErrorApp("E-AFIL-15")
+
+    t0 = time.perf_counter()
+    fases = []
+
+    def fase(clave, estado, chequeos=None, **extra):
+        fases.append({"clave": clave, "estado": estado, "chequeos": chequeos or [], **extra})
+
+    def sin_correr(desde):
+        vistos = {f["clave"] for f in fases}
+        for c, _n, _g in afiliacion.FASES:
+            if c not in vistos and c in desde:
+                fase(c, "sin_correr")
+
+    cortar_identidad = ("documento", "vida", "cara", "renaper")
+    locales = identidad.chequeos_locales(declarado)
+    if any(c["ok"] is False for c in locales):
+        fase("local", "rechazado", locales)
+        sin_correr(("recibo",) + cortar_identidad)
+        with db.get_session() as s:
+            d = db.afil_delegado_habilitado(s, ctx["delegado_id"])
+            if d:
+                db.afil_anotar_intento(s, d, "rechazar", 0)
+        return _afil_rechazo(_cierre_afiliacion(fases, t0, 0, "rechazar", None))
+    fase("local", "aprobado", locales)
+
+    with db.get_session() as s:
+        d = db.afil_delegado_habilitado(s, ctx["delegado_id"])
+        if not d:
+            raise ErrorApp("E-AFIL-01")
+        intento_id = db.afil_reservar_intento(s, d, cfg["tope_diario"])      # E-AFIL-04 si ya llegó al tope
+
+    resultado_intento, gastos = "error", 0
+    try:
+        try:
+            leido, ms = await _leer_recibo_afiliacion(img_recibo[1], img_recibo[2], declarado, ctx["sid"])
+        except HTTPException:
+            raise
+        except Exception:
+            fase("recibo", "error", [{"clave": "lectura", "ok": None,
+                                      "detalle": "No se pudo leer el recibo: probá con otra foto o el PDF original."}])
+            sin_correr(cortar_identidad)
+            resp = _cierre_afiliacion(fases, t0, 0, "revisar", None)
+            resp.update({"resultado": "error", "puede_firmar": False,
+                         "motivos": ["No pudimos leer el recibo: probá con otra foto o con el PDF original."]})
+            return resp
+        gastos += 1
+        chequeo = afiliacion.chequear_recibo(leido, declarado, fechas.hoy_texto(), cfg["meses_recibo"])
+        fase("recibo", chequeo["estado"], chequeo["chequeos"], ms=ms)
+        if chequeo["estado"] == "rechazado":
+            sin_correr(cortar_identidad)
+            identidad.anotar_intento(limpios["cuil"])
+            resultado_intento = "rechazar"
+            return _afil_rechazo(_cierre_afiliacion(fases, t0, gastos, "rechazar", chequeo["resumen"]))
+        try:
+            res = await run_in_threadpool(identidad.correr, declarado, img_selfie, img_frente, img_dorso, None, None)
+        except Exception as e:
+            print(f"[afiliarme] fallo inesperado: {type(e).__name__}: {e}")
+            raise HTTPException(502, "No se pudo completar la verificación. Probá de nuevo en un momento.")
+        gastos += identidad.gasto_estimado(res["pasos"])
+        identidad.anotar_intento(limpios["cuil"])
+        estados = res["veredicto"]["estados"]
+        for p in res["pasos"]:
+            if p["clave"] == "local":
+                continue
+            fase(p["clave"], estados[p["clave"]], p.get("chequeos") or [], ms=p.get("ms") or 0,
+                 motivo=p.get("motivo") or p.get("error") or "")
+        final = afiliacion.resultado_final(res["veredicto"]["resultado"], chequeo["estado"])
+        resp = _cierre_afiliacion(fases, t0, gastos, final, chequeo["resumen"], res["veredicto"].get("motivos") or [])
+        resultado_intento = final
+        if final == "rechazar":
+            return _afil_rechazo(resp)
+        recibo_guardado = {**(chequeo["resumen"] or {}),
+                           "cuit_empleador": cuit.normalizar(((leido.get("empleador") or {}).get("cuit")))}
+        datos_solicitud = {**limpios, "mail": mail, "mail_confirmado": confirmado,
+                           "provincia": domicilio["provincia"], "localidad": domicilio["localidad"]}
+        with db.get_session() as s:
+            d = db.afil_delegado_habilitado(s, ctx["delegado_id"])
+            if not d:
+                raise ErrorApp("E-AFIL-01")
+            sol = db.afil_crear_verificada(s, d, datos_solicitud, final, resp["fases"], recibo_guardado, guardables)
+            sol_id = sol.id
+            s.commit()
+        resp["solicitud"] = auth.firmar_paso({"sol": sol_id, "d": ctx["delegado_id"], "sid": ctx["sid"]},
+                                             minutos=afiliacion.PASE_MINUTOS,
+                                             proposito=afiliacion.PROPOSITO_SOLICITUD)
+        resp["disclaimer"] = cfg["texto"]
+        return resp
+    finally:
+        with db.get_session() as s:
+            db.afil_cerrar_intento(s, intento_id, resultado_intento, gastos)
+
+
+@app.post("/api/afiliarme/firmar")
+def api_afiliarme_firmar(request: Request, payload: dict = Body(...)):
+    """Firma en pantalla + disclaimer aceptado: `verificada` → `pendiente`. La
+    referencia (`solicitud`) la firmó el servidor al verificar y solo sirve con
+    el mismo pase: una referencia de otra persona, de otro delegado o vencida
+    es E-AFIL-06."""
+    ctx = _afil_contexto(request)
+    ref = auth.leer_paso(str(payload.get("solicitud") or ""), afiliacion.PROPOSITO_SOLICITUD)
+    if (not ref or ref.get("d") != ctx["delegado_id"] or ref.get("sid") != ctx["sid"]
+            or not isinstance(ref.get("sol"), int)):
+        raise ErrorApp("E-AFIL-06")
+    if payload.get("acepto") is not True:
+        raise ErrorApp("E-AFIL-08", "Para enviar la solicitud tenés que aceptar el texto.")
+    firma = afiliacion.firma_de_dataurl(payload.get("firma"))
+    ok, motivo = afiliacion.firma_valida(firma)
+    if not ok:
+        raise HTTPException(422, motivo)
+    cfg = ctx["cfg"]
+    if not cfg["texto"]:
+        raise ErrorApp("E-AFIL-12")
+    with db.get_session() as s:
+        sol = db.afil_firmar(s, ctx["sid"], ref["sol"], firma, cfg["texto"], cfg["cuota_pct"])
+        mail, nombre = sol.mail, sol.nombre
+        s.commit()
+    _login_ok(request, _intentos_afiliacion)
+    return {"ok": True, "estado": "pendiente", "mail": correo.pista(mail) if mail else "",
+            "mensaje": "Recibimos tu solicitud. Cuando %s la revise, te avisamos por mail%s."
+                       % (cfg["nombre"], " a " + correo.pista(mail) if mail else "")}
+
+
+# ---------- Elegir la clave (enlace del mail de aceptación) ----------
+
+def _afil_enlace_clave(request: Request, sindicato_id: int, solicitud_id: int) -> str:
+    token = auth.firmar_paso({"sol": solicitud_id, "sid": sindicato_id},
+                             minutos=afiliacion.CLAVE_ENLACE_DIAS * 24 * 60,
+                             proposito=afiliacion.PROPOSITO_CLAVE)
+    return "%s/afiliarme/clave?t=%s" % (_base_url(request), token)
+
+
+def _afil_mandar_aceptada(request: Request, sindicato_id: int, solicitud_id: int, mail: str,
+                          nombre_sindicato: str, cuenta_existente: bool) -> bool:
+    """El mail de bienvenida con el enlace para elegir la clave (sin enlace si la
+    persona ya tenía cuenta). Sin mail o con el canal apagado devuelve False."""
+    if not mail or not correo.habilitado() or not correo.destino_valido(mail):
+        return False
+    enlace = "" if cuenta_existente else _afil_enlace_clave(request, sindicato_id, solicitud_id)
+    asunto, cuerpo = correo.texto_afiliacion_aceptada(nombre_sindicato, enlace, afiliacion.CLAVE_ENLACE_DIAS,
+                                                      cuenta_existente)
+    return bool(correo.enviar(mail, asunto, cuerpo))
+
+
+@app.get("/api/afiliarme/clave")
+def api_afiliarme_clave_valida(request: Request, t: str = ""):
+    """¿El enlace del mail sirve todavía? Para que la pantalla lo diga antes de
+    pedirle la clave. No devuelve ningún dato de la persona."""
+    datos = auth.leer_paso(t, afiliacion.PROPOSITO_CLAVE)
+    if not datos or not isinstance(datos.get("sol"), int):
+        return {"valido": False}
+    with db.get_session() as s:
+        nombre = db.afil_clave_pendiente(s, datos.get("sid") or 0, datos["sol"])
+    return {"valido": bool(nombre), "sindicato": nombre or ""}
+
+
+@app.post("/afiliarme/clave")
+def afiliarme_clave(request: Request, payload: dict = Body(...)):
+    if _login_bloqueado(request, _intentos_afiliacion):
+        raise ErrorApp("E-AFIL-15")
+    clave = str(payload.get("clave") or "")
+    if len(clave) < 8 or clave != str(payload.get("repetir") or ""):
+        raise ErrorApp("E-AFIL-14")
+    datos = auth.leer_paso(str(payload.get("t") or ""), afiliacion.PROPOSITO_CLAVE)
+    if not datos or not isinstance(datos.get("sol"), int):
+        _login_fallo(request, _intentos_afiliacion)
+        raise ErrorApp("E-AFIL-11")
+    with db.get_session() as s:
+        cuenta = db.afil_fijar_clave(s, datos.get("sid") or 0, datos["sol"], auth.hashear_clave(clave))
+        if cuenta is None:
+            _login_fallo(request, _intentos_afiliacion)
+            raise ErrorApp("E-AFIL-11")
+        s.commit()
+    return {"ok": True, "ir": "/ingresar"}
+
+
+# ---------- El panel: bandeja «Afiliaciones» ----------
+
+def _afil_sid_modulo(request: Request) -> int:
+    sid = exigir_sindicato(request)
+    _exigir_modulo(sid, "afiliacion_online")
+    return sid
+
+
+@app.get("/admin/afiliaciones/lista")
+def admin_afiliaciones_lista(request: Request, estado: str = "", q: str = "", pagina: int = 1):
+    sid = _afil_sid_modulo(request)
+    alcance = _alcance_de(request)
+    with db.get_session() as s:
+        lista = db.afil_lista(s, sid, alcance, estado, q, pagina)
+        s.commit()                       # la limpieza perezosa
+    return lista
+
+
+@app.get("/admin/afiliaciones/configuracion")
+def admin_afiliaciones_configuracion(request: Request):
+    sid = _afil_sid_modulo(request)
+    _exigir_super_admin(request)
+    with db.get_session() as s:
+        cfg = _afil_cfg(s, sid)
+    return {"cuota_pct": cfg["cuota_pct"], "disclaimer": cfg["disclaimer"], "meses_recibo": cfg["meses_recibo"],
+            "tope_diario": cfg["tope_diario"], "texto": cfg["texto"], "muestra": afiliacion.DISCLAIMER_MUESTRA,
+            "tope_texto": afiliacion.TOPE_DISCLAIMER, "didit": identidad.configurado()}
+
+
+@app.post("/admin/afiliaciones/configuracion")
+def admin_afiliaciones_configuracion_guardar(request: Request, payload: dict = Body(...)):
+    sid = _afil_sid_modulo(request)
+    _exigir_super_admin(request)
+    try:
+        pct = float(str(payload.get("cuota_pct") if payload.get("cuota_pct") is not None else 0).replace(",", "."))
+        meses = int(payload.get("meses_recibo") or afiliacion.MESES_RECIBO_DEFECTO)
+        tope = int(payload.get("tope_diario") or afiliacion.TOPE_DIARIO_DEFECTO)
+    except (TypeError, ValueError):
+        raise ErrorApp("E-AFIL-08", "Revisá los números.")
+    texto = str(payload.get("disclaimer") or "").strip()
+    if not 0 <= pct <= 100 or not 1 <= meses <= 36 or not 1 <= tope <= 500 or len(texto) > afiliacion.TOPE_DISCLAIMER:
+        raise ErrorApp("E-AFIL-08", "Revisá el porcentaje (0 a 100), los meses (1 a 36), el tope (1 a 500) y el largo del texto.")
+    with db.get_session() as s:
+        sind = s.get(Sindicato, sid)
+        sind.afiliacion_cuota_pct = pct
+        sind.afiliacion_disclaimer = texto
+        sind.afiliacion_meses_recibo = meses
+        sind.afiliacion_tope_diario = tope
+        s.add(sind)
+        s.commit()
+    return {"ok": True}
+
+
+def _afil_solicitud_o_404(s, request: Request, sid: int, solicitud_id: int):
+    sol = db.afil_solicitud_de(s, sid, solicitud_id, _alcance_de(request))
+    if not sol:
+        raise HTTPException(404, "No existe esa solicitud.")
+    return sol
+
+
+@app.get("/admin/afiliaciones/{solicitud_id}")
+def admin_afiliacion_detalle(request: Request, solicitud_id: int):
+    sid = _afil_sid_modulo(request)
+    with db.get_session() as s:
+        sol = _afil_solicitud_o_404(s, request, sid, solicitud_id)
+        return db.afil_detalle(s, sol, _alcance_de(request))
+
+
+@app.get("/admin/afiliaciones/{solicitud_id}/imagen/{tipo}")
+def admin_afiliacion_imagen(request: Request, solicitud_id: int, tipo: str):
+    """La foto de una solicitud PENDIENTE, solo como descarga autenticada. Cada
+    vez que se abre queda anotado quién y cuándo (A20)."""
+    sid = _afil_sid_modulo(request)
+    with db.get_session() as s:
+        sol = _afil_solicitud_o_404(s, request, sid, solicitud_id)
+        hallada = db.afil_imagen(s, sol, tipo, _afil_quien(s, request))
+        if not hallada:
+            raise HTTPException(404, "Esa imagen ya no está disponible.")
+        s.commit()
+    datos, mime = hallada
+    return BinResponse(content=datos, media_type=mime or "application/octet-stream",
+                       headers={"Content-Disposition": 'attachment; filename="afiliacion-%d-%s"' % (solicitud_id, tipo),
+                                "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/admin/afiliaciones/{solicitud_id}/firma")
+def admin_afiliacion_firma(request: Request, solicitud_id: int):
+    """La firma que dibujó la persona (PNG). Queda para siempre con la solicitud."""
+    sid = _afil_sid_modulo(request)
+    with db.get_session() as s:
+        sol = _afil_solicitud_o_404(s, request, sid, solicitud_id)
+        firma = db.afil_firma(s, sol)
+    if not firma:
+        raise HTTPException(404, "Esta solicitud no tiene firma.")
+    return BinResponse(content=firma, media_type="image/png",
+                       headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/admin/afiliaciones/{solicitud_id}/aceptar")
+def admin_afiliacion_aceptar(request: Request, solicitud_id: int, payload: dict = Body(default={})):
+    sid = _afil_sid_modulo(request)
+    alcance = _alcance_de(request)
+    with db.get_session() as s:
+        quien = _afil_quien(s, request)
+        res = db.afil_aceptar(s, sid, solicitud_id, alcance, quien, (payload or {}).get("seccional_id"))
+        if not res:
+            raise HTTPException(404, "No existe esa solicitud.")
+        sol = res["sol"]
+        mail, nombre_sind = sol.mail, db.afil_configuracion(s, sid).get("nombre", "")
+        existente = res["cuenta_existente"]
+        s.commit()
+    enviado = _afil_mandar_aceptada(request, sid, solicitud_id, mail, nombre_sind, existente)
+    return {"ok": True, "estado": "aceptada", "mail_enviado": enviado, "cuenta_existente": existente}
+
+
+@app.post("/admin/afiliaciones/{solicitud_id}/rechazar")
+def admin_afiliacion_rechazar(request: Request, solicitud_id: int, payload: dict = Body(...)):
+    sid = _afil_sid_modulo(request)
+    motivo = str((payload or {}).get("motivo") or "").strip()
+    if not motivo:
+        raise ErrorApp("E-AFIL-08", "Escribí el motivo del rechazo (es interno: la persona no lo ve).")
+    alcance = _alcance_de(request)
+    with db.get_session() as s:
+        sol = db.afil_rechazar(s, sid, solicitud_id, alcance, _afil_quien(s, request), motivo)
+        if not sol:
+            raise HTTPException(404, "No existe esa solicitud.")
+        mail, nombre_sind = sol.mail, db.afil_configuracion(s, sid).get("nombre", "")
+        s.commit()
+    enviado = False
+    if mail and correo.habilitado() and correo.destino_valido(mail):
+        asunto, cuerpo = correo.texto_afiliacion_rechazada(nombre_sind)
+        enviado = bool(correo.enviar(mail, asunto, cuerpo))
+    return {"ok": True, "estado": "rechazada", "mail_enviado": enviado}
+
+
+@app.post("/admin/afiliaciones/{solicitud_id}/reenviar")
+def admin_afiliacion_reenviar(request: Request, solicitud_id: int):
+    """Reenvía el mail de aceptación (con enlace nuevo) a una solicitud ACEPTADA
+    cuya persona todavía no eligió su clave."""
+    sid = _afil_sid_modulo(request)
+    with db.get_session() as s:
+        sol = _afil_solicitud_o_404(s, request, sid, solicitud_id)
+        if sol.estado != "aceptada":
+            raise ErrorApp("E-AFIL-09")
+        pendiente = db.afil_clave_pendiente(s, sid, solicitud_id)
+        mail, nombre_sind = sol.mail, db.afil_configuracion(s, sid).get("nombre", "")
+    if not pendiente:
+        raise ErrorApp("E-AFIL-11")
+    enviado = _afil_mandar_aceptada(request, sid, solicitud_id, mail, nombre_sind, False)
+    return {"ok": True, "mail_enviado": enviado}
+
+
+@app.post("/admin/trabajador/delegado")
+def admin_trabajador_delegado(request: Request, trabajador_id: int = Form(...), es_delegado: str = Form("")):
+    """El tilde «Delegado» del padrón (A8). Lo ponen el Super Admin y el Admin
+    de Seccional (este, solo sobre su seccional: un afiliado de otra es 404)."""
+    sid = exigir_sindicato(request)
+    _exigir_modulo(sid, "afiliacion_online")
+    alcance = _alcance_de(request)
+    with db.get_session() as s:
+        t = s.get(Trabajador, trabajador_id)
+        if not t or t.sindicato_id != sid or not db.en_alcance(alcance, t.seccional_id):
+            raise HTTPException(404, "No existe esa persona en tu padrón.")
+        t.es_delegado = str(es_delegado).strip().lower() in ("1", "true", "on", "si", "sí")
+        s.add(t)
+        s.commit()
+        return {"ok": True, "es_delegado": t.es_delegado}
 
 
 # ==================== Solapa "Observabilidad" ====================

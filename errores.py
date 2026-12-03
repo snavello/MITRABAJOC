@@ -136,6 +136,28 @@ MENSAJES = {
     "E-FIESTA-10": (401, "Usuario o clave incorrectos."),
     "E-FIESTA-11": (422, "Hay una fila del padrón con datos inválidos."),
 
+    # --- Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md) ---------
+    "E-AFIL-01": (403, "Este enlace no es válido o venció. Pedile al delegado que te "
+                       "muestre su código de nuevo."),
+    "E-AFIL-02": (409, "Ya estás afiliado o afiliada a este sindicato."),
+    "E-AFIL-03": (409, "Ya tenés una solicitud de afiliación enviada, esperando que el "
+                       "sindicato la revise."),
+    "E-AFIL-04": (429, "Hoy ya se hicieron todas las verificaciones que permite este "
+                       "delegado. Probá mañana."),
+    "E-AFIL-05": (422, "No pudimos verificar tu identidad con lo que enviaste, así que no "
+                       "podemos seguir con la afiliación por este medio. Consultá en tu "
+                       "sindicato."),
+    "E-AFIL-06": (409, "Esta verificación ya no está disponible. Volvé a empezar."),
+    "E-AFIL-07": (422, "El código no es correcto o venció."),
+    "E-AFIL-08": (422, "Revisá los datos: hay alguno incompleto o con un formato inválido."),
+    "E-AFIL-09": (409, "Esta solicitud ya fue resuelta."),
+    "E-AFIL-10": (422, "La seccional elegida no es válida o está fuera de tu alcance."),
+    "E-AFIL-11": (410, "Este enlace ya se usó o venció."),
+    "E-AFIL-12": (409, "El sindicato todavía no dejó lista la afiliación en línea."),
+    "E-AFIL-13": (422, "Confirmá tu mail con el código que te enviamos."),
+    "E-AFIL-14": (422, "La clave tiene que tener al menos 8 caracteres."),
+    "E-AFIL-15": (429, "Demasiados intentos. Esperá unos minutos y probá de nuevo."),
+
     # --- Red de seguridad --------------------------------------------------
     "E-INTERNO-00": (500, "Se produjo un error inesperado y no pudimos completar la "
                           "operación. Probá de nuevo en un momento; si vuelve a "

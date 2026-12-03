@@ -698,6 +698,8 @@ PUERTAS = {
     "admin_empleador_alta", "plataforma_alta_sindicato", "plataforma_editar_sindicato",
     "plataforma_alta_usuario", "plataforma_completar_guardar", "trabajador_registro",
     "empresa_registro", "trabajador_registro_iniciar", "empresa_registro_iniciar",
+    # Afiliación en línea por delegado: el CUIL nace en la solicitud.
+    "api_afiliarme_verificar",
 }
 # Rutas que REFERENCIAN un número que ya existe: se busca tal cual, SIN verificador.
 REFERENCIAS = {
@@ -1058,6 +1060,7 @@ ESCRITURAS_DE_IDENTIDAD = {
     "db.asegurar_cuenta": "derivado: la persona de un empadronamiento o de un registro ya validados",
     "db._mover_clave_a_la_cuenta": "derivado: el CUIL del usuario del panel que se está dando de alta, validado en su puerta",
     "db.guardar_suscripcion_push": "derivado: el CUIL de la sesión firmada",
+    "db.afil_aceptar": "derivado: el CUIL de una solicitud que ya pasó el verificador en api_afiliarme_verificar",
 }
 _MODELOS_DE_IDENTIDAD = {"Trabajador", "CuentaTrabajador", "UsuarioSindicato", "UsuarioPlataforma",
                          "Empleador", "CuentaEmpleador", "Sindicato", "Concepto"}

@@ -106,6 +106,12 @@ PUBLICAS = {
     ("GET", "/ingresar-empresa/google"): "ingreso de la empresa con Google (redirección a Google)",
     ("GET", "/ingresar-empresa/cambiar-clave"): "cambio de la clave temporal de la empresa",
     ("POST", "/ingresar-empresa/cambiar-clave"): "cambio de la clave temporal de la empresa",
+    # Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md): la entrada es el
+    # QR efímero del delegado y la clave, el enlace firmado del mail; sin código
+    # o token vigente redirigen o dan 410 y no entregan datos de nadie.
+    ("GET", "/afiliarme/{token:tokenafil}"): "entrada por el QR del delegado: sin código vigente redirige con ?e=qr",
+    ("GET", "/api/afiliarme/clave"): "¿sirve el enlace del mail? solo dice sí o no",
+    ("POST", "/afiliarme/clave"): "elegir la clave con el enlace firmado del mail (410 si no sirve)",
 }
 
 # Pantallas con sesión que, sin ella, responden 200 con el FORMULARIO de

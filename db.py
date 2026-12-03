@@ -297,6 +297,14 @@ class Sindicato(SQLModel, table=True):
     # convenio de `convenio_fichas` ("cct-18-75"); vacío = ninguno. Lo elige
     # plataforma; nunca se deduce del nombre del sindicato.
     convenio_grilla: str = Field(default="")
+    # Afiliación en línea por delegado (módulo `afiliacion_online`,
+    # PLAN_AFILIACION_ONLINE.md A10, A12, A17). Los edita solo el Super Admin
+    # desde `POST /admin/afiliaciones/configuracion`. Sin porcentaje (> 0) no
+    # se genera el QR: el texto del disclaimer no puede decir «X %».
+    afiliacion_cuota_pct: float = 0
+    afiliacion_disclaimer: str = ""           # vacío = el texto de muestra de afiliacion.py
+    afiliacion_meses_recibo: int = 6          # antigüedad máxima del recibo
+    afiliacion_tope_diario: int = 20          # verificaciones por delegado y por día
 
 
 class Seccional(SQLModel, table=True):
@@ -777,6 +785,11 @@ class Trabajador(SQLModel, table=True):
     # pantalla -- y lo que hace que la marca siga estando aunque mañana el
     # vínculo se rompa por una baja.
     es_empleado_sindicato: bool = False
+    # Delegado del sindicato (PLAN_AFILIACION_ONLINE.md, A8): con el módulo
+    # `afiliacion_online` prendido ve la pestaña «Afiliar» de su app y muestra
+    # el QR. Lo tildan el Super Admin y el Admin de Seccional (este, solo en su
+    # seccional) desde Trabajadores.
+    es_delegado: bool = False
     # CUIT del empleador (opcional, lo carga el admin en el alta/edición
     # manual -- NO está en el alta masiva, mismo criterio que seccional_id).
     # Permite dirigir una Notificacion "por empresa" (ver Notificacion).
@@ -859,7 +872,10 @@ NIVELES_FIABILIDAD = {1: "CUIL en el padrón", 2: "mail confirmado",
                       3: "recibo propio verificado", 4: "confirmado por el sindicato"}
 # Qué nivel acredita cada origen (columna `nivel_origen` de las cuentas).
 ORIGENES_NIVEL = {"cuil_padron": 1, "mail_padron": 2, "mail_declarado": 2,
-                  "recibo_propio": 3, "presencial": 4}
+                  "recibo_propio": 3, "presencial": 4,
+                  # Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md, A15):
+                  # identidad verificada y solicitud aceptada por el sindicato.
+                  "afiliacion_online": 4}
 
 
 class CodigoVerificacion(SQLModel, table=True):
@@ -3085,7 +3101,7 @@ _CUENTA_GOOGLE = {"trabajador": ("CuentaTrabajador", "cuil"),
 # Google con un mail de contacto) NO alcanza: el CUIL es público y, con el canal
 # de mail apagado, cualquiera se registra como afiliado con el CUIL de un operador
 # y le cuelga su Gmail. Si SDN decide aflojarlo, es esta tupla.
-SSO_ORIGENES_VALIDOS = ("mail_padron", "recibo_propio", "presencial")
+SSO_ORIGENES_VALIDOS = ("mail_padron", "recibo_propio", "presencial", "afiliacion_online")
 
 
 def _cuil_con_identidad_probada(c) -> bool:
@@ -3517,6 +3533,509 @@ def verificar_codigo(s, codigo_id: int, codigo: str) -> str:
     return "ok"
 
 
+# ---------- Afiliación en línea por delegado (PLAN_AFILIACION_ONLINE.md) ----------
+# Un delegado muestra un QR, una persona NO afiliada completa el proceso desde su
+# teléfono y la solicitud llega a la bandeja «Afiliaciones» del panel. Las
+# funciones `afil_*` reciben la sesión y NO abren la suya (una sesión por
+# request); ninguna hace commit salvo que lo diga: lo hace quien las llama.
+# Las llamadas a Didit y a la IA se hacen FUERA de una sesión abierta.
+
+class SolicitudAfiliacion(SQLModel, table=True):
+    """Una solicitud de afiliación. Estados: `verificada` (pasó las
+    verificaciones y falta firmar: NO es una solicitud enviada, no se lista y se
+    descarta a las 24 h) → `pendiente` (la persona firmó: espera al sindicato) →
+    `aceptada` / `rechazada`.
+
+    **Antes de aceptarla NO existe ninguna cuenta ni empadronamiento** (A6): lo
+    único que hay es esta fila y sus imágenes. Los datos son los que la persona
+    DECLARÓ (la IA y Didit los controlaron, no los reemplazan). La firma, los
+    datos, lo leído del recibo y el resultado de cada fase quedan para siempre;
+    las imágenes (`SolicitudAfiliacionImagen`) solo mientras está pendiente (A5).
+    `delegado_id` es el id del `Trabajador` delegado, sin clave foránea: una
+    solicitud no tiene que impedir limpiar un padrón."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    sindicato_id: int = Field(foreign_key="sindicato.id", index=True)
+    # La seccional del delegado AL MOMENTO de la solicitud: el alcance del panel
+    # recorta por esto (A19). Quien acepta puede cambiarla (dentro de su alcance).
+    seccional_id: Optional[int] = Field(default=None, foreign_key="seccional.id", index=True)
+    delegado_id: int = Field(default=0, index=True)
+    delegado_cuil: str = ""
+    # Lo que la persona declaró
+    cuil: str = Field(default="", index=True)
+    dni: str = ""
+    nombre: str = ""
+    apellido: str = ""
+    nacimiento: str = ""                   # AAAA-MM-DD
+    genero: str = ""
+    mail: str = ""
+    mail_confirmado: bool = False          # con el canal de mail apagado queda False
+    telefono: str = ""
+    provincia: str = ""
+    localidad: str = ""
+    estado: str = Field(default="verificada", index=True)
+    resultado: str = ""                    # aprobable | revisar
+    fases: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))
+    recibo: dict = Field(default={}, sa_column=Column(JSON_TIPO, nullable=False))
+    firma_png: Optional[bytes] = Field(default=None)
+    disclaimer_texto: str = ""             # el texto EXACTO que la persona aceptó
+    cuota_pct: float = 0
+    aceptado_en: str = ""                  # cuándo la persona firmó (AAAA-MM-DD HH:MM)
+    creada: str = ""                       # cuándo pasó las verificaciones
+    resuelta_en: str = ""
+    resuelta_por: str = ""
+    motivo: str = ""                       # del rechazo; INTERNO, no viaja a la persona
+    trabajador_id: Optional[int] = Field(default=None)   # el empadronamiento, al aceptar
+    vistas: list = Field(default=[], sa_column=Column(JSON_TIPO, nullable=False))   # A20
+
+
+class SolicitudAfiliacionImagen(SQLModel, table=True):
+    """DNI (frente y dorso), selfie y recibo de una solicitud PENDIENTE, para que
+    quien revisa pueda mirarlas. Se borran al aceptar, al rechazar y a los 30 días
+    (`afil_limpiar`). Pasaron por `imagenes.achicar`; un PDF queda como llegó."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    solicitud_id: int = Field(foreign_key="solicitudafiliacion.id", index=True)
+    tipo: str = ""                         # dni_frente | dni_dorso | selfie | recibo
+    datos: bytes = Field(default=b"")
+    mime: str = ""
+    creada: str = ""
+
+
+class AfiliacionIntento(SQLModel, table=True):
+    """Una verificación que se corrió (o se frenó) para un delegado: sin ningún
+    dato de la persona (A14). Es el contador del tope diario por delegado (A10) y
+    la base para decidir quién paga las verificaciones. `en_curso` cuenta como un
+    intento: se reserva ANTES de gastar."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    sindicato_id: int = Field(foreign_key="sindicato.id", index=True)
+    delegado_id: int = Field(default=0, index=True)
+    creado: str = Field(default="", index=True)
+    resultado: str = ""                    # en_curso | aprobable | revisar | rechazar | error
+    llamadas_pagas: int = 0
+
+
+def afil_ya_afiliado_o_pendiente(s, sindicato_id: int, cuil: str) -> str:
+    """A13: "afiliado" si el CUIL está ACTIVO en el padrón del sindicato,
+    "pendiente" si tiene una solicitud firmada esperando, "" si puede seguir.
+    Se mira ANTES de gastar nada."""
+    t = s.exec(select(Trabajador.id).where(
+        Trabajador.sindicato_id == sindicato_id, Trabajador.cuil == cuil,
+        Trabajador.activo == True)).first()                          # noqa: E712
+    if t:
+        return "afiliado"
+    p = s.exec(select(SolicitudAfiliacion.id).where(
+        SolicitudAfiliacion.sindicato_id == sindicato_id, SolicitudAfiliacion.cuil == cuil,
+        SolicitudAfiliacion.estado == "pendiente")).first()
+    return "pendiente" if p else ""
+
+
+def afil_delegado_por_token(s, token: str):
+    """El `Trabajador` que tiene ese token de credencial, o None."""
+    if not token:
+        return None
+    return s.exec(select(Trabajador).where(Trabajador.token == token)).first()
+
+
+def afil_delegado_habilitado(s, delegado_id: int):
+    """El `Trabajador` delegado en condiciones de generar QR y de sostener un
+    pase (delegado, activo y registrado) con el módulo prendido en su sindicato;
+    None si no. La misma pregunta se hace al mostrar el QR, al escanearlo y en
+    cada paso de la persona: si al delegado lo dan de baja, el proceso se corta."""
+    t = s.get(Trabajador, delegado_id) if delegado_id else None
+    if not t or not t.es_delegado or not t.activo or not t.registrado:
+        return None
+    sind = s.get(Sindicato, t.sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind or not sind.activo or "afiliacion_online" not in (sind.modulos_habilitados or []):
+        return None
+    return t
+
+
+def afil_intentos_hoy(s, sindicato_id: int, delegado_id: int) -> int:
+    """Cuántos intentos del delegado cuentan contra el tope de HOY (día de
+    Buenos Aires): los que gastaron o están en curso. Un rechazo local (que no
+    gasta) no cuenta: si no, un pase falso agotaría el cupo de un delegado."""
+    hoy = fechas.hoy_texto()
+    filas = s.exec(select(AfiliacionIntento).where(
+        AfiliacionIntento.sindicato_id == sindicato_id,
+        AfiliacionIntento.delegado_id == delegado_id,
+        AfiliacionIntento.creado.startswith(hoy))).all()
+    return sum(1 for f in filas if f.llamadas_pagas > 0 or f.resultado == "en_curso")
+
+
+def afil_reservar_intento(s, delegado, tope: int) -> int:
+    """Cuenta un intento del delegado ANTES de gastar y devuelve su id; si ya
+    llegó al tope del día levanta E-AFIL-04 sin crear nada. Toma un candado sobre
+    la fila del delegado: dos verificaciones simultáneas no pasan las dos con el
+    último lugar. Hace commit (suelta el candado y deja el intento anotado)."""
+    s.exec(select(Trabajador.id).where(Trabajador.id == delegado.id).with_for_update()).first()
+    if afil_intentos_hoy(s, delegado.sindicato_id, delegado.id) >= tope:
+        s.commit()
+        raise errores.ErrorApp("E-AFIL-04")
+    fila = AfiliacionIntento(sindicato_id=delegado.sindicato_id, delegado_id=delegado.id,
+                             creado=fechas.ahora_texto(), resultado="en_curso")
+    s.add(fila)
+    s.commit()
+    s.refresh(fila)
+    return fila.id
+
+
+def afil_cerrar_intento(s, intento_id: int, resultado: str, llamadas: int) -> None:
+    """Deja el resultado y las llamadas pagas del intento (commit)."""
+    fila = s.get(AfiliacionIntento, intento_id)
+    if fila:
+        fila.resultado = resultado
+        fila.llamadas_pagas = max(0, int(llamadas))
+        s.add(fila)
+        s.commit()
+
+
+def afil_anotar_intento(s, delegado, resultado: str, llamadas: int = 0) -> None:
+    """Anota un intento que no gastó (rechazo local, falta algo): queda para
+    medir, no cuenta contra el tope (commit)."""
+    s.add(AfiliacionIntento(sindicato_id=delegado.sindicato_id, delegado_id=delegado.id,
+                            creado=fechas.ahora_texto(), resultado=resultado,
+                            llamadas_pagas=max(0, int(llamadas))))
+    s.commit()
+
+
+def afil_limpiar(s) -> int:
+    """Limpieza perezosa (al listar la bandeja y al crear una solicitud):
+    1. las imágenes de una solicitud pendiente con más de 30 días de firmada;
+    2. las solicitudes `verificada` con más de 24 h sin firmar, enteras.
+    Devuelve cuántas filas tocó. No hace commit."""
+    ahora = fechas.ahora()
+    corte_fotos = fechas.a_texto(ahora - timedelta(days=30))
+    corte_verificada = fechas.a_texto(ahora - timedelta(hours=24))
+    tocadas = 0
+    viejas = s.exec(select(SolicitudAfiliacion.id).where(
+        SolicitudAfiliacion.estado == "pendiente", SolicitudAfiliacion.aceptado_en != "",
+        SolicitudAfiliacion.aceptado_en < corte_fotos)).all()
+    for sid_ in viejas:
+        for im in s.exec(select(SolicitudAfiliacionImagen).where(
+                SolicitudAfiliacionImagen.solicitud_id == sid_)).all():
+            s.delete(im)
+            tocadas += 1
+    descartar = s.exec(select(SolicitudAfiliacion).where(
+        SolicitudAfiliacion.estado == "verificada", SolicitudAfiliacion.creada < corte_verificada)).all()
+    for sol in descartar:
+        for im in s.exec(select(SolicitudAfiliacionImagen).where(
+                SolicitudAfiliacionImagen.solicitud_id == sol.id)).all():
+            s.delete(im)
+        s.flush()
+        s.delete(sol)
+        tocadas += 1
+    return tocadas
+
+
+def afil_crear_verificada(s, delegado, datos: dict, resultado: str, fases: list, recibo: dict,
+                          imagenes: dict) -> "SolicitudAfiliacion":
+    """Guarda la solicitud que PASÓ las verificaciones (`aprobable` o `revisar`),
+    todavía sin firma. `imagenes`: {tipo: (bytes, mime)}. Reemplaza a cualquier
+    solicitud `verificada` anterior del mismo CUIL y sindicato (la persona volvió
+    a empezar). Hace limpieza perezosa. No hace commit."""
+    afil_limpiar(s)
+    previas = s.exec(select(SolicitudAfiliacion).where(
+        SolicitudAfiliacion.sindicato_id == delegado.sindicato_id,
+        SolicitudAfiliacion.cuil == datos["cuil"], SolicitudAfiliacion.estado == "verificada")).all()
+    for p in previas:
+        for im in s.exec(select(SolicitudAfiliacionImagen).where(
+                SolicitudAfiliacionImagen.solicitud_id == p.id)).all():
+            s.delete(im)
+        s.flush()
+        s.delete(p)
+    s.flush()
+    ahora = fechas.ahora_texto()
+    sol = SolicitudAfiliacion(
+        sindicato_id=delegado.sindicato_id, seccional_id=delegado.seccional_id,
+        delegado_id=delegado.id, delegado_cuil=delegado.cuil,
+        cuil=datos["cuil"], dni=datos["dni"], nombre=datos["nombre"], apellido=datos["apellido"],
+        nacimiento=datos["nacimiento"], genero=datos["genero"], mail=datos["mail"],
+        mail_confirmado=bool(datos.get("mail_confirmado")), telefono=datos.get("telefono", ""),
+        provincia=datos["provincia"], localidad=datos["localidad"],
+        estado="verificada", resultado=resultado, fases=fases, recibo=recibo, creada=ahora)
+    s.add(sol)
+    s.flush()
+    for tipo, (contenido, mime) in imagenes.items():
+        s.add(SolicitudAfiliacionImagen(solicitud_id=sol.id, tipo=tipo, datos=contenido,
+                                        mime=mime, creada=ahora))
+    s.flush()
+    return sol
+
+
+def afil_solicitud_de(s, sindicato_id: int, solicitud_id: int, alcance="todo", bloquear: bool = False):
+    """La solicitud de ESTE sindicato (y dentro del alcance, si se lo pasa), o
+    None. Un id ajeno, inexistente o fuera de alcance es lo mismo: None (la ruta
+    contesta 404). `alcance="todo"` = sin recorte (los pasos de la persona);
+    `None`/set = el alcance de db.alcance_seccional. `verificada` no existe para
+    el panel: solo la ve quien pasa `alcance="todo"`."""
+    q = select(SolicitudAfiliacion).where(SolicitudAfiliacion.id == solicitud_id,
+                                          SolicitudAfiliacion.sindicato_id == sindicato_id)
+    if bloquear:
+        q = q.with_for_update().execution_options(populate_existing=True)
+    sol = s.exec(q).first()
+    if not sol:
+        return None
+    if alcance != "todo":
+        if sol.estado == "verificada" or not en_alcance(alcance, sol.seccional_id):
+            return None
+    return sol
+
+
+def afil_firmar(s, sindicato_id: int, solicitud_id: int, firma: bytes, texto: str, pct: float):
+    """La persona firmó y aceptó el texto: `verificada` → `pendiente`, con el
+    texto exacto, el porcentaje y el momento. Toma la fila con candado: una
+    segunda firma (doble toque) no pasa. Levanta E-AFIL-06 si no existe, ya no
+    está en `verificada` o venció. No hace commit."""
+    sol = afil_solicitud_de(s, sindicato_id, solicitud_id, bloquear=True)
+    ahora = fechas.ahora()
+    vencida = bool(sol) and sol.creada < fechas.a_texto(ahora - timedelta(hours=24))
+    if not sol or sol.estado != "verificada" or vencida:
+        raise errores.ErrorApp("E-AFIL-06")
+    sol.estado = "pendiente"
+    sol.firma_png = firma
+    sol.disclaimer_texto = texto
+    sol.cuota_pct = float(pct)
+    sol.aceptado_en = fechas.a_texto(ahora)
+    s.add(sol)
+    return sol
+
+
+def afil_lista(s, sindicato_id: int, alcance, estado: str = "", q: str = "",
+               pagina: int = 1, por_pagina: int = 25) -> dict:
+    """La bandeja: de más nueva a más vieja, paginada, con el recorte por
+    seccional EN LA CONSULTA (`alcance`: None = todas, set = esas, vacío =
+    ninguna). Nunca incluye las `verificada`. `q`: nombre, apellido, CUIL o DNI.
+    Hace la limpieza perezosa (sin commit: lo hace la ruta)."""
+    from sqlalchemy import func as f
+    afil_limpiar(s)
+    cond = [SolicitudAfiliacion.sindicato_id == sindicato_id, SolicitudAfiliacion.estado != "verificada"]
+    if alcance is not None:
+        if not alcance:
+            return {"filas": [], "total": 0, "pagina": 1, "paginas": 1, "por_pagina": por_pagina,
+                    "conteos": {e: 0 for e in ("pendiente", "aceptada", "rechazada")}}
+        cond.append(SolicitudAfiliacion.seccional_id.in_(list(alcance)))
+    conteos = {e: 0 for e in ("pendiente", "aceptada", "rechazada")}
+    for est, n in s.exec(select(SolicitudAfiliacion.estado, f.count()).where(*cond)
+                         .group_by(SolicitudAfiliacion.estado)).all():
+        conteos[est] = n
+    if estado in ("pendiente", "aceptada", "rechazada"):
+        cond.append(SolicitudAfiliacion.estado == estado)
+    texto = (q or "").strip()[:60]
+    if texto:
+        patron = "%" + texto.replace("\\", "").replace("%", "").replace("_", "") + "%"
+        cond.append(or_(SolicitudAfiliacion.nombre.ilike(patron), SolicitudAfiliacion.apellido.ilike(patron),
+                        SolicitudAfiliacion.cuil.startswith(texto), SolicitudAfiliacion.dni.startswith(texto)))
+    total = s.exec(select(f.count()).select_from(SolicitudAfiliacion).where(*cond)).one()
+    por_pagina = max(1, min(int(por_pagina), 100))
+    paginas = max(1, -(-total // por_pagina))
+    pagina = max(1, min(int(pagina), paginas))
+    filas = s.exec(select(SolicitudAfiliacion).options(*_sin_bytes(SolicitudAfiliacion)).where(*cond)
+                   .order_by(SolicitudAfiliacion.id.desc())
+                   .offset((pagina - 1) * por_pagina).limit(por_pagina)).all()
+    secc = {x.id: x.nombre for x in s.exec(select(Seccional).where(Seccional.sindicato_id == sindicato_id)).all()}
+    return {"filas": [{
+        "id": r.id, "nombre": ("%s %s" % (r.nombre, r.apellido)).strip(), "cuil": r.cuil,
+        "estado": r.estado, "resultado": r.resultado, "creada": r.creada, "enviada": r.aceptado_en,
+        "resuelta_en": r.resuelta_en, "seccional": secc.get(r.seccional_id, ""),
+        "seccional_id": r.seccional_id, "mail_confirmado": r.mail_confirmado,
+    } for r in filas], "total": total, "pagina": pagina, "paginas": paginas,
+        "por_pagina": por_pagina, "conteos": conteos}
+
+
+def afil_detalle(s, sol, alcance) -> dict:
+    """El detalle de una solicitud ya traída con `afil_solicitud_de`: datos
+    declarados, resultado paso a paso, lo leído del recibo, el texto aceptado,
+    quién la vio y qué imágenes siguen disponibles. Sin bytes."""
+    from sqlalchemy import func as f
+    imgs = s.exec(select(SolicitudAfiliacionImagen.tipo, SolicitudAfiliacionImagen.mime,
+                         f.octet_length(SolicitudAfiliacionImagen.datos))
+                  .where(SolicitudAfiliacionImagen.solicitud_id == sol.id)).all()
+    firma = s.exec(select(f.coalesce(f.octet_length(SolicitudAfiliacion.firma_png), 0))
+                   .where(SolicitudAfiliacion.id == sol.id)).one()
+    sec = s.get(Seccional, sol.seccional_id) if sol.seccional_id else None
+    delegado = s.get(Trabajador, sol.delegado_id) if sol.delegado_id else None
+    cuenta = (s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == sol.delegado_cuil)).first()
+              if sol.delegado_cuil else None)
+    return {
+        "id": sol.id, "estado": sol.estado, "resultado": sol.resultado,
+        "datos": {"cuil": sol.cuil, "dni": sol.dni, "nombre": sol.nombre, "apellido": sol.apellido,
+                  "nacimiento": sol.nacimiento, "genero": sol.genero, "mail": sol.mail,
+                  "mail_confirmado": sol.mail_confirmado, "telefono": sol.telefono,
+                  "provincia": sol.provincia, "localidad": sol.localidad},
+        "fases": sol.fases or [], "recibo": sol.recibo or {},
+        "disclaimer_texto": sol.disclaimer_texto, "cuota_pct": sol.cuota_pct,
+        "enviada": sol.aceptado_en, "creada": sol.creada, "resuelta_en": sol.resuelta_en,
+        "resuelta_por": sol.resuelta_por, "motivo": sol.motivo,
+        "seccional_id": sol.seccional_id, "seccional": sec.nombre if sec else "",
+        "delegado": {"id": sol.delegado_id, "cuil": sol.delegado_cuil,
+                     "nombre": (cuenta.nombre if cuenta else "") or ""},
+        "delegado_activo": bool(delegado and delegado.activo and delegado.es_delegado),
+        "trabajador_id": sol.trabajador_id, "tiene_firma": bool(firma),
+        "imagenes": [{"tipo": t, "mime": m, "bytes": n} for t, m, n in imgs],
+        "vistas": sol.vistas or [],
+    }
+
+
+def afil_imagen(s, sol, tipo: str, quien: str):
+    """(bytes, mime) de una imagen de una solicitud PENDIENTE, y deja asentado
+    quién la abrió y cuándo (A20). None si no es pendiente o no hay imagen. No
+    hace commit."""
+    if sol.estado != "pendiente" or tipo not in ("dni_frente", "dni_dorso", "selfie", "recibo"):
+        return None
+    im = s.exec(select(SolicitudAfiliacionImagen).where(
+        SolicitudAfiliacionImagen.solicitud_id == sol.id, SolicitudAfiliacionImagen.tipo == tipo)).first()
+    if not im:
+        return None
+    sol.vistas = list(sol.vistas or []) + [{"quien": quien, "cuando": fechas.ahora_texto(), "tipo": tipo}]
+    s.add(sol)
+    return im.datos, im.mime
+
+
+def afil_firma(s, sol):
+    """Los bytes PNG de la firma de una solicitud no verificada, o None."""
+    return sol.firma_png if sol.firma_png and sol.estado != "verificada" else None
+
+
+def _afil_borrar_imagenes(s, solicitud_id: int) -> None:
+    for im in s.exec(select(SolicitudAfiliacionImagen).where(
+            SolicitudAfiliacionImagen.solicitud_id == solicitud_id)).all():
+        s.delete(im)
+
+
+def afil_aceptar(s, sindicato_id: int, solicitud_id: int, alcance, quien: str,
+                 seccional_id=None) -> dict:
+    """Acepta una solicitud PENDIENTE en una sola transacción (A15): crea o
+    reactiva el empadronamiento con la seccional elegida (la del delegado si no
+    se cambia, dentro del alcance de quien acepta) y `fecha_afiliacion` = hoy;
+    crea la cuenta de la persona con sus datos SOLO si todavía no tenía clave
+    (una cuenta que ya existe no se toca); borra las imágenes. Devuelve
+    {sol, cuenta_existente, trabajador_id}. No hace commit. Levanta
+    E-AFIL-09 si ya no está pendiente."""
+    sol = afil_solicitud_de(s, sindicato_id, solicitud_id, alcance, bloquear=True)
+    if not sol:
+        return {}
+    if sol.estado != "pendiente":
+        raise errores.ErrorApp("E-AFIL-09")
+    destino = sol.seccional_id if seccional_id in (None, "", 0) else int(seccional_id)
+    if destino:
+        sec = s.get(Seccional, destino)
+        if not sec or sec.sindicato_id != sindicato_id:
+            raise errores.ErrorApp("E-AFIL-10")
+    if destino != sol.seccional_id and not en_alcance(alcance, destino):
+        raise errores.ErrorApp("E-AFIL-10")
+    hoy = fechas.hoy_texto()
+    t = s.exec(select(Trabajador).where(Trabajador.sindicato_id == sindicato_id,
+                                        Trabajador.cuil == sol.cuil)).first()
+    if t:
+        t.activo = True
+        t.seccional_id = destino or t.seccional_id
+        t.fecha_afiliacion = hoy
+    else:
+        t = Trabajador(sindicato_id=sindicato_id, cuil=sol.cuil, activo=True, registrado=False,
+                       seccional_id=destino or None, fecha_afiliacion=hoy)
+    s.add(t)
+    s.flush()
+    cuenta = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == sol.cuil)).first()
+    existente = bool(cuenta and cuenta.clave_hash)
+    if not existente:
+        domicilio = geo.campos_para_guardar({"provincia": sol.provincia, "localidad": sol.localidad},
+                                            precision="sin_geo")
+        guardar_datos_personales(
+            s, sol.cuil, nombre=("%s %s" % (sol.nombre, sol.apellido)).strip(),
+            domicilio=domicilio, telefono=sol.telefono or None,
+            fecha_nacimiento=sol.nacimiento or None,
+            mail_padron=(sol.mail if sol.mail_confirmado else None),
+            mail=(None if sol.mail_confirmado else (sol.mail or None)), cuenta=cuenta)
+    sol.estado = "aceptada"
+    sol.resuelta_en = fechas.ahora_texto()
+    sol.resuelta_por = quien[:120]
+    sol.trabajador_id = t.id
+    s.add(sol)
+    _afil_borrar_imagenes(s, sol.id)
+    return {"sol": sol, "cuenta_existente": existente, "trabajador_id": t.id}
+
+
+def afil_rechazar(s, sindicato_id: int, solicitud_id: int, alcance, quien: str, motivo: str):
+    """Rechaza una solicitud PENDIENTE: motivo interno, imágenes borradas. None
+    si no existe o está fuera del alcance. E-AFIL-09 si ya no está pendiente.
+    No hace commit."""
+    sol = afil_solicitud_de(s, sindicato_id, solicitud_id, alcance, bloquear=True)
+    if not sol:
+        return None
+    if sol.estado != "pendiente":
+        raise errores.ErrorApp("E-AFIL-09")
+    sol.estado = "rechazada"
+    sol.resuelta_en = fechas.ahora_texto()
+    sol.resuelta_por = quien[:120]
+    sol.motivo = (motivo or "").strip()[:500]
+    s.add(sol)
+    _afil_borrar_imagenes(s, sol.id)
+    return sol
+
+
+def afil_de_delegado(s, delegado) -> list:
+    """A18: lo que el delegado ve de las solicitudes que originó: primer nombre,
+    inicial del apellido, fecha y estado. Sin CUIL, DNI ni mail. Las
+    `verificada` no se muestran (todavía no se enviaron)."""
+    import afiliacion
+    filas = s.exec(select(SolicitudAfiliacion).options(*_sin_bytes(SolicitudAfiliacion)).where(
+        SolicitudAfiliacion.sindicato_id == delegado.sindicato_id,
+        SolicitudAfiliacion.delegado_id == delegado.id,
+        SolicitudAfiliacion.estado != "verificada").order_by(SolicitudAfiliacion.id.desc()).limit(100)).all()
+    return [{"nombre": afiliacion.nombre_corto(r.nombre, r.apellido),
+             "fecha": (r.aceptado_en or r.creada)[:10],
+             "estado": afiliacion.ESTADO_PARA_DELEGADO.get(r.estado, r.estado)} for r in filas]
+
+
+def afil_fijar_clave(s, sindicato_id: int, solicitud_id: int, clave_hash: str):
+    """La persona aceptada elige su clave por el enlace del mail: tiene que ser
+    una solicitud ACEPTADA de ese sindicato cuya cuenta todavía no tiene clave.
+    Fija la clave, marca registrados sus empadronamientos, sube la cuenta a
+    nivel 4 (origen `afiliacion_online`). Devuelve la cuenta, o None si el enlace ya
+    no sirve (reusado, solicitud ajena o sin aceptar). Con candado sobre la
+    cuenta. No hace commit."""
+    sol = s.exec(select(SolicitudAfiliacion).where(
+        SolicitudAfiliacion.id == solicitud_id, SolicitudAfiliacion.sindicato_id == sindicato_id,
+        SolicitudAfiliacion.estado == "aceptada")).first()
+    if not sol:
+        return None
+    cuenta = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == sol.cuil)
+                    .with_for_update().execution_options(populate_existing=True)).first()
+    if not cuenta or cuenta.clave_hash:
+        return None
+    cuenta.clave_hash = clave_hash
+    cuenta.clave_temporal = False
+    subir_nivel(s, cuenta, "afiliacion_online")
+    s.add(cuenta)
+    for t in s.exec(select(Trabajador).where(Trabajador.cuil == sol.cuil)).all():
+        t.registrado = True
+        s.add(t)
+    return cuenta
+
+
+def afil_clave_pendiente(s, sindicato_id: int, solicitud_id: int) -> str:
+    """El nombre del sindicato si el enlace de elegir clave todavía sirve (la
+    solicitud está ACEPTADA y la cuenta de esa persona no tiene clave); "" si
+    no. Solo lee."""
+    sol = s.exec(select(SolicitudAfiliacion).options(*_sin_bytes(SolicitudAfiliacion)).where(
+        SolicitudAfiliacion.id == solicitud_id, SolicitudAfiliacion.sindicato_id == sindicato_id,
+        SolicitudAfiliacion.estado == "aceptada")).first()
+    if not sol:
+        return ""
+    cuenta = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == sol.cuil)).first()
+    if not cuenta or cuenta.clave_hash:
+        return ""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    return sind.nombre if sind else ""
+
+
+def afil_configuracion(s, sindicato_id: int) -> dict:
+    """La configuración del módulo de un sindicato (A17, A12, A10)."""
+    sind = s.get(Sindicato, sindicato_id, options=_sin_bytes(Sindicato))
+    if not sind:
+        return {}
+    return {"cuota_pct": sind.afiliacion_cuota_pct or 0, "disclaimer": sind.afiliacion_disclaimer or "",
+            "meses_recibo": sind.afiliacion_meses_recibo or 6,
+            "tope_diario": sind.afiliacion_tope_diario or 20, "nombre": sind.nombre}
 def perfil_empleador(cuit: str, sindicato_id: int) -> Optional[dict]:
     """Datos propios de la empresa para mostrarle su perfil -- mismo criterio
     que perfil_trabajador. Editable desde /api/empresa/perfil (ver
