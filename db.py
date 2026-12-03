@@ -3727,11 +3727,15 @@ def afil_limpiar(s) -> int:
 
 
 def afil_crear_verificada(s, delegado, datos: dict, resultado: str, fases: list, recibo: dict,
-                          imagenes: dict) -> "SolicitudAfiliacion":
+                          imagenes: dict, disclaimer: str = "", cuota_pct: float = 0) -> "SolicitudAfiliacion":
     """Guarda la solicitud que PASÓ las verificaciones (`aprobable` o `revisar`),
     todavía sin firma. `imagenes`: {tipo: (bytes, mime)}. Reemplaza a cualquier
     solicitud `verificada` anterior del mismo CUIL y sindicato (la persona volvió
-    a empezar). Hace limpieza perezosa. No hace commit."""
+    a empezar). Hace limpieza perezosa. No hace commit.
+
+    `disclaimer` y `cuota_pct` son el texto y el porcentaje que la pantalla le va
+    a mostrar a la persona: se congelan ACÁ, no al firmar. Si el sindicato cambia
+    el texto entre que la persona lo lee y firma, queda guardado el que leyó."""
     afil_limpiar(s)
     previas = s.exec(select(SolicitudAfiliacion).where(
         SolicitudAfiliacion.sindicato_id == delegado.sindicato_id,
@@ -3751,7 +3755,8 @@ def afil_crear_verificada(s, delegado, datos: dict, resultado: str, fases: list,
         nacimiento=datos["nacimiento"], genero=datos["genero"], mail=datos["mail"],
         mail_confirmado=bool(datos.get("mail_confirmado")), telefono=datos.get("telefono", ""),
         provincia=datos["provincia"], localidad=datos["localidad"],
-        estado="verificada", resultado=resultado, fases=fases, recibo=recibo, creada=ahora)
+        estado="verificada", resultado=resultado, fases=fases, recibo=recibo, creada=ahora,
+        disclaimer_texto=disclaimer or "", cuota_pct=float(cuota_pct or 0))
     s.add(sol)
     s.flush()
     for tipo, (contenido, mime) in imagenes.items():
@@ -3780,11 +3785,14 @@ def afil_solicitud_de(s, sindicato_id: int, solicitud_id: int, alcance="todo", b
     return sol
 
 
-def afil_firmar(s, sindicato_id: int, solicitud_id: int, firma: bytes, texto: str, pct: float):
+def afil_firmar(s, sindicato_id: int, solicitud_id: int, firma: bytes, texto: str = "", pct: float = 0):
     """La persona firmó y aceptó el texto: `verificada` → `pendiente`, con el
     texto exacto, el porcentaje y el momento. Toma la fila con candado: una
     segunda firma (doble toque) no pasa. Levanta E-AFIL-06 si no existe, ya no
-    está en `verificada` o venció. No hace commit."""
+    está en `verificada` o venció. No hace commit.
+
+    El texto que queda es el que se congeló al verificar (el que la persona
+    leyó). `texto` y `pct` solo se usan si la solicitud no lo traía."""
     sol = afil_solicitud_de(s, sindicato_id, solicitud_id, bloquear=True)
     ahora = fechas.ahora()
     vencida = bool(sol) and sol.creada < fechas.a_texto(ahora - timedelta(hours=24))
@@ -3792,8 +3800,11 @@ def afil_firmar(s, sindicato_id: int, solicitud_id: int, firma: bytes, texto: st
         raise errores.ErrorApp("E-AFIL-06")
     sol.estado = "pendiente"
     sol.firma_png = firma
-    sol.disclaimer_texto = texto
-    sol.cuota_pct = float(pct)
+    if not sol.disclaimer_texto:
+        sol.disclaimer_texto = texto or ""
+        sol.cuota_pct = float(pct or 0)
+    if not sol.disclaimer_texto:
+        raise errores.ErrorApp("E-AFIL-12")
     sol.aceptado_en = fechas.a_texto(ahora)
     s.add(sol)
     return sol

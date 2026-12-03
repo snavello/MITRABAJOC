@@ -500,6 +500,33 @@ def test_firmar_pasa_a_pendiente_con_el_texto_exacto():
     assert r.status_code == 409 and r.json()["codigo"] == "E-AFIL-06"
 
 
+def test_el_texto_que_queda_es_el_que_la_persona_leyo_aunque_el_sindicato_lo_cambie():
+    """El disclaimer se congela al verificar: si el sindicato cambia el texto o
+    el porcentaje entre que la persona lo lee y firma, se guarda el que leyó."""
+    p, v = _verificada(125)
+    leido = v["disclaimer"]
+    assert "2,5" in leido
+    sol = _solicitud_de(_cuil(125)[0])
+    with db.get_session() as s:
+        sind = s.get(Sindicato, sol.sindicato_id)
+        antes = (sind.afiliacion_cuota_pct, sind.afiliacion_disclaimer)
+        sind.afiliacion_cuota_pct = 9.0
+        sind.afiliacion_disclaimer = "Texto nuevo, {porcentaje} % para {sindicato}."
+        s.add(sind)
+        s.commit()
+    try:
+        r = p.post("/api/afiliarme/firmar", json={"solicitud": v["solicitud"], "firma": _firma(), "acepto": True})
+        assert r.status_code == 200, r.text
+        sol = _solicitud_de(_cuil(125)[0])
+        assert sol.disclaimer_texto == leido and sol.cuota_pct == 2.5
+    finally:
+        with db.get_session() as s:
+            sind = s.get(Sindicato, sol.sindicato_id)
+            sind.afiliacion_cuota_pct, sind.afiliacion_disclaimer = antes
+            s.add(sind)
+            s.commit()
+
+
 def test_firmar_sin_verificar_o_con_la_referencia_de_otro():
     p = _persona()
     firma = {"firma": _firma(), "acepto": True}

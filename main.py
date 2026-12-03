@@ -13250,7 +13250,8 @@ async def api_afiliarme_verificar(request: Request, selfie: UploadFile = File(No
             d = db.afil_delegado_habilitado(s, ctx["delegado_id"])
             if not d:
                 raise ErrorApp("E-AFIL-01")
-            sol = db.afil_crear_verificada(s, d, datos_solicitud, final, resp["fases"], recibo_guardado, guardables)
+            sol = db.afil_crear_verificada(s, d, datos_solicitud, final, resp["fases"], recibo_guardado, guardables,
+                                           disclaimer=cfg["texto"], cuota_pct=cfg["cuota_pct"])
             sol_id = sol.id
             s.commit()
         resp["solicitud"] = auth.firmar_paso({"sol": sol_id, "d": ctx["delegado_id"], "sid": ctx["sid"]},
@@ -13281,10 +13282,10 @@ def api_afiliarme_firmar(request: Request, payload: dict = Body(...)):
     if not ok:
         raise HTTPException(422, motivo)
     cfg = ctx["cfg"]
-    if not cfg["texto"]:
-        raise ErrorApp("E-AFIL-12")
     with db.get_session() as s:
-        sol = db.afil_firmar(s, ctx["sid"], ref["sol"], firma, cfg["texto"], cfg["cuota_pct"])
+        # El texto y el porcentaje quedaron congelados al verificar: lo que la
+        # persona leyó es lo que se guarda, aunque el sindicato lo haya cambiado.
+        sol = db.afil_firmar(s, ctx["sid"], ref["sol"], firma)
         mail, nombre = sol.mail, sol.nombre
         s.commit()
     _login_ok(request, _intentos_afiliacion)
