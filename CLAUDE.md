@@ -482,6 +482,12 @@ alta los administradores y cómo ingresa la clave»):
   `/recursos/.../archivo` sin pase cae en la puerta y, con el PIN, abre ese
   documento (`?siguiente=`, solo paths `/recursos/`). Detalle en
   HISTORIAL.md, "Recursos en la landing" y "PIN de la landing".
+- URL_PUBLICA / HOSTS_PERMITIDOS / REENVIO_HOST_ANTERIOR — el origen público del
+  entorno (`entorno.url_publica()`; sin la variable, el de `entorno.URLS`: el
+  dominio propio), los hosts extra que la app acepta, y el reenvío: un pedido que
+  llega por la dirección de Render del servicio (`entorno.HOSTS_ANTERIORES`) recibe
+  un 308 a la misma ruta en el origen público (`entorno.reenvio_de_host`; `0` lo
+  apaga). `/healthz` y `/readyz` quedan fuera de las dos cosas.
 - PIN_ENTORNOS — PIN de ocho dígitos de la landing `/entornos` (`entorno.py`,
   default `09211999`). Cinco intentos fallidos seguidos desde una IP hacen
   esperar un minuto. Cambiarlo en Render no desloguea a nadie: los pases ya
