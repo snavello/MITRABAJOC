@@ -351,3 +351,16 @@ def test_el_planificador_no_arranca_sin_credenciales_de_render(monkeypatch):
     monkeypatch.delenv("PLANIFICADOR", raising=False)
     monkeypatch.setattr(render_admin, "configurado", lambda: False)
     assert planificador.arrancar() is False
+
+
+def test_el_js_de_planes_solo_toma_las_tarjetas_de_planes():
+    """Observabilidad reusa la clase .plan-tarjeta en su formulario
+    (#obs-form), que no tiene selector de plan. Cuando el JS de Planes
+    recorría TODOS los .plan-tarjeta, se caía con «Cannot read properties of
+    null (reading 'value')» antes de llenar el selector de «Cambios
+    programados» (2026-12-03). Tiene que acotarse a las que llevan
+    data-destino, que son las dos tarjetas reales (web y db)."""
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent / "templates" / "entornos.html").read_text(encoding="utf-8")
+    assert "querySelectorAll('.plan-tarjeta')" not in html
+    assert html.count("querySelectorAll('.plan-tarjeta[data-destino]')") == 2
