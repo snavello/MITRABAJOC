@@ -1109,7 +1109,9 @@ entra con usuario nominal. Detalle en BITACORA.md y en HISTORIAL.md
 ("La demo, copia de Pruebas"). El 2026-12-02 se promovió `main` a la Demo
 (tag `demo-2026-12-02-v0.64.04`, Trabajador 0.64.04 / Admin 0.81.06 /
 Plataforma 0.92.08): solo código; los datos de la Demo no cambiaron salvo las
-migraciones.
+migraciones. El 2026-12-03 se volvió a promover (tag `demo-2026-12-03-v0.64.04`,
+Plataforma 0.92.10, sin migraciones): la Demo atiende en `demo.micolmena.com.ar`
+y su dirección de Render reenvía ahí.
 
 **SPRINT_REFORMA.md (adaptación a la Reforma Laboral, Dto 407/2026) —
 COMPLETO**, los 5 puntos de los dos sprints originales: extractor bi-formato
