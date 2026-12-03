@@ -12,6 +12,10 @@
   var estado = null;            // la última respuesta de /api/fiesta/estado
   var cantidad = 1;
   var initPoints = {};          // reserva_id -> init_point (si el estado no lo trae)
+  var API = app.dataset.api || '/api/fiesta';          // la herramienta vieja o el evento del módulo
+  var URL_ESTADO = app.dataset.estado || (API + '/estado');
+  var ENTRADA = app.dataset.entrada || '/fiesta/entrada/';
+  var POR_APP = app.dataset.app === '1';               // sesión de la app: no hay ingreso ni salida
   var pollTimer = null;
   var ocupado = false;
 
@@ -26,10 +30,18 @@
     e.status = status || 0;
     return e;
   }
+  // Las llamadas se escriben con las rutas de la herramienta vieja (/api/fiesta/...); en un
+  // evento del módulo se reescriben al prefijo de ESE evento (`data-api`). En la app, el
+  // estado es el propio evento (GET api) y no api + /estado.
+  function traducir(url) {
+    if (API === '/api/fiesta' || url.indexOf('/api/fiesta') !== 0) return url;
+    if (url === '/api/fiesta/estado') return URL_ESTADO;
+    return API + url.slice('/api/fiesta'.length);
+  }
   async function pedirJson(url, opciones) {
     var r;
     try {
-      r = await fetch(url, opciones);
+      r = await fetch(traducir(url), opciones);
     } catch (_) {
       throw errorDe('No pudimos comunicarnos con el servidor. Revisá tu conexión y probá de nuevo en un minuto.', '', 0);
     }
@@ -87,7 +99,7 @@
   // ---------- Vistas ----------
   function ver(id) {
     ['v-ingreso', 'v-inicio'].forEach(function (v) { $(v).classList.toggle('f-oculto', v !== id); });
-    $('btn-salir').classList.toggle('f-oculto', id !== 'v-inicio');
+    if ($('btn-salir')) $('btn-salir').classList.toggle('f-oculto', id !== 'v-inicio');
     window.scrollTo(0, 0);
   }
 
@@ -110,7 +122,7 @@
       mostrarError(caja, e);
     } finally { btn.disabled = false; }
   });
-  $('btn-salir').addEventListener('click', async function () {
+  if ($('btn-salir')) $('btn-salir').addEventListener('click', async function () {
     try { await postJson('/api/fiesta/salir', {}); } catch (_) { /* igual se vuelve al ingreso */ }
     estado = null; detener();
     history.replaceState(null, '', location.pathname);
@@ -205,7 +217,7 @@
       }
       var pie2 = el('div', 'fa-res-pie');
       var enlace = el("a", "f-btn" + (r.entrada_habilitada ? "" : " f-sec"), "Ver tu entrada");
-      enlace.href = r.url_entrada || ('/fiesta/entrada/' + r.id);
+      enlace.href = r.url_entrada || (ENTRADA + r.id);
       pie2.appendChild(enlace);
       c.appendChild(pie2);
     }
@@ -272,7 +284,7 @@
     if (cantidad > max) cantidad = max;
     if (cantidad < 1) cantidad = 1;
     refrescarCantidad();
-    var apagado = app.dataset.mpModo === 'apagado' || estado.mp_modo === 'apagado';
+    var apagado = (app.dataset.mpModo === 'apagado' || estado.mp_modo === 'apagado') && (estado.evento || {}).precio > 0;
     if (apagado) {
       mostrarError($('err-reservar'), errorDe('El cobro no está configurado todavía. Consultá con el sindicato.', 'E-FIESTA-05'));
       $('btn-reservar').disabled = true;
@@ -282,8 +294,11 @@
     var max = maximo(), precio = (estado.evento || {}).precio || 0;
     $('cant').textContent = String(cantidad);
     $('cant-rot').textContent = cantidad + (cantidad === 1 ? ' persona' : ' personas');
-    $('total').textContent = pesos(precio * cantidad);
-    $('btn-reservar').textContent = 'Reservar y pagar ' + pesos(precio * cantidad);
+    var gratis = !(precio > 0);       // un evento gratuito no pasa por el cobro
+    $('total').textContent = gratis ? 'Gratuito' : pesos(precio * cantidad);
+    $('btn-reservar').textContent = gratis ? 'Reservar mis entradas' : 'Reservar y pagar ' + pesos(precio * cantidad);
+    $('nota-reservar').textContent = gratis ? 'Es gratuito: la reserva queda confirmada al instante.'
+      : 'Tenés unos minutos para completar el pago; si no, las entradas vuelven a quedar disponibles.';
     $('menos').disabled = cantidad <= 1;
     $('mas').disabled = cantidad >= max;
   }
@@ -296,6 +311,7 @@
     btn.classList.add('cargando');
     try {
       var d = await postJson('/api/fiesta/reservar', { cantidad: cantidad });
+      if (d.gratuita) { await confirmarGratuita(d); return; }
       if (!d.init_point) throw errorDe('No pudimos abrir el pago. Probá de nuevo en un momento.', '');
       initPoints[d.reserva_id] = d.init_point;
       location.href = d.init_point;
@@ -306,6 +322,18 @@
       cargarEstado();       // el cupo pudo cambiar mientras se decidía
     }
   });
+
+  // Una reserva gratuita nace pagada: se muestra confirmada sin salir de la página.
+  async function confirmarGratuita(d) {
+    await cargarEstadoSinHash();
+    var fila = ((estado && estado.reservas) || []).filter(function (r) { return r.id === d.reserva_id; })[0] ||
+      { id: d.reserva_id, cantidad: cantidad, url_entrada: d.url_entrada };
+    $('bloque-pago').classList.remove('f-oculto', 'celebra');
+    pagoListo(fila, true);
+    $('bloque-pago').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('btn-reservar').disabled = false;
+    $('btn-reservar').classList.remove('cargando');
+  }
 
   // ---------- Pago: polling ----------
   function detener() { if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; } }
@@ -339,12 +367,13 @@
     ['espera', 'ok', 'sigue'].forEach(function (k) { $('pago-' + k).classList.toggle('f-oculto', k !== cual); });
   }
   function soltarHash() { pollTimer = null; history.replaceState(null, '', location.pathname); }
-  async function pagoListo(fila) {
+  async function pagoListo(fila, gratuita) {
     soltarHash();
     mostrarPago('ok');
+    $('pago-ok-tit').textContent = gratuita ? 'Reserva confirmada' : 'Pago confirmado';
     $('pago-ok-txt').textContent = fila.cantidad + (fila.cantidad === 1 ? ' entrada' : ' entradas') + ' para ' +
-      fila.cantidad + (fila.cantidad === 1 ? ' persona' : ' personas') + '. Ya está en tu cuenta.';
-    $('pago-ok-ver').href = fila.url_entrada || ('/fiesta/entrada/' + fila.id);
+      fila.cantidad + (fila.cantidad === 1 ? ' persona' : ' personas') + (gratuita ? '. Ya tenés tu entrada.' : '. Ya está en tu cuenta.');
+    $('pago-ok-ver').href = fila.url_entrada || (ENTRADA + fila.id);
     var b = $('bloque-pago');
     void b.offsetWidth;
     b.classList.add('celebra');

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0f1f">
 <meta name="robots" content="noindex">
-<title>Verificación de entrada — {{ evento.nombre if evento else 'Fiesta' }}</title>
+<title>Verificación de entrada — {{ evento.nombre if evento else (marca.nombre if (modulo and marca) else 'Fiesta') }}</title>
 <link rel="stylesheet" href="/static/movimiento.css?v={{ sello_static('movimiento.css') }}">
 <link rel="stylesheet" href="/static/fiesta/fiesta.css?v={{ sello_static('fiesta/fiesta.css') }}">
 <style>
@@ -24,7 +24,11 @@
 <body class="f-body">
 <div class="f-fondo" aria-hidden="true"><div class="f-bokeh"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="f-grano"></div></div>
 <header class="f-cabecera">
+  {% if modulo|default(false) %}
+  {% if marca and marca.logo_url %}<img src="{{ marca.logo_url }}" alt="{{ marca.nombre }}" height="38" style="height:38px;width:auto;max-width:180px;object-fit:contain">{% elif marca and marca.nombre %}<span style="font:700 15px/1 var(--f-display);letter-spacing:.14em;text-transform:uppercase;color:var(--f-oro-claro)">{{ marca.nombre }}</span>{% endif %}
+  {% else %}
   <img src="/static/fiesta/logo_supara_oro.png?v={{ sello_static('fiesta/logo_supara_oro.png') }}" alt="SUPARA" width="38" height="38">
+  {% endif %}
 </header>
 <main class="f-contenedor" data-mov-vista>
 {% if valido and reserva %}
