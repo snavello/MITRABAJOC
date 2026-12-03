@@ -53,14 +53,45 @@ def url_publica():
     return (os.getenv("URL_PUBLICA", "").strip() or URLS.get(ENTORNO, "")).rstrip("/")
 
 
+# Direcciones de Render con las que nacieron los dos servicios. Siguen en la
+# lista de hosts aceptados, pero un pedido que llega por una de ellas se
+# reenvía a la dirección pública del entorno (`reenvio_de_host`).
+HOSTS_ANTERIORES = ("mitrabajo-pruebas.onrender.com", "mitrabajo.onrender.com")
+
+
+def _nombre_de_host(texto):
+    """El nombre de host de una URL o de una cabecera `Host`, en minúsculas y
+    sin esquema, puerto ni ruta."""
+    return (texto or "").strip().lower().split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+
+
+def reenvio_de_host(host_cabecera):
+    """Origen público al que se reenvía un pedido que llegó por una de las
+    direcciones anteriores de Render, o "" si se atiende donde llegó.
+
+    Solo en los entornos desplegados, y solo si el entorno tiene una dirección
+    pública que no sea, a su vez, una de las anteriores (así nunca se reenvía
+    en círculo). `REENVIO_HOST_ANTERIOR=0` lo apaga sin tocar código."""
+    if ENTORNO not in ("pruebas", "demo", "prod"):
+        return ""
+    if os.getenv("REENVIO_HOST_ANTERIOR", "").strip().lower() in ("0", "no", "off", "false"):
+        return ""
+    if _nombre_de_host(host_cabecera) not in HOSTS_ANTERIORES:
+        return ""
+    destino = url_publica()
+    if not destino.startswith("https://") or _nombre_de_host(destino) in HOSTS_ANTERIORES:
+        return ""
+    return destino
+
+
 def hosts_permitidos():
     """Nombres de host con los que la app acepta pedidos en los entornos
     desplegados: los de `URLS` (el dominio propio de cada entorno), las
     direcciones de Render de los dos servicios y los que se sumen en la
     variable HOSTS_PERMITIDOS (separados por coma)."""
     nombres = {u.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower() for u in URLS.values()}
-    nombres.update(("mitrabajo-pruebas.onrender.com", "mitrabajo.onrender.com",
-                    "pruebas.micolmena.com.ar", "demo.micolmena.com.ar"))
+    nombres.update(HOSTS_ANTERIORES)
+    nombres.update(("pruebas.micolmena.com.ar", "demo.micolmena.com.ar"))
     # Nombres que no son de un dominio ajeno: local y el cliente de pruebas.
     nombres.update(("localhost", "127.0.0.1", "testserver"))
     publica = os.getenv("URL_PUBLICA", "").strip()

@@ -495,6 +495,12 @@ alta los administradores y cómo ingresa la clave»):
   `/recursos/.../archivo` sin pase cae en la puerta y, con el PIN, abre ese
   documento (`?siguiente=`, solo paths `/recursos/`). Detalle en
   HISTORIAL.md, "Recursos en la landing" y "PIN de la landing".
+- URL_PUBLICA / HOSTS_PERMITIDOS / REENVIO_HOST_ANTERIOR — el origen público del
+  entorno (`entorno.url_publica()`; sin la variable, el de `entorno.URLS`: el
+  dominio propio), los hosts extra que la app acepta, y el reenvío: un pedido que
+  llega por la dirección de Render del servicio (`entorno.HOSTS_ANTERIORES`) recibe
+  un 308 a la misma ruta en el origen público (`entorno.reenvio_de_host`; `0` lo
+  apaga). `/healthz` y `/readyz` quedan fuera de las dos cosas.
 - PIN_ENTORNOS — PIN de ocho dígitos de la landing `/entornos` (`entorno.py`,
   default `09211999`). Cinco intentos fallidos seguidos desde una IP hacen
   esperar un minuto. Cambiarlo en Render no desloguea a nadie: los pases ya
@@ -1146,7 +1152,9 @@ entra con usuario nominal. Detalle en BITACORA.md y en HISTORIAL.md
 ("La demo, copia de Pruebas"). El 2026-12-02 se promovió `main` a la Demo
 (tag `demo-2026-12-02-v0.64.04`, Trabajador 0.64.04 / Admin 0.81.06 /
 Plataforma 0.92.08): solo código; los datos de la Demo no cambiaron salvo las
-migraciones.
+migraciones. El 2026-12-03 se volvió a promover (tag `demo-2026-12-03-v0.64.04`,
+Plataforma 0.92.10, sin migraciones): la Demo atiende en `demo.micolmena.com.ar`
+y su dirección de Render reenvía ahí.
 
 **SPRINT_REFORMA.md (adaptación a la Reforma Laboral, Dto 407/2026) —
 COMPLETO**, los 5 puntos de los dos sprints originales: extractor bi-formato

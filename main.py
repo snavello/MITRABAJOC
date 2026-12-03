@@ -519,10 +519,23 @@ def _csp_para(path: str) -> str:
 _RUTAS_SIN_FILTRO_DE_HOST = ("/healthz", "/readyz")
 
 
+def _ruta_y_consulta(request: Request) -> str:
+    """La ruta y la consulta del pedido tal como llegaron, para reenviarlo a
+    otro origen sin cambiarle nada (el 308 conserva además método y cuerpo)."""
+    cruda = request.scope.get("raw_path")
+    ruta = cruda.decode("latin-1").split("?", 1)[0] if cruda else quote(request.url.path)
+    consulta = request.url.query
+    return ruta + ("?" + consulta if consulta else "")
+
+
 @app.middleware("http")
 async def solo_hosts_permitidos(request: Request, call_next):
     if request.url.path not in _RUTAS_SIN_FILTRO_DE_HOST and not entorno.host_permitido(request.headers.get("host")):
         return PlainTextResponse("Dominio no permitido", status_code=400)
+    if request.url.path not in _RUTAS_SIN_FILTRO_DE_HOST:
+        destino = entorno.reenvio_de_host(request.headers.get("host"))
+        if destino:
+            return RedirectResponse(destino + _ruta_y_consulta(request), status_code=308)
     return await call_next(request)
 
 
