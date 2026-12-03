@@ -212,3 +212,29 @@ propio `E-AFIL-…` en `errores.py`.
    pública, «elegí tu clave», pestaña «Afiliaciones» del panel y el tilde de
    delegado en Trabajadores.
 3. QA independiente (servidor y pantalla) y correcciones.
+
+## Ajustes del QA (2026-12-03, no cambian las decisiones)
+
+Lo que el QA independiente de servidor obligó a precisar. Las decisiones A1 a
+A22 quedan como están; esto dice cómo se leen.
+
+- **A8, «activo y registrado»**: se lee «activo y con cuenta con clave». No se
+  usa `Trabajador.registrado`, que en el proyecto significa «la persona ya
+  estaba en este padrón cuando creó su cuenta» (`db.padron_responde_por`) y
+  dejaba afuera al delegado que se afilió primero por otro sindicato.
+- **A10, los topes cuentan antes de gastar**: el intento por CUIL y hora se
+  anota antes de la primera llamada paga, y la lectura del recibo cuenta como
+  gasto desde que sale, también si falla.
+- **A11, lo que entra se limpia antes de usarse**: los textos pierden los
+  caracteres de control, el domicilio tiene tope de largo y cada archivo se
+  reconoce por su contenido (imagen o PDF; la selfie, solo imagen) antes de
+  cualquier verificación.
+- **A15, quién ya tiene cuenta**: «ya tiene cuenta» es «ya tiene cuenta con
+  clave». Una fila de persona sin clave (creada por el padrón de otro
+  sindicato) recibe los datos de la solicitud, como en cualquier alta de padrón.
+- **A17, sin cuota no se firma**: si el sindicato deja de estar listo (borra la
+  cuota) entre la verificación y la firma, la firma se rechaza (`E-AFIL-12`).
+- **A5, los 30 días**: la limpieza de fotos corre al arrancar la app y cada vez
+  que un delegado abre su pestaña, además de al abrir la bandeja.
+- **Borrar una seccional** deja sus solicitudes sin seccional (las ve quien
+  tiene alcance general).

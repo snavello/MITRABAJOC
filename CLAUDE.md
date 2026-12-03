@@ -268,7 +268,17 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
   Pro sin SDK (preferencia, firma del webhook, consulta del pago, modo
   simulado). Modelos `Fiesta*` en db.py; rutas `/fiesta*` en main.py.
   Vive en Herramientas de `/entornos`; no es parte de Colm3na. Ver
-  "Herramientas" y "Estado actual" 48.
+  "Herramientas" y "Estado actual" 48. **Desde 2026-12-03 el mismo motor y
+  las mismas tablas son además el módulo Eventos** (rutas `/admin/eventos*`,
+  `/api/app/eventos*`, `/eventos*`; "Estado actual" 56).
+- afiliacion.py + secretos.py + ticket_modelos.py — tres módulos puros (no
+  importan `db`): `afiliacion.py` son las reglas de la afiliación, de la
+  herramienta de prueba y del módulo **Afiliación en línea** (qué se pide,
+  antigüedad del recibo, texto de aceptación, firma, saneo de lo que entra);
+  `secretos.py` cifra con Fernet y la variable `SECRETOS_CLAVE` lo que
+  plataforma guarda de un tercero (hoy, las credenciales de MercadoPago de
+  cada sindicato); `ticket_modelos.py` es el catálogo de los 14 modelos de
+  ticket de Eventos. Ver "Estado actual" 55 y 56.
 - cargar_demo.py — carga 2 sindicatos de demo desde cero (sin AEFIP).
   **Carga la demo AL IMPORTARSE** (no tiene `if __name__`): nunca importarlo
   para leer una constante. Sus números viejos → nuevos, en `identificadores_demo.py`.
@@ -393,7 +403,8 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
    entradas en una tira de pestañas deslizable: Panel Sindical, Reportes,
    Reglas, Conceptos, Trabajadores, Aprendizaje, Noticias,
    Beneficios, Notificaciones, Trámites, Empleadores, Convenio, Seccionales
-   y Áreas y Usuarios; varias dependen de un módulo). Desde el sprint de
+   y Áreas y Usuarios; varias dependen de un módulo; con `afiliacion_online`
+   y `eventos` se suman «Afiliaciones» y «Eventos»). Desde el sprint de
    Áreas V2 no es un rol sino **tres** (ver "Áreas, permisos y ruteo"):
    Super Admin (= Admin de Sede Central, el de siempre, ve las 14),
    Admin de Seccional (lo mismo pero solo sobre SU seccional) y usuario de
@@ -405,7 +416,9 @@ Objetivo comercial: mostrarla a sindicatos y a un inversor como algo escalable.
    la app se pinta con la marca del elegido. Login/elección → `/app/inicio`
    (portada) → `/app` ("Tu Recibo", 6 pestañas: Tu Recibo, Credencial,
    Novedades, Mis Aportes/semáforo, Capacitación, Trámites; con el módulo
-   `grilla_convenio`, además «Grilla salarial y convenio»).
+   `grilla_convenio`, además «Grilla salarial y convenio»; con `eventos`,
+   «Eventos»; y quien el sindicato marcó como delegado, con
+   `afiliacion_online`, «Afiliar»).
 4. Empresa (empleador) — /ingresar-empresa con CUIT + clave (autorregistro).
    Identidad única por CUIT, puede estar dado de alta en varios sindicatos
    (mismo criterio que pluriempleo). Login/elección → `/empresa/inicio`
@@ -510,8 +523,10 @@ alta los administradores y cómo ingresa la clave»):
   app las usa. Sin ellas, esos modelos se ven pero no se eligen (también se
   pegan desde la misma pantalla).
 - DIDIT_API_KEY — clave de Didit (verificación de identidad: documento, prueba de
-  vida, cara y RENAPER) SOLO para la herramienta «Verificación de identidad» de
-  `/entornos`; ninguna ruta de la app real la usa. Las claves `sk_test_` son
+  vida, cara y RENAPER): la usan las herramientas «Verificación de identidad» y
+  «Afiliación en línea, prueba» de `/entornos` y, desde 2026-12-03, el módulo
+  **Afiliación en línea** (sin ella el delegado no puede generar el QR y su
+  pestaña dice por qué). Las claves `sk_test_` son
   sandbox (todo simulado). `IDENTIDAD_TOPE_INTENTOS` (5 por persona y hora) y
   `DIDIT_GUARDAR_SESION=1` (Didit conserva la sesión; por defecto no). Sin la
   clave, apagada en silencio.
@@ -531,6 +546,17 @@ alta los administradores y cómo ingresa la clave»):
   el pago sin salir (checkout propio en `/fiesta/mp-simulado/{id}`); sin
   token ni mock, el cobro está apagado y reservar da E-FIESTA-05. El webhook
   falla cerrado sin `MP_WEBHOOK_SECRET`. Paso a paso en `docs/FIESTA.md`.
+  **En el módulo Eventos las credenciales no son variables**: son por
+  sindicato, las carga plataforma y viven cifradas en la base. `MP_MOCK=1`
+  simula el cobro en los dos y **no vale con `ENTORNO=prod`**.
+- SECRETOS_CLAVE — clave Fernet con que se cifra lo que plataforma guarda de
+  un tercero (`secretos.py`; hoy las credenciales de MercadoPago de cada
+  sindicato, módulo Eventos). Se genera una por entorno
+  (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`).
+  Sin ella no se pueden guardar credenciales (503 `E-EVENTO-02`) y el cobro
+  queda apagado; los eventos gratuitos andan igual. **Si se pierde o se
+  cambia, lo guardado queda ilegible y hay que volver a cargarlo.** Pasos en
+  `DESPLIEGUE_RENDER.md`.
 - INTEGRADOR_PIN — PIN del **link directo al Documento integrador**
   (`/documento-integrador`, 2026-11-13): para quien recibe el documento y no
   tiene usuario. El pase (cookie `pase_integrador`, 7 días, firmado y atado al
@@ -1075,6 +1101,23 @@ alta los administradores y cómo ingresa la clave»):
   **`sistema.afiliado.<dato>`** (`sistema.<dato>` sigue valiendo en lo ya
   guardado; mayúsculas indistintas). Detalle en HISTORIAL.md, "Ingreso y
   validación".
+
+- **Lo que plataforma guarda de un tercero va cifrado, con la clave fuera de
+  la base** (2026-12-03, `secretos.py`, `SECRETOS_CLAVE`). Hoy son las
+  credenciales de MercadoPago de cada sindicato. No se deriva de
+  `SESSION_SECRET` a propósito: rotar ese secreto no tiene que dejarlas
+  ilegibles. Un valor guardado **nunca vuelve por ninguna ruta** ni va al log
+  ni a `LogPlataforma`: la pantalla solo sabe si está cargado, quién lo cargó
+  y cuándo (y `legibles`, si la clave de hoy lo puede leer). Las carga solo
+  un usuario nominal de plataforma.
+
+- **Ninguna llamada a un tercero se hace con una conexión de la base tomada**
+  (2026-12-03, QA de Eventos y de Afiliación): MercadoPago, el mail, Didit y
+  la IA se llaman después de cerrar la sesión, y lo que haya que guardar con
+  la respuesta va en otra. Un tercero lento con la conexión tomada es el
+  cuelgue del pool del 2026-09-18 por otro camino. Y **el tope de un gasto se
+  anota antes de gastar**, no después: si no, los pedidos en paralelo pasan
+  todos.
 
 ## Estado actual (actualizado 2026-10-23)
 Todo lo listado acá está mergeado a `main` y desplegado en Pruebas (Render
@@ -2294,6 +2337,89 @@ técnico completo de cada uno está en HISTORIAL.md, buscar por el mismo título
     `test_afiliacion.py` y `test_afiliacion_rutas.py`. Pendiente: probar con
     cámara y recibo reales, y decidir si la afiliación real pasa por la mesa
     del sindicato.
+
+55. **Afiliación en línea por delegado** (2026-12-03, Trabajador 0.65.01,
+    Admin 0.82.01, Plataforma 0.93.01; `PLAN_AFILIACION_ONLINE.md` A1–A22,
+    contrato `docs/afiliacion/API.md`; pedido de SDN). Módulo opt-in
+    `afiliacion_online`, apagado por defecto y presente en todos los
+    entornos. El sindicato marca delegados en Trabajadores
+    (`Trabajador.es_delegado`, menú «Más»; el Admin de Seccional, solo en la
+    suya). El delegado ve en `/app` la pestaña **«Afiliar»** (y su acceso en
+    la portada) con un **QR que vence a los 10 minutos**
+    (`qr.codigo_efimero` sobre `"afiliar:" + token`: el de la credencial no
+    sirve para afiliar ni al revés), su tope diario y la lista de lo que
+    inició (primer nombre e inicial, sin CUIL). Quien lo escanea entra a
+    `/afiliarme` con un pase firmado de 60 minutos (el enlace del QR no queda
+    en la barra) y hace todo ahí: datos, mail (código de 6 dígitos si hay
+    canal), DNI frente y dorso, selfie, recibo, verificación de lo barato a
+    lo caro (datos → recibo con el extractor y el enmascarado de `/api/leer`
+    → los cuatro pasos de `identidad.py`; corta apenas algo rechaza), el
+    texto de aceptación con la cuota del sindicato y la firma con el dedo.
+    **Acepta el sindicato**: la solicitud llega a la pestaña
+    **«Afiliaciones»** del panel (sección `afiliaciones`, alcance por
+    seccional en la consulta, id ajeno = 404) con los datos, lo verificado y
+    las fotos (cada apertura queda registrada); se acepta o se rechaza con
+    motivo interno. Aceptar empadrona, crea la cuenta y manda el mail con el
+    enlace para elegir la clave (`/afiliarme/clave`, 7 días, reenviable); la
+    cuenta nace **nivel 4**, origen `afiliacion_online`. Reglas que quedan:
+    **las fotos viven solo hasta resolver, o 30 días**; de un rechazo
+    automático no se guarda nada de la persona, solo el intento
+    (`AfiliacionIntento`, que es además el contador del tope diario); **sin
+    cuota cargada no hay QR ni firma**, y en la solicitud queda el texto
+    exacto que la persona aceptó; el delegado tiene que estar activo y tener
+    cuenta con clave; quien ya tiene cuenta con clave por otro sindicato
+    conserva sus datos y su clave; los topes (por delegado y día, por CUIL y
+    hora, por IP) se anotan antes de gastar; todo archivo se reconoce por su
+    contenido antes de cualquier verificación. Sin `DIDIT_API_KEY` no se
+    genera el QR. **El texto de aceptación es de muestra: lo tiene que
+    revisar Legales.** La herramienta de prueba de `/entornos` (punto 54)
+    queda como está. Tablas `SolicitudAfiliacion` y `AfiliacionIntento`
+    (migración `c1d3e5f7a9b2`). Hecho por agentes, con QA independiente de
+    servidor y de pantallas. Tests `test_afiliacion_online*.py`. **Queda**:
+    probar con la clave real de Didit y la cámara de un teléfono, el texto de
+    Legales y decidir quién paga las verificaciones.
+
+56. **Módulo Eventos** (2026-12-03, mismas versiones; `PLAN_EVENTOS.md`
+    E1–E22, contrato `docs/eventos/API.md`; pedido de SDN: llevar a la app
+    del sindicato lo hecho para SUPARA, con lo propio de SUPARA
+    configurable). Módulo opt-in `eventos`, apagado por defecto y presente en
+    todos los entornos. **Se generalizó lo que había, no se duplicó**: mismas
+    tablas `Fiesta*` (con `sindicato_id`; NULL = el evento de la
+    herramienta), mismo motor `fiesta.py` y mismo `mercadopago.py`. Pestaña
+    **«Eventos»** del panel (lista y alta; cada evento se administra en
+    `/admin/eventos/{id}`, con el aspecto «de gala» de la herramienta):
+    varios eventos por sindicato en `borrador` / `publicado` / `finalizado`,
+    de todo el sindicato o de una seccional, con reservas, cortesías, padrón
+    propio por CSV, configuración, operadores y Puerta. **Quién saca entradas
+    se elige por evento**: afiliados por la app (pestaña «Eventos» de `/app`
+    y acceso en la portada, en los dos modelos; la identidad es el CUIL de la
+    sesión y solo reserva un afiliado activo) o padrón propio del evento
+    (página pública `/eventos/{id}`, legajo + DNI). **La puerta** la operan
+    usuarios del panel con la sección `eventos_puerta` y operadores
+    temporales del evento (`/eventos/{id}/puerta`, solo escanean). Dos
+    secciones de permiso: `eventos` y `eventos_puerta`. **MercadoPago es por
+    sindicato y lo carga solo plataforma** (usuario nominal, ficha del
+    sindicato): credenciales cifradas, que nunca se devuelven; cada cambio
+    queda en `LogPlataforma` sin el valor; el webhook es
+    `/api/eventos/mp/webhook/{sindicato_id}`; quitarlas con reservas
+    pendientes de pago pide una segunda confirmación. **Precio $ 0 = evento
+    gratuito** (la reserva queda confirmada sin pago); un sindicato sin
+    credenciales solo puede publicar gratuitos. **El ticket se elige entre 14
+    modelos** (`ticket_modelos.py`: Gala más trece estilos del catálogo XSD,
+    con o sin la foto del evento; una hoja por modelo en
+    `static/fiesta/tickets/`, tipografías vendoreadas con su licencia, el QR
+    siempre oscuro sobre blanco): el modelo viste la página entera de la
+    entrada y el selector lo muestra en miniatura con los datos del evento.
+    Reglas que quedan: las rutas `/fiesta*` de la herramienta solo ven
+    eventos sin sindicato; `precio × tope por afiliado` tiene que entrar en
+    un entero; borrar una seccional deja sus eventos para todo el sindicato;
+    un id que no cabe en un entero es 404 en toda la app
+    (`numero_fuera_de_rango`). Migración `d2e4f6a8b0c3`. Tests
+    `test_eventos*.py`, `test_secretos.py`, `test_ticket_modelos.py`. **Queda
+    de SDN**: generar `SECRETOS_CLAVE` y cargarla en cada entorno, crear la
+    aplicación de MercadoPago del primer sindicato y probar la cámara de la
+    puerta en un teléfono. Llevar las pantallas de gestión a Laguna y
+    Noticiero queda para una segunda vuelta (E10).
 
 **Qué queda pendiente** — ver "Pendientes (features)" más abajo para el
 detalle; resumen: (a) capacitación por-sindicato (además de la fija de

@@ -231,3 +231,24 @@ Definido por Code, a confirmar:
 - **E22. El selector muestra cada modelo como un ticket en miniatura** con los
   datos del evento, dibujado con la misma hoja que el ticket real, y deja
   verlo en grande antes de guardar.
+
+## Ajustes del QA y de la revisión (2026-12-03, no cambian las decisiones)
+
+- **E19 a E22**: SDN las vio con las capturas de los catorce modelos y las dio
+  por buenas («todo ok, seguí»). «Con o sin foto» (E18) es un interruptor por
+  evento, no dos listas de modelos.
+- **E4, quitar las credenciales**: si hay reservas pendientes de pago vigentes
+  en eventos del sindicato, plataforma recibe un aviso con la cantidad y tiene
+  que confirmar de nuevo. El estado suma `legibles`: credenciales guardadas que
+  la `SECRETOS_CLAVE` de hoy no puede leer cuentan como no cargadas para cobrar.
+- **E5, importe**: `precio × tope por afiliado` no puede pasar de
+  $ 2.147.483.647; se rechaza al guardar la configuración.
+- **E6, la herramienta vieja no ve lo del módulo**: las rutas `/fiesta*` solo
+  atienden eventos sin sindicato (foto, entrada y verificación incluidas).
+- **E8, borrar una seccional**: sus eventos pasan a ser de todo el sindicato.
+- **E12, `MP_MOCK`**: no vale con `ENTORNO=prod`.
+- **E13, quién reserva por la app**: solo un afiliado activo en el padrón del
+  sindicato.
+- **El cobro y los mails salen con la conexión de la base ya devuelta**: la
+  reserva descuenta el cupo en su transacción, se cierra, y recién ahí se habla
+  con MercadoPago o se manda el mail de una cortesía.
