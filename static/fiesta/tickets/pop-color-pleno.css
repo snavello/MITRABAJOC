@@ -34,7 +34,9 @@
   --te-tinta: #14213d; --te-suave: #4f5462; --te-rotulo: #4f5462; --te-acento: #14213d; --te-ok: #102016; --te-perf: #14213d;
   --te-f-tit: "Bricolage Grotesque", system-ui, sans-serif; --te-f-txt: "Bricolage Grotesque", system-ui, sans-serif;
   --te-f-ser: "Bricolage Grotesque", system-ui, sans-serif; --te-f-mono: "Bricolage Grotesque", system-ui, sans-serif;
-  background: #fff;
+  /* el campo azul es el fondo del ticket hasta el talón (no el del cuerpo, que taparía las
+     formas): el talón va a la derecha en horizontal y abajo en vertical */
+  background: linear-gradient(#14213d, #14213d) 0 0 / calc(100% - var(--stub)) 100% no-repeat, #fff;
 }
 [data-ticket="pop-color-pleno"] .te-ticket::before, [data-ticket="pop-color-pleno"] .te-ticket::after { content: none; }
 [data-ticket="pop-color-pleno"] .te-fondo { display: none; }
@@ -43,19 +45,20 @@
 [data-ticket="pop-color-pleno"] .te-deco { display: block; position: absolute; z-index: 1; inset: 0 var(--stub) auto 0; height: 170px; overflow: hidden; pointer-events: none; }
 [data-ticket="pop-color-pleno"] .te-deco i { position: absolute; display: block; }
 [data-ticket="pop-color-pleno"] .te-deco i:nth-child(1) { width: 170px; height: 85px; right: 18px; top: 0; border-radius: 0 0 999px 999px; background: #f4a259; }
-[data-ticket="pop-color-pleno"] .te-deco i:nth-child(2) { width: 84px; height: 84px; left: 0; top: 86px; border-radius: 0 100% 0 0; background: #8cb369; }
+/* el cuarto verde caía debajo del título (blanco sobre verde no se lee): no se dibuja */
+[data-ticket="pop-color-pleno"] .te-deco i:nth-child(2) { display: none; }
 [data-ticket="pop-color-pleno"] .te-deco i:nth-child(3) { width: 54px; height: 54px; right: 118px; top: 66px; border-radius: 50%; background: #2a6f97; }
 [data-ticket="pop-color-pleno"][data-foto="si"] .te-deco i:nth-child(1) { display: none; }
 
-[data-ticket="pop-color-pleno"] .te-cuerpo { background: #14213d; color: #fff; padding: 24px 24px 26px; }
+[data-ticket="pop-color-pleno"] .te-cuerpo { background: none; color: #fff; padding: 24px 24px 26px; }
 /* los cuatro campos de color, como cinta al pie del campo azul */
 [data-ticket="pop-color-pleno"] .te-cuerpo::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 9px;
   background: linear-gradient(90deg, #f4a259 0 25%, #8cb369 25% 50%, #2a6f97 50% 75%, #dfe4ee 75%); }
-[data-ticket="pop-color-pleno"][data-foto="si"] .te-cuerpo { background: none; }
-[data-ticket="pop-color-pleno"][data-foto="si"] .te-foto { display: block; inset: auto; top: -46px; right: calc(var(--stub) - 30px); width: 140px; height: 140px; border-radius: 50%; background: #f4a259; isolation: isolate; z-index: 2; }
+/* la foto ocupa el lugar de la media luna naranja: un círculo que cuelga del borde de arriba y
+   del que se ve la mitad, entero adentro del campo azul (nunca debajo del talón ni del título) */
+[data-ticket="pop-color-pleno"][data-foto="si"] .te-foto { display: block; inset: auto; top: -112px; right: calc(var(--stub) + 18px); width: 224px; height: 224px; border-radius: 50%; background: #f4a259; isolation: isolate; z-index: 2; }
+[data-ticket="pop-color-pleno"][data-foto="si"] .te-foto img { object-position: 50% 100%; }
 [data-ticket="pop-color-pleno"] .te-foto img { mix-blend-mode: multiply; filter: grayscale(1) contrast(1.15) brightness(1.15); }
-/* con foto el campo azul es el fondo del ticket entero hasta el talón */
-[data-ticket="pop-color-pleno"][data-foto="si"] .te-ticket { background: linear-gradient(#14213d, #14213d) 0 0 / 100% calc(100% - var(--stub)) no-repeat, #fff; }
 
 [data-ticket="pop-color-pleno"] .te-marca { position: relative; z-index: 3; }
 [data-ticket="pop-color-pleno"] .te-logo { padding: 6px 10px; border-radius: 999px; background: #7a86a0; box-shadow: 0 0 0 3px #14213d; }
@@ -87,7 +90,9 @@
 [data-ticket="pop-color-pleno"] .te-sello span { font: 700 13px/1.2 "Bricolage Grotesque", sans-serif; }
 
 @container te (max-width: 720px) {
-  [data-ticket="pop-color-pleno"][data-foto="si"] .te-foto { right: -30px; }
+  [data-ticket="pop-color-pleno"][data-foto="si"] .te-foto { top: -100px; right: 16px; width: 200px; height: 200px; }
+  [data-ticket="pop-color-pleno"] .te-ticket { background: linear-gradient(#14213d, #14213d) 0 0 / 100% calc(100% - var(--stub)) no-repeat, #fff; }
+  [data-ticket="pop-color-pleno"] .te-deco { inset: 0 0 auto 0; }
 }
 @keyframes te-pop-forma { from { opacity: 0; scale: .6; } }
 @keyframes te-pop-sube { from { opacity: 0; translate: 0 24px; } }
