@@ -1556,7 +1556,7 @@
   }
 
   function pintarTarjetas() {
-    document.querySelectorAll('.plan-tarjeta').forEach(tarjeta => {
+    document.querySelectorAll('.plan-tarjeta[data-destino]').forEach(tarjeta => {
       const tipo = tarjeta.dataset.destino;
       const actual = datos.estado?.[tipo] || {};
       const sel = tarjeta.querySelector('[data-select-plan]');
@@ -1641,7 +1641,7 @@
     return j;
   }
 
-  document.querySelectorAll('.plan-tarjeta').forEach(tarjeta => {
+  document.querySelectorAll('.plan-tarjeta[data-destino]').forEach(tarjeta => {
     tarjeta.addEventListener('change', () => pintarCosto(tarjeta));
     tarjeta.addEventListener('input', () => pintarCosto(tarjeta));
     tarjeta.addEventListener('submit', async ev => {
