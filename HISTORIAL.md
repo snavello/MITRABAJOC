@@ -12336,3 +12336,28 @@ separa por coma, así que ahí no puede entrar «Apellido, Nombre»). Los afilia
 se completan de a uno al editarlos; no hay todavía una pantalla que los liste.
 
 Tests: `test_nombres_apellidos.py`.
+
+## Georreferenciar pendientes no arrancaba (2026-12-03, Admin 0.84.02)
+
+**El problema.** El botón «Georreferenciar pendientes» del padrón (Trabajadores) reclama la
+corrida con `db.iniciar_georreferenciacion` y después lanza el hilo. Ese primer paso contaba
+los pendientes con SQL crudo sobre `trabajador` (`latitud IS NULL AND localidad != ''`), y
+esas columnas ya no están ahí: la migración `a7e3f90b5c21` las mudó a `cuentatrabajador`
+cuando los datos personales pasaron a la persona. En Postgres la consulta fallaba con
+`UndefinedColumn` y el botón no arrancaba. Se vio leyendo el código el 2026-12-03, relevando
+el domicilio para otro cambio; ningún test llamaba a esa función, y `trabajadores_sin_geo`
+(la que recorre el hilo) sí se había corregido en la mudanza, por eso pasó de largo.
+
+**El arreglo.** El total ya no sale de una consulta aparte: es el largo de la lista que
+devuelve `db.trabajadores_sin_geo`, la misma que camina el hilo. `iniciar_georreferenciacion`
+recibe el `alcance` y `geo.georreferenciar_padron_en_segundo_plano` se lo pasa, así que para
+un Admin de Seccional el total es el de su padrón y no el del sindicato entero (antes la
+barra habría anunciado más de lo que el hilo iba a recorrer). El tope de 2.000 por corrida
+también queda igual de los dos lados.
+
+**Revisado de paso.** El resto del SQL crudo que toca `trabajador` (`db.py`, `dashboard.py`,
+`esquema.py`, `xsii/proyectos/colm3na/controles.py`) lee solo columnas que siguen en el
+empadronamiento o toma el domicilio, el nombre y el mail de `cuentatrabajador`. No apareció
+otra consulta con el mismo defecto.
+
+Tests: `test_georreferenciar_pendientes.py` (los siete fallaban antes del arreglo).

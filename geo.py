@@ -735,7 +735,7 @@ def georreferenciar_padron_en_segundo_plano(sindicato_id: int, alcance) -> dict:
     apretarlo no rehace lo ya hecho ni pisa una ubicación puesta a mano.
     """
     import db
-    if not db.iniciar_georreferenciacion(sindicato_id):
+    if not db.iniciar_georreferenciacion(sindicato_id, alcance):
         estado = db.estado_georreferenciacion(sindicato_id)
         estado["detalle"] = "Ya hay una georreferenciación en curso."
         return estado
