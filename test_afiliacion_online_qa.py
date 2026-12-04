@@ -280,7 +280,7 @@ def test_aceptar_a_quien_tiene_cuenta_sin_clave_escribe_sus_datos_y_con_clave_no
     CANAL["mail"] = True
     _pendiente(400)
     sol = _solicitud_de(cuil)
-    mail_solicitud, nombre_solicitud = sol.mail, ("%s %s" % (sol.nombre, sol.apellido)).strip()
+    mail_solicitud, nombre_solicitud = sol.mail, ("%s, %s" % (sol.apellido, sol.nombre)).strip()
     assert _panel().post("/admin/afiliaciones/%d/aceptar" % sol.id, json={}).status_code == 200
     with Session(db.engine) as s:
         c = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
