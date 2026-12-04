@@ -248,6 +248,19 @@ def test_la_pestana_va_despues_de_areas_y_usuarios():
     assert tira.rindex("data-panel=") == tira.index('data-panel="apariencia"'), "va al final"
 
 
+def test_la_portada_del_panel_lleva_a_apariencia_solo_al_super_admin():
+    """La pestaña existía y el menú de la portada no la ofrecía: para llegar
+    había que saber que estaba al final de la tira de /admin."""
+    html = _cliente(GENERAL, "gen").get("/admin/inicio").text
+    assert 'href="/admin#apariencia"' in html
+    assert 'id="ic-apariencia"' in html, "el ícono tiene que estar en el sprite de la portada"
+    # En «El gremio», después de Áreas y Usuarios: el mismo orden que la tira.
+    assert html.index('href="/admin#administradores"') < html.index('href="/admin#apariencia"')
+    for usuario, clave in ((LOCAL, "loc"), (DE_AREA, "are")):
+        otro = _cliente(usuario, clave).get("/admin/inicio").text
+        assert 'href="/admin#apariencia"' not in otro, usuario
+
+
 def test_sin_fotos_lo_dice():
     with db.get_session() as s:
         sin = Sindicato(nombre="Apariencia Sin Fotos", slug="apariencia-sin", color_base="#0f2240")

@@ -313,6 +313,15 @@
           {% if estado_accesos and estado_accesos.get('usuarios') %}<span class="pt-fila-e pt-fila-dato">{{ estado_accesos['usuarios'] }}</span>{% else %}<span class="pt-fila-e">Quién entra y qué puede tocar</span>{% endif %}</span>
         <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
       </a>
+      {# Apariencia es del Super Admin, como su pestaña en /admin (va última
+         en la tira, y acá también): sin este acceso había que saber que
+         estaba ahí. #}
+      <a class="pt-fila pt-vid" href="/admin#apariencia">
+        <span class="pt-pastilla"><svg viewBox="0 0 24 24"><use href="#ic-apariencia"/></svg></span>
+        <span class="pt-fila-txt"><span class="pt-fila-t">Apariencia</span>
+          <span class="pt-fila-e">Modelo de diseño, colores y foto de portada</span></span>
+        <span class="pt-fila-f"><svg viewBox="0 0 24 24"><use href="#ic-flecha"/></svg></span>
+      </a>
       {% endif %}
   {% endset %}
   {% if _g3|trim %}
@@ -437,6 +446,7 @@
     <g id="ic-flecha"><path d="M5 12h13"/><path d="m12.5 6 6 6-6 6"/></g>
     <g id="ic-perfil"><circle cx="12" cy="8.5" r="3.4"/><path d="M4.8 20c.6-3.9 3.6-6 7.2-6s6.6 2.1 7.2 6"/></g>
     <g id="ic-admins"><path d="M12 3l7 3v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6z"/><circle cx="12" cy="10" r="2.3"/><path d="M8.4 15c.7-1.5 2-2.3 3.6-2.3s2.9.8 3.6 2.3"/></g>
+    <g id="ic-apariencia"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.1"/><circle cx="10" cy="7.3" r="1.1"/><circle cx="14.5" cy="7.3" r="1.1"/></g>
   </defs>
 </svg>
 
