@@ -5792,17 +5792,22 @@ def _geo_padron(s: Session, sindicato_id: int) -> "GeoPadron":
     return fila
 
 
-def iniciar_georreferenciacion(sindicato_id: int) -> bool:
+def iniciar_georreferenciacion(sindicato_id: int, alcance=None) -> bool:
     """Reclama la corrida. False si ya hay una viva: el segundo clic no
-    arranca un segundo hilo pidiéndole a Nominatim al doble de velocidad."""
+    arranca un segundo hilo pidiéndole a Nominatim al doble de velocidad.
+
+    El total es el largo de la MISMA lista que después recorre el hilo
+    (`trabajadores_sin_geo`, con el mismo alcance y el mismo tope), no una
+    cuenta aparte: la que había leía `latitud` y `localidad` de `trabajador`,
+    columnas que se mudaron a `cuentatrabajador`, y en Postgres fallaba antes
+    de reclamar nada. Con un solo criterio, además, la barra de progreso
+    cierra en el total también para un Admin de Seccional."""
     ahora = fechas.ahora_texto()
     with Session(engine) as s:
         fila = _geo_padron(s, sindicato_id)
         if fila.corriendo and not _geo_esta_muerta(fila):
             return False
-        pendientes = s.execute(text(
-            "SELECT COUNT(*) FROM trabajador WHERE sindicato_id = :sid AND activo "
-            "AND latitud IS NULL AND localidad != ''"), {"sid": sindicato_id}).one()[0]
+        pendientes = len(trabajadores_sin_geo(sindicato_id, alcance))
         fila.corriendo, fila.total = True, pendientes
         fila.hechos, fila.ubicados = 0, 0
         fila.iniciado, fila.actualizado = ahora, ahora
