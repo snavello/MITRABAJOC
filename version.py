@@ -6,7 +6,7 @@ se tocó. Ante la duda de si un cambio es "funcionalidad nueva", lo decide Sd.
 """
 
 VERSION_TRABAJADOR = "0.67.01"
-VERSION_ADMIN = "0.84.02"
+VERSION_ADMIN = "0.84.03"
 VERSION_PLATAFORMA = "0.93.02"
 
-FECHA_VERSION = "2026-12-03 21:34"
+FECHA_VERSION = "2026-12-04 07:10"
