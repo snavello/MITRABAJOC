@@ -63,6 +63,7 @@ import telegram
 import precios_ia
 import resultados_encuesta
 import fechas
+import nombre_persona
 import formato_ar
 import temas
 import fotos_tema
@@ -2199,7 +2200,7 @@ def admin_inicio(request: Request):
         "request": request, "sindicato": marca.get("nombre", ""),
         "marca": marca, "marca_plataforma": db.marca_plataforma(),
         "iniciales": _iniciales_sindicato(marca.get("nombre", "")),
-        "primer_nombre": nombre_admin.split(" ")[0] or "Admin",
+        "primer_nombre": nombre_persona.primer_nombre(nombre_admin) or "Admin",
         "nombre_admin": nombre_admin,
         "usuario_admin": (usuario.usuario if usuario else ""),
         "cuil_admin": cuil_admin,
@@ -2456,7 +2457,8 @@ def admin_salir():
 @app.post("/admin/trabajador")
 def admin_trabajador_alta(
     request: Request,
-    id: str = Form(""), cuil: str = Form(...), nombre: str = Form(...),
+    id: str = Form(""), cuil: str = Form(...), nombre: str = Form(""),
+    apellidos: str = Form(""), nombres: str = Form(""),
     calle: str = Form(""), numero: str = Form(""), piso_depto: str = Form(""),
     localidad: str = Form(""), provincia: str = Form(""), codigo_postal: str = Form(""),
     latitud: str = Form(""), longitud: str = Form(""), precision_geo: str = Form(""),
@@ -2501,7 +2503,7 @@ def admin_trabajador_alta(
     georreferenciación masiva."""
     sid = exigir_sindicato(request)
     cuil_norm = _norm_cuil(cuil)
-    if len(cuil_norm) != 11 or not nombre.strip():
+    if len(cuil_norm) != 11 or not ((apellidos.strip() and nombres.strip()) or nombre.strip()):
         return RedirectResponse("/admin?err=datos#trabajadores", status_code=303)
     faltan = geo.faltan_campos({"provincia": provincia, "localidad": localidad})
     if faltan:
@@ -2580,6 +2582,7 @@ def admin_trabajador_alta(
                     # La fecha de nacimiento llega precargada como el resto:
                     # en blanco, acá SÍ borra (el admin la está viendo).
                     db.guardar_datos_personales(s, t.cuil, nombre=nombre,
+                                                apellidos=apellidos, nombres=nombres,
                                                 domicilio=domicilio, telefono=telefono, mail=mail,
                                                 mail_padron=mail if cambio_mail else None,
                                                 fecha_nacimiento=f_nacimiento)
@@ -2612,6 +2615,7 @@ def admin_trabajador_alta(
                     # cargado otro gremio para esta persona (`or None` = no tocar).
                     # La fecha de nacimiento, lo mismo.
                     db.guardar_datos_personales(s, cuil_norm, nombre=nombre,
+                                                apellidos=apellidos, nombres=nombres,
                                                 domicilio=domicilio, telefono=telefono, mail=mail,
                                                 mail_padron=mail or None,
                                                 fecha_nacimiento=f_nacimiento or None)
@@ -8701,6 +8705,7 @@ def trabajador_registro_mail(request: Request, token: str = Form(""), mail: str 
 @app.post("/trabajador/registro")
 def trabajador_registro(request: Request, cuil: str = Form(...), clave: str = Form(...),
                          nombre: str = Form(""),
+                         apellidos: str = Form(""), nombres: str = Form(""),
                          provincia: str = Form(""), localidad: str = Form(""),
                          calle: str = Form(""), numero: str = Form(""),
                          piso_depto: str = Form(""), codigo_postal: str = Form(""),
@@ -8837,7 +8842,7 @@ def trabajador_registro(request: Request, cuil: str = Form(...), clave: str = Fo
         # (ver `_domicilio_distinto`), y el teléfono o el mail en blanco
         # significan "no lo completé", no "bórralo".
         db.guardar_datos_personales(
-            s, cuil, nombre=nombre,
+            s, cuil, nombre=nombre, apellidos=apellidos, nombres=nombres,
             domicilio=domicilio if _domicilio_distinto(persona, domicilio) else None,
             telefono=telefono if telefono.strip() else None,
             fecha_nacimiento=f_nacimiento or None)
@@ -8966,7 +8971,7 @@ def app_portada(request: Request):
             "sat_publicaciones": db.saturacion_publicaciones_de(sid_activo, apariencia["tema"]),
             "marca_plataforma": db.marca_plataforma(),
             "cuil": cuil, "nombre_trab": nombre_trab,
-            "primer_nombre": (nombre_trab or "").split(" ")[0] or "Trabajador",
+            "primer_nombre": nombre_persona.primer_nombre(nombre_trab) or "Trabajador",
             "iniciales": _iniciales_sindicato(marca["nombre"]),
             "credencial_generada": bool(credencial.get("codigo")),
             "documento": _dni_de_cuil(cuil),
@@ -9044,7 +9049,7 @@ def api_tu_dia(request: Request):
     persona = db.cumple_de(cuil)
     cumple = None
     if tu_dia.es_cumple(persona.get("fecha_nacimiento"), hoy) and persona.get("cumple_visto") != str(hoy.year):
-        cumple = {"nombre": (persona.get("nombre") or "").split(" ")[0]}
+        cumple = {"nombre": nombre_persona.primer_nombre(persona.get("nombre"))}
     return JSONResponse({
         "hora_ba": fechas.ahora().isoformat(timespec="seconds"),
         "intervalo": config["intervalo"],
@@ -9418,7 +9423,9 @@ def admin_apariencia(request: Request, tema_afiliados: str = Form(""), tema_pane
 
 
 @app.post("/api/perfil")
-async def api_actualizar_perfil(request: Request, nombre: str = Form(...), calle: str = Form(""),
+async def api_actualizar_perfil(request: Request, nombre: str = Form(""),
+                                 apellidos: str = Form(""), nombres: str = Form(""),
+                                 calle: str = Form(""),
                                  numero: str = Form(""), piso_depto: str = Form(""),
                                  localidad: str = Form(""), provincia: str = Form(""),
                                  codigo_postal: str = Form(""), latitud: str = Form(""),
@@ -9465,8 +9472,8 @@ async def api_actualizar_perfil(request: Request, nombre: str = Form(...), calle
     cuil = _cuil_seguro(request)
     if not ses or not cuil:
         raise HTTPException(403, "No autorizado")
-    if not nombre.strip():
-        raise HTTPException(400, "El nombre no puede estar vacío.")
+    if not ((apellidos.strip() and nombres.strip()) or nombre.strip()):
+        raise HTTPException(400, "Completá tus apellidos y tus nombres.")
     faltan = geo.faltan_campos({"provincia": provincia, "localidad": localidad})
     if faltan:
         # Los dos campos son femeninos, así que "la" sirve para los dos; lo que
@@ -9500,11 +9507,14 @@ async def api_actualizar_perfil(request: Request, nombre: str = Form(...), calle
          "localidad": localidad, "provincia": provincia, "codigo_postal": codigo_postal},
         precision_geo, latitud, longitud)
     if not db.actualizar_perfil_trabajador(cuil, sid, nombre, domicilio, telefono, mail,
-                                           fecha_nacimiento=f_nacimiento, laboral=laboral):
+                                           fecha_nacimiento=f_nacimiento, laboral=laboral,
+                                           apellidos=apellidos, nombres=nombres):
         raise HTTPException(404, "No se encontró tu empadronamiento en este sindicato.")
     nombre_guardado = db.nombre_trabajador(cuil, sid)
+    persona = db.perfil_trabajador(cuil, sid) or {}
     return {"ok": True, "nombre": nombre_guardado,
-            "primer_nombre": nombre_guardado.split(" ")[0] or "Trabajador"}
+            "primer_nombre": nombre_persona.primer_nombre(nombre_guardado) or "Trabajador",
+            "apellidos": persona.get("apellidos", ""), "nombres": persona.get("nombres", "")}
 
 
 @app.post("/api/geocodificar")

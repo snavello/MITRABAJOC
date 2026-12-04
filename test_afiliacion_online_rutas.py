@@ -715,7 +715,7 @@ def test_aceptar_crea_el_padron_la_cuenta_borra_las_fotos_y_manda_el_mail():
         t = s.exec(select(Trabajador).where(Trabajador.cuil == cuil, Trabajador.sindicato_id == S1)).first()
         assert t and t.activo and t.seccional_id == SEC_A and t.fecha_afiliacion == fechas.hoy_texto() and not t.registrado
         cuenta = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
-        assert cuenta and not cuenta.clave_hash and cuenta.nombre == "Juan Pablo Pérez"
+        assert cuenta and not cuenta.clave_hash and cuenta.nombre == "Pérez, Juan Pablo"
         assert cuenta.provincia == "Santa Fe" and cuenta.localidad == "Rosario" and cuenta.fecha_nacimiento == "1990-01-15"
         assert s.exec(select(SolicitudAfiliacionImagen).where(SolicitudAfiliacionImagen.solicitud_id == sol.id)).all() == []
         s2 = s.get(SolicitudAfiliacion, sol.id)

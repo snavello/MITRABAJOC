@@ -5,8 +5,8 @@ funcionalidad nueva, +1 al minor y el patch vuelve a 01. Solo sube la app que
 se tocó. Ante la duda de si un cambio es "funcionalidad nueva", lo decide Sd.
 """
 
-VERSION_TRABAJADOR = "0.66.01"
-VERSION_ADMIN = "0.83.01"
+VERSION_TRABAJADOR = "0.67.01"
+VERSION_ADMIN = "0.84.01"
 VERSION_PLATAFORMA = "0.93.02"
 
-FECHA_VERSION = "2026-12-03 20:19"
+FECHA_VERSION = "2026-12-03 20:35"

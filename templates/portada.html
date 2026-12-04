@@ -711,10 +711,13 @@
           <label>CUIL</label>
           <input type="text" value="{{ cuil }}" disabled>
         </div>
-        <div class="perfil-campo">
-          <label>Nombre</label>
-          <input type="text" id="pf-nombre" value="{{ perfil.nombre if perfil else nombre_trab }}" required>
+        <div class="perfil-campo perfil-fila2">
+          <div><label for="pf-apellidos">Apellidos *</label>
+            <input type="text" id="pf-apellidos" value="{{ (perfil.apellidos if perfil else '') or '' }}" autocomplete="family-name" required></div>
+          <div><label for="pf-nombres">Nombres *</label>
+            <input type="text" id="pf-nombres" value="{{ (perfil.nombres if perfil else '') or '' }}" autocomplete="given-name" required></div>
         </div>
+        <div class="perfil-guardar-msg" id="pf-nombre-aviso" style="display:none; text-align:left; margin: -6px 0 12px;" role="status"></div>
         {# Provincia y localidad son las dos únicas obligatorias del domicilio
            (geo.OBLIGATORIOS_AFILIADO, decisión de Sd 2026-09-13): son lo que
            el sindicato necesita para agrupar a su gente, y son los mismos dos
@@ -1040,6 +1043,27 @@
 </svg>
 
 <script>
+// Sugerencia para afiliados viejos con un solo "nombre" sin partir: con coma,
+// antes va a Apellidos y después a Nombres; sin coma, la última palabra va a
+// Apellidos y el resto a Nombres.
+function sugerirApellidosNombres(nombre) {
+  nombre = (nombre || '').trim();
+  const i = nombre.indexOf(',');
+  if (i >= 0) return { apellidos: nombre.slice(0, i).trim(), nombres: nombre.slice(i + 1).trim() };
+  const p = nombre.split(/\s+/).filter(Boolean);
+  if (p.length < 2) return { apellidos: p[0] || '', nombres: '' };
+  return { apellidos: p[p.length - 1], nombres: p.slice(0, -1).join(' ') };
+}
+(function precargarNombrePerfil() {
+  const ap = document.getElementById('pf-apellidos'), no = document.getElementById('pf-nombres');
+  const viejo = {{ ((perfil.nombre if perfil else nombre_trab) or '') | tojson }};
+  if (ap.value.trim() || no.value.trim() || !viejo) return;
+  const s = sugerirApellidosNombres(viejo);
+  ap.value = s.apellidos; no.value = s.nombres;
+  const aviso = document.getElementById('pf-nombre-aviso');
+  aviso.textContent = 'Antes figuraba como «' + viejo + '». Revisá que los apellidos y los nombres hayan quedado bien separados antes de guardar.';
+  aviso.style.display = 'block';
+})();
 function abrirPerfil() {
   document.getElementById('overlay-perfil').classList.add('abierto');
   // El mapa se dibuja RECIÉN ACÁ y no al cargar la portada. Dos razones: la
@@ -1056,8 +1080,9 @@ async function guardarPerfil(ev) {
   ev.preventDefault();
   const btn = document.getElementById('perfil-guardar-btn');
   const msg = document.getElementById('perfil-guardar-msg');
-  const nombre = document.getElementById('pf-nombre').value.trim();
-  if (!nombre) { msg.textContent = 'El nombre no puede estar vacío.'; return false; }
+  const apellidos = document.getElementById('pf-apellidos').value.trim();
+  const nombres = document.getElementById('pf-nombres').value.trim();
+  if (!apellidos || !nombres) { msg.textContent = 'Completá tus apellidos y tus nombres.'; return false; }
   // Mismo par de campos que exige el servidor (geo.OBLIGATORIOS_AFILIADO).
   // Acá para no hacer un viaje al servidor por algo que se ve en la pantalla.
   const faltan = [];
@@ -1068,7 +1093,7 @@ async function guardarPerfil(ev) {
     return false;
   }
   const fd = new URLSearchParams({
-    nombre, calle: document.getElementById('pf-calle').value,
+    apellidos, nombres, calle: document.getElementById('pf-calle').value,
     numero: document.getElementById('pf-numero').value,
     piso_depto: document.getElementById('pf-piso').value,
     localidad: document.getElementById('pf-localidad').value,

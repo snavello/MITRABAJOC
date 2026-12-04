@@ -288,7 +288,7 @@ def test_aceptar_reactiva_a_quien_estaba_de_baja_y_es_todo_o_nada():
         assert t.activo and t.seccional_id == sec and t.fecha_afiliacion == fechas.hoy_texto()
         assert s.exec(select(SolicitudAfiliacionImagen).where(SolicitudAfiliacionImagen.solicitud_id == sol_id)).all() == []
         cuenta = s.exec(select(CuentaTrabajador).where(CuentaTrabajador.cuil == cuil)).first()
-        assert cuenta.mail_padron == "ana@ejemplo.com" and cuenta.nombre == "Ana Gómez" and not cuenta.clave_hash
+        assert cuenta.mail_padron == "ana@ejemplo.com" and cuenta.nombre == "Gómez, Ana" and not cuenta.clave_hash
     # una solicitud ya resuelta no se acepta de nuevo
     with db.get_session() as s:
         with pytest.raises(errores.ErrorApp) as e:
